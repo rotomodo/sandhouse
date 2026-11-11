@@ -20,6 +20,8 @@ tools, adding one, and setting up each assistant. Board permissions are in
 | OAuth: discovery, registration, sign-in, tokens | `crates/backend/src/oauth.rs`, `crates/backend/src/db/oauth.rs`, `models::oauth` |
 | The consent page, and connected apps | `ui/pages/oauth.rs` (`/oauth/consent/<id>`), Account → Access tokens |
 | OAuth tables | `oauth_clients`, `oauth_requests`, `oauth_grants`, `oauth_refresh_tokens`, `api_tokens.grant_id` (`migrations/20261026000001_oauth.sql`) |
+| Assistants on this computer: the desktop app as their MCP server (`--mcp`), connecting them | `crates/ui/src/native/agents/` (`relay.rs`, `clients.rs`), Account → Access tokens (`ui/pages/account/tokens.rs`, `ThisComputer`) |
+| WebMCP: the tools for an agent in the browser | `crates/ui/src/webmcp.{rs,js}`, `crates/backend/src/mcp/browser.rs` (`POST /api/webmcp`) |
 | Setup for each assistant, and the plugin | [Rotomodo/sandhouse-mcp-server](https://github.com/Rotomodo/sandhouse-mcp-server) |
 
 ## The endpoint
@@ -60,6 +62,76 @@ claude mcp add --transport http sandhouse "$PUBLIC_URL/mcp" --header "Authorizat
 In Claude on the web or desktop: Settings → Connectors → Add custom
 connector, with `$PUBLIC_URL/mcp`. Hosted Claude has to reach the server,
 so not `localhost`.
+
+## One set of tools, three ways in
+
+The tools, and every check of who may use them, are written once, on the
+server (`backend::mcp`). Each way in only carries messages to them:
+
+- **`/mcp`**, for any MCP client, with a token (personal, or OAuth).
+- **WebMCP**, for an agent in the browser, with the website's session
+  (below).
+- **The desktop app**, for an assistant on the same computer: `SandHouse
+  --mcp <assistant>`, which sends each message on to `/mcp` with a token
+  the app made for it (below).
+
+A new tool, or a change to who may use one, reaches all three at once.
+
+## WebMCP: agents in the browser
+
+The website offers the same tools to an agent built into the browser
+([WebMCP](https://webmachinelearning.github.io/webmcp/)): while someone's
+signed in, `ui::webmcp` (in `Shell`, web only) asks `/api/webmcp` for
+`tools/list` and registers each tool with `document.modelContext` (or
+`navigator.modelContext`, Chrome's early preview), and each call is a
+`tools/call` sent back there. The apps' web views have no agent, so they
+don't.
+
+The page decides nothing. `/api/webmcp` (`mcp::browser`) takes the session
+cookie in place of a token, as a read-and-write `Bearer` for all the user's
+boards with no `token_id`, and runs the same dispatch as `/mcp`, so the
+board's switch, `mcp.read` / `mcp.write`, the role's permissions and a
+verified email all hold, checked on the server. Hiding tools in the page
+would check nothing: an agent in the browser can run any script there. It
+only takes JSON from our own origin (`Origin`, and `Sec-Fetch-Site` when
+sent), which a page elsewhere can't send without a CORS preflight we never
+answer. Changes are logged as `browser session (WebMCP)`.
+
+An agent driving the page itself (clicking, typing) is the person, as far
+as the server can tell; WebMCP is the way in that's held to MCP's rules.
+
+## Assistants on this computer
+
+The desktop apps connect Claude Code, Claude Desktop and Cursor with a
+click (Account → Access tokens → Assistants on this computer), so nobody
+copies a token or signs in again (`ui::native::agents`):
+
+- **Connecting** adds a server `sandhouse` to the assistant that runs the
+  app's own program with `--mcp <assistant>` (`claude-code`,
+  `claude-desktop`, `cursor`), replacing any `sandhouse` it had. Claude
+  Desktop's and Cursor's are JSON files, changed in place
+  (`clients::change_servers`, everything else kept; a file that isn't JSON
+  is refused, not written over); Claude Code is asked with `claude mcp add
+  --scope user`, or, if its command isn't found, shown the command. Then
+  the app makes a personal token, read only or read and write as picked,
+  all boards, never expiring, named "<assistant> on <computer>", keeps
+  it in the credential store beside the session (`mcp.<assistant>`), and
+  revokes the one it had before. It's in the token list like any other;
+  revoked there, the assistant shows as not connected.
+- **`--mcp`** (`relay`, before the window or the one-copy check in
+  `main`): reads JSON-RPC lines on stdin, sends each to `/mcp` with the
+  token (read again each time, so connecting again needs no restart), and
+  writes the answer as a line on stdout; stdout is the protocol, so
+  anything else goes to stderr. Not connected, revoked or offline, each
+  request gets a JSON-RPC error saying what to do.
+- **Disconnecting** takes `sandhouse` out of the assistant (only if it's
+  the app's, started with `--mcp`), and revokes and forgets the token.
+  **Signing out** of the app forgets every assistant's token on the
+  computer (`agents::forget_all`); the tokens stay in the list until
+  revoked.
+
+The program is the AppImage's own file (`$APPIMAGE`) on Linux, else the
+running executable, so moving the app means connecting again. Not on iOS.
 
 ## Tokens
 
@@ -381,6 +453,9 @@ in the dev database and deletes them afterwards.
 ```sh
 python3 tests/e2e/mcp.py http://localhost:8035
 ```
+
+It also calls `/api/webmcp` with sessions of its own (`Browser`): the
+origin and JSON checks, and the same refusals as tokens get.
 
 Run it after changing a tool or who may use one, and add a case for what
 you changed.

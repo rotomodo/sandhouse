@@ -19,7 +19,9 @@
 //!   app (`Permission::Edit` for a page, and so on).
 //!
 //! The tools themselves are in `tools/`, a file per area, and what they
-//! share in `tools.rs`; this file is the protocol.
+//! share in `tools.rs`; this file is the protocol. The same tools are also
+//! offered to agents in the browser (WebMCP), through the website's own
+//! session: `browser.rs`.
 
 use axum::{
     Router,
@@ -38,6 +40,7 @@ use crate::{
     state::AppState,
 };
 
+mod browser;
 mod tools;
 
 /// The protocol versions we speak, newest first. We answer `initialize`
@@ -60,7 +63,9 @@ pub fn router() -> Router<AppState> {
     // (`write_file` with a `path`) as base64, which adds a third.
     let largest = models::post::POST_IMAGE_MAX_BYTES.max(models::latex::MAX_UPLOAD);
     let limit = largest * 4 / 3 + 256 * 1024;
-    Router::new().route("/mcp", post(handle).layer(DefaultBodyLimit::max(limit)).get(not_here).delete(not_here))
+    Router::new()
+        .route("/mcp", post(handle).layer(DefaultBodyLimit::max(limit)).get(not_here).delete(not_here))
+        .route(browser::PATH, post(browser::handle).layer(DefaultBodyLimit::max(limit)).get(not_here).delete(not_here))
 }
 
 /// No event stream, and no sessions to end.
@@ -82,8 +87,12 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         Ok(bearer) => bearer,
         Err(response) => return response,
     };
+    respond(&state, &bearer, &body).await
+}
 
-    let message: Value = match serde_json::from_slice(&body) {
+/// Answers a request's JSON-RPC message (or batch) for `bearer`.
+async fn respond(state: &AppState, bearer: &Bearer, body: &[u8]) -> Response {
+    let message: Value = match serde_json::from_slice(body) {
         Ok(message) => message,
         Err(_) => return json_response(error_response(Value::Null, PARSE_ERROR, "that isn't JSON")),
     };
@@ -91,13 +100,13 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         Value::Array(batch) if !batch.is_empty() => {
             let mut replies = Vec::new();
             for message in batch {
-                if let Some(reply) = dispatch(&state, &bearer, message).await {
+                if let Some(reply) = dispatch(state, bearer, message).await {
                     replies.push(reply);
                 }
             }
             (!replies.is_empty()).then_some(Value::Array(replies))
         }
-        message => dispatch(&state, &bearer, message).await,
+        message => dispatch(state, bearer, message).await,
     };
     match reply {
         Some(reply) => json_response(reply),

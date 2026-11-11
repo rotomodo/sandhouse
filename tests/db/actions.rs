@@ -69,7 +69,7 @@ pub(crate) fn signed_in(mut user: User) -> CurrentUser {
 
 /// A read-write token of `user`'s for all their boards.
 pub(crate) fn bearer(user: Uuid, verified: bool) -> Bearer {
-    Bearer { token_id: Uuid::new_v4(), user_id: user, access: TokenAccess::Write, boards: None, verified }
+    Bearer { token_id: Some(Uuid::new_v4()), user_id: user, access: TokenAccess::Write, boards: None, verified }
 }
 
 /// A board by `owner` with `members` on it, as collaborators.

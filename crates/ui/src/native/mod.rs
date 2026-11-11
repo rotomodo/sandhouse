@@ -24,9 +24,10 @@
 //!
 //! - **Checking first** (`gate`): that the server can be reached, and still
 //!   works with this version of the app; and telling people about updates.
-//! - **Updating itself** (`update`, desktop only): the gate's "Update"
-//!   installs the new version in place of this one, where the install
-//!   allows it.
+//! - **Updating itself** (`update`, desktop only): at launch, before the
+//!   app shows, a newer version is installed in place of this one and
+//!   started, where the install allows it; while it's open, one is
+//!   downloaded in the background for "Restart to update".
 //! - **The window's place** (`window`, desktop only): its size and position
 //!   are kept between launches. On the Mac, closing it hides it.
 //! - **Tabs** (`tabs`, desktop only): a strip down the window's right edge
@@ -71,6 +72,8 @@ use dioxus::mobile as platform;
 
 use crate::{Route, components::Mutation};
 
+#[cfg(feature = "desktop")]
+pub mod agents;
 #[cfg(target_os = "ios")]
 pub mod apple;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
@@ -130,7 +133,7 @@ pub fn server_url() -> &'static str {
 /// with the session from last time, if any.
 pub fn init() {
     dioxus::fullstack::set_server_url(server_url());
-    use_session(credentials::load());
+    use_session(credentials::load(CREDENTIAL_ACCOUNT));
 }
 
 /// The session token, sent on every call.
@@ -287,8 +290,13 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Result<O
     if let Some(token) = session {
         let token = (!token.is_empty()).then_some(token);
         let saved = match &token {
-            Some(token) => credentials::save(token),
-            None => credentials::delete(),
+            Some(token) => credentials::save(CREDENTIAL_ACCOUNT, token),
+            None => {
+                // Signed out: assistants connected here stop working too.
+                #[cfg(feature = "desktop")]
+                agents::forget_all();
+                credentials::delete(CREDENTIAL_ACCOUNT)
+            }
         };
         if let Err(err) = saved {
             // Still signed in (or out) until the app quits.
@@ -444,25 +452,27 @@ fn status(code: u16) -> ProxyResponse {
 
 /// The session token in the Keychain, as a generic password.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-mod credentials {
+pub(crate) mod credentials {
     use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
 
-    use super::{CREDENTIAL_ACCOUNT, CREDENTIAL_SERVICE};
+    use super::CREDENTIAL_SERVICE;
 
     pub type Error = security_framework::base::Error;
 
-    pub fn load() -> Option<String> {
-        get_generic_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
-            .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
+    pub fn load(account: &str) -> Option<String> {
+        get_generic_password(CREDENTIAL_SERVICE, account).ok().and_then(|bytes| String::from_utf8(bytes).ok())
     }
 
-    pub fn save(token: &str) -> Result<(), Error> {
-        set_generic_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT, token.as_bytes())
+    pub fn save(account: &str, token: &str) -> Result<(), Error> {
+        set_generic_password(CREDENTIAL_SERVICE, account, token.as_bytes())
     }
 
-    pub fn delete() -> Result<(), Error> {
-        delete_generic_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+    pub fn delete(account: &str) -> Result<(), Error> {
+        match delete_generic_password(CREDENTIAL_SERVICE, account) {
+            // errSecItemNotFound: nothing there.
+            Err(err) if err.code() == -25300 => Ok(()),
+            result => result,
+        }
     }
 }
 
@@ -471,12 +481,12 @@ mod credentials {
 /// desktop without one can't keep the session, so it asks to sign in on
 /// every launch.
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-mod credentials {
+pub(crate) mod credentials {
     use std::sync::LazyLock;
 
     use keyring_core::Entry;
 
-    use super::{CREDENTIAL_ACCOUNT, CREDENTIAL_SERVICE};
+    use super::CREDENTIAL_SERVICE;
 
     pub type Error = keyring_core::Error;
 
@@ -490,21 +500,21 @@ mod credentials {
         Ok(())
     });
 
-    fn entry() -> Result<Entry, Error> {
+    fn entry(account: &str) -> Result<Entry, Error> {
         STORE.as_ref().map_err(|_| Error::NoDefaultStore)?;
-        Entry::new(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+        Entry::new(CREDENTIAL_SERVICE, account)
     }
 
-    pub fn load() -> Option<String> {
-        entry().and_then(|entry| entry.get_password()).ok()
+    pub fn load(account: &str) -> Option<String> {
+        entry(account).and_then(|entry| entry.get_password()).ok()
     }
 
-    pub fn save(token: &str) -> Result<(), Error> {
-        entry()?.set_password(token)
+    pub fn save(account: &str, token: &str) -> Result<(), Error> {
+        entry(account)?.set_password(token)
     }
 
-    pub fn delete() -> Result<(), Error> {
-        match entry()?.delete_credential() {
+    pub fn delete(account: &str) -> Result<(), Error> {
+        match entry(account)?.delete_credential() {
             Err(Error::NoEntry) => Ok(()),
             result => result,
         }
@@ -512,7 +522,8 @@ mod credentials {
 }
 
 /// Where the session token is kept, in whichever store `credentials` uses.
-/// Changing either signs everyone out of the apps.
+/// Changing either signs everyone out of the apps. Assistants connected on
+/// this computer keep theirs beside it (`agents`).
 const CREDENTIAL_SERVICE: &str = "app.sandhouse";
 const CREDENTIAL_ACCOUNT: &str = "session";
 

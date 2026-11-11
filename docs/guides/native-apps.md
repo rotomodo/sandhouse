@@ -127,7 +127,9 @@ its newer `[linux]` / `[windows]` sections yet):
 
 ### Releasing
 
-`.github/workflows/release-apps.yml` builds the Windows installers (on
+`.github/workflows/release-apps.yml` first runs the desktop clippy (on
+Linux; CI doesn't, and a warning stops the run before any platform
+builds), then builds the Windows installers (on
 Windows), the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
 enough glibc; dx is built from source there, since Dioxus's prebuilt one
 needs a newer glibc, and cached by version) and the Mac's `.dmg` (on
@@ -281,7 +283,9 @@ anything, and every six hours after (`ui::native::gate`):
 - **Older than the minimum:** "Time to update", with an update button,
   in place of the app.
 - **Older than the newest:** a small "SandHouse 0.2.0 is out" card in the
-  corner with an "Update" button, until it's dismissed.
+  corner with an "Update" button, until it's dismissed. A copy that
+  updates itself (below) shows "Restart to update" instead, once the new
+  version is downloaded.
 - **No answer:** "Can't reach SandHouse", trying again every few
   seconds, with a button to try now. With screens kept from last time
   (`ui::cache`), the app instead opens on them straight away, with
@@ -306,21 +310,68 @@ screen.
 
 ### Updating itself
 
-Where it can, the update button installs the new version in place of the
-running one and starts it (`ui::native::update`, through
-[cargo-packager-updater](https://docs.rs/cargo-packager-updater)); where
-it can't, or when that fails, it's a link to the download page. iOS
-always gets the link (later, the App Store). In place means:
+On Windows, the Mac and the AppImage the app updates itself, as Discord
+does (`ui::native::update`, through
+[cargo-packager-updater](https://docs.rs/cargo-packager-updater)):
+
+1. **At launch**, before the app shows (the gate holds it back), it reads
+   `latest.json`, waiting 4 seconds at most. If there's a newer version
+   it shows "Updating SandHouse…" with the download's progress, checks
+   the signature, puts the new version in place, starts it and quits.
+   Offline, too slow, or any error: the app starts as it is. "Not now"
+   opens the app and keeps downloading, for a restart later.
+2. **While it's open**, every six hours (the gate's `RECHECK`), and when
+   the server says a newer version is out, it reads `latest.json` again
+   and downloads in the background. Then the corner card says "SandHouse
+   0.2.0 is ready" with "Restart to update", which puts in the downloaded
+   file at once.
+3. **"Time to update"** (older than the minimum) uses the same code: the
+   downloaded file if there is one, or else it downloads now.
 
 | Install | Found by | Replaced with |
 |---|---|---|
 | AppImage | `$APPIMAGE` is set | the new AppImage, then started |
-| Windows, NSIS | `uninstall.exe` next to the `.exe` | the setup run silently into the same folder, then the app started |
-| Windows, `.msi` | under `%ProgramFiles%` | msiexec with a progress bar, which starts the app after |
-| Mac `.app` | in a `.app`, not on the disk image or translocated | the new `.app`, then opened |
+| Windows, NSIS | `uninstall.exe` next to the `.exe` | the setup run silently (`/S`) into the same folder by a helper, which then starts the app |
+| Windows, `.msi` | under `%ProgramFiles%` | msiexec `/passive /norestart` by the same helper (per machine, so Windows asks for an admin's consent) |
+| Mac `.app` | in a `.app` this user can replace, not on the disk image or translocated | the new `.app`, then opened |
 
-The `.deb` and `.rpm` belong to the package manager, and Nix updates on
-its own, so they get the link.
+Windows won't replace a running `.exe`, so there the app starts a hidden
+PowerShell helper and quits. The helper waits for the app's process to
+exit (by its id; after a minute it stops it), runs the installer, logs its
+exit code, deletes it, and starts the app again, new version or not.
+
+The NSIS installer is per user (`install_mode = "CurrentUser"` in
+`Dioxus.toml`, dx's default too): it installs to
+`%LOCALAPPDATA%\Programs\Sandhouse` without asking for an admin, so
+updating never does either. The `.msi` is per machine (dx's WiX template
+hard-codes it), so an update there shows a UAC prompt.
+
+A Mac app this user can't replace (a standard account's
+`/Applications`), or one run from the disk image or translocated, gets
+the download page with a line saying why, in place of an admin password
+prompt. The `.deb` and `.rpm` belong to the package manager, and Nix
+updates on its own, so they get the link; so does iOS (later, the App
+Store).
+
+**When an update doesn't take.** Every step goes to `update.log` in the
+app's data folder: the check, the download, the signature, the handover
+to the installer, and on Windows the helper's own lines (prefixed
+`helper:`) with the installer's exit code. msiexec also writes a verbose
+`update-msi.log` beside it.
+
+| | Data folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\sandhouse\` |
+| Mac | `~/Library/Application Support/sandhouse/` |
+| Linux | `~/.local/share/sandhouse/` |
+
+Before handing over, the app notes the update in `update.json` there. The
+copy that starts next compares its own version: if it's still the old
+one, the corner card says "Couldn't update to 0.2.0" with a Download
+link (hover it for the log's last error), and that version isn't
+installed again by itself, at launch or in the background, so a broken
+update can't loop. A newer release, or installing it by hand, clears it.
+Downloads go in `updates/` there, emptied at each launch.
 
 The app reads `latest.json` from the newest release
 (`releases/latest/download/latest.json`), which the release workflow
@@ -359,10 +410,28 @@ built with the new public key but signed with the old secret key, which
 the workflow's check that the two halves match would have to skip for
 that release; after it, switch the secret.
 
-To try an update without a release: a release build of the AppImage or
-Windows installer with `SANDHOUSE_UPDATE_KEY` set, and
-`SANDHOUSE_UPDATE_URL` pointing at a `latest.json` you serve yourself,
-signed with that key and naming a higher version.
+**Trying an update without a release.** Build and install a release
+build with `SANDHOUSE_UPDATE_KEY` set to a key of your own and
+`SANDHOUSE_UPDATE_URL` pointing at a `latest.json` you serve yourself
+(both are read at build time):
+
+1. Make a key pair as above (`minisign -G -W …`), and export the public
+   half's base64 as `SANDHOUSE_UPDATE_KEY`.
+2. Bundle the version to update *from*, with
+   `SANDHOUSE_UPDATE_URL=http://<host>:8000/latest.json`, and install it.
+3. Bump the version in `Cargo.toml`, bundle again (same variables), sign
+   the update file (`minisign -S -s key -m <file>`), and write a
+   `latest.json` like the workflow's: `version`, and under `platforms` the
+   install's key (`windows-x86_64-nsis`, `macos-aarch64-app`, …) with the
+   file's `url`, `format` and `signature` (`base64 -w0 <file>.minisig`).
+4. Serve the folder (`python3 -m http.server 8000`) and start the old
+   copy: it should update at launch. To see "Restart to update" instead,
+   press "Not now" while it downloads.
+5. To see a failure, serve a `latest.json` naming a higher version whose
+   file is the *old* build (signed): the app restarts as the old version
+   and says it couldn't update. `update.log` shows each step.
+
+
 
 A Mac App Store build, when there is one, must be built without the key:
 Apple doesn't allow apps that update themselves, and the sandbox couldn't
@@ -494,6 +563,13 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   server, so a dev build runs beside the installed app. Anything that
   starts a new copy before this one quits (the AppImage's update) calls
   `instance::release` first. The Mac's system does this itself.
+- **An MCP server for assistants on the computer** (desktop, `agents`):
+  started as `SandHouse --mcp <assistant>`, the program opens no window
+  and passes an assistant's messages to the server's `/mcp`, with a token
+  the app made when the assistant was connected under Account → Access
+  tokens. See [MCP](mcp.md#assistants-on-this-computer). To try it from a
+  dev build: `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  | target/debug/sandhouse --mcp claude-code`.
 - **Kept on the device** (`ui::stored`): small things remembered between
   launches, like which side panel rows are open, are files in the same
   data folder's `stored/` (on iOS, the app's own `Application Support`),

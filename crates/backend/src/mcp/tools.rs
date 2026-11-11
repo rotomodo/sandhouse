@@ -173,7 +173,8 @@ pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> R
     match result {
         Ok(data) => {
             if tool.writes {
-                tracing::info!(tool = name, user = %bearer.user_id, token = %bearer.token_id, "MCP change");
+                let token = bearer.token_id.map_or_else(|| "browser session (WebMCP)".to_owned(), |id| id.to_string());
+                tracing::info!(tool = name, user = %bearer.user_id, %token, "MCP change");
             }
             let text = serde_json::to_string_pretty(&data).unwrap_or_default();
             let mut result = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
@@ -335,7 +336,7 @@ mod tests {
     use super::*;
 
     fn bearer(access: TokenAccess) -> Bearer {
-        Bearer { token_id: Uuid::nil(), user_id: Uuid::nil(), access, boards: None, verified: true }
+        Bearer { token_id: None, user_id: Uuid::nil(), access, boards: None, verified: true }
     }
 
     #[test]

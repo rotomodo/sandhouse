@@ -71,12 +71,40 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # Clippy for the desktop apps' shared code (`crates/ui/src/native/`, the
+  # `desktop` feature), on Linux, before any platform builds: a warning
+  # stops the run before the Windows and Mac runners spend their minutes.
+  # CI (ci.yml) doesn't run it, so this is where a broken app build shows
+  # up; code only built for macOS, Windows or iOS (`#[cfg(target_os)]`) is
+  # checked by those jobs' own builds.
+  lint:
+    name: Lint (desktop apps)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libxdo-dev libssl-dev pkg-config
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Lint (desktop apps)
+        run: cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop -- -D warnings
+
   # The file names below are the ones /download links to (a test in
   # pages/download.rs checks they appear here); keep them the same from
   # release to release, or the page's latest/download links break.
   linux:
     name: Linux
-    needs: version
+    needs: [version, lint]
     if: github.event_name != 'workflow_dispatch' || inputs.linux
     # The oldest distro we support: the binary needs a glibc at least as new
     # as the one it was built against (2.35 here).
@@ -155,7 +183,7 @@ jobs:
   # environment's secrets.
   windows:
     name: Windows
-    needs: version
+    needs: [version, lint]
     if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: windows-2022
     environment: release
@@ -291,7 +319,7 @@ jobs:
   # See docs/guides/native-apps.md ("The Mac release").
   macos:
     name: macOS
-    needs: version
+    needs: [version, lint]
     if: github.event_name != 'workflow_dispatch' || inputs.macos
     runs-on: macos-15
     env:
@@ -398,7 +426,7 @@ jobs:
       # releases/latest/download/latest.json: each file an app can replace
       # itself with, and its minisign signature, base64 as the updater
       # wants it. The keys say which install each is for, as the app works
-      # it out; keep them and the file names in step with update.rs.
+      # it out; keep them and the file names in step with update/install.rs.
       - name: Sign the updates
         working-directory: dist
         env:

@@ -45,6 +45,7 @@ pub fn AccessTokens() -> Element {
             h1 { "Access tokens" }
             p { "Let an AI assistant or another tool work in your boards as you, over MCP." }
         }
+        ThisComputer { tokens }
         HowItWorks {}
         ConnectedApps {}
         if let Some(made) = created() {
@@ -64,6 +65,114 @@ pub fn AccessTokens() -> Element {
                     for token in tokens() {
                         TokenRow { key: "{token.id}", token, tokens }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// The desktop app: assistants on this computer, connected with a click
+/// (`native::agents`). Each gets a token of its own, in the list below.
+#[cfg(feature = "desktop")]
+#[component]
+fn ThisComputer(tokens: Signal<Vec<ApiToken>>) -> Element {
+    use crate::native::agents::Assistant;
+    let mut access = use_signal(|| TokenAccess::Write);
+    rsx! {
+        section { class: "card", "aria-labelledby": "computer-heading",
+            h2 { id: "computer-heading", "Assistants on this computer" }
+            p { class: "form-hint", "Connect one to let it work in your boards through this app, as you. No token or sign-in to set up." }
+            fieldset { class: "token-fieldset",
+                legend { "What it can do" }
+                for option in TokenAccess::ALL {
+                    label { key: "{option.slug()}", class: "settings-check",
+                        input {
+                            r#type: "radio",
+                            name: "computer-access",
+                            checked: access() == option,
+                            onchange: move |_| access.set(option),
+                        }
+                        span { strong { "{option.label()}" } " {option.description()}" }
+                    }
+                }
+            }
+            ul { class: "token-list",
+                for assistant in Assistant::ALL {
+                    AssistantRow { key: "{assistant.slug()}", assistant, access: access(), tokens }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "desktop"))]
+#[component]
+fn ThisComputer(tokens: Signal<Vec<ApiToken>>) -> Element {
+    let _ = tokens;
+    rsx! {}
+}
+
+/// One assistant: connected (its token still in the list) or not, and
+/// what's left to do once it is.
+#[cfg(feature = "desktop")]
+#[component]
+fn AssistantRow(assistant: crate::native::agents::Assistant, access: TokenAccess, tokens: Signal<Vec<ApiToken>>) -> Element {
+    use crate::native::agents::{self, Setup};
+    let mut tokens = tokens;
+    let mut kept = use_signal(|| agents::connection(assistant).map(|connection| connection.token_id));
+    let installed = use_hook(|| agents::clients::installed(assistant));
+    let mut setup = use_signal(|| None::<Setup>);
+    let change = use_mutation();
+    // Revoked on this page, it's no longer connected, whatever's kept here.
+    let token = kept().and_then(|id| tokens.read().iter().find(|token| token.id == id).cloned());
+    let name = assistant.name();
+
+    let connect = move |_| {
+        let on_done = move |(token, done): (ApiToken, Setup)| {
+            tokens.write().insert(0, token.clone());
+            kept.set(Some(token.id));
+            setup.set(Some(done));
+        };
+        change.run(agents::connect(assistant, access), on_done);
+    };
+    let disconnect = move |_| {
+        let on_done = move |revoked: Option<Uuid>| {
+            if let Some(id) = revoked {
+                tokens.write().retain(|token| token.id != id);
+            }
+            kept.set(None);
+            setup.set(None);
+        };
+        change.run(agents::disconnect(assistant), on_done);
+    };
+
+    rsx! {
+        li { class: "token-row",
+            div { class: "token-info",
+                p { class: "token-name",
+                    strong { "{name}" }
+                    if let Some(token) = &token {
+                        span { class: "token-badge", "{token.access.label()}" }
+                    }
+                }
+                if token.is_none() && !installed {
+                    p { class: "token-meta", "Not found on this computer." }
+                }
+                match setup() {
+                    Some(Setup::Restart) => rsx! { p { class: "token-meta", "Restart {name} to use it." } },
+                    Some(Setup::RunThis(command)) => rsx! {
+                        p { class: "token-meta", "Couldn't find Claude Code's command. Run this in a terminal:" }
+                        pre { class: "token-code", code { "{command}" } }
+                    },
+                    _ => rsx! {},
+                }
+                ErrorLine { error: change.error() }
+            }
+            div { class: "token-actions",
+                if token.is_some() {
+                    button { class: "button button-ghost button-small", r#type: "button", disabled: change.busy(), onclick: disconnect, "Disconnect" }
+                } else {
+                    button { class: "button button-primary button-small", r#type: "button", disabled: change.busy(), onclick: connect, "Connect" }
                 }
             }
         }

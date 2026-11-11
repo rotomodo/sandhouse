@@ -25,9 +25,11 @@ const OPTIONS = {
   errorColor: "var(--down)",
 };
 
-// KaTeX's CSS, once, with its fonts where build.mjs puts them; only the
-// woff2s, which every browser the app supports reads.
-const FONTS = new URL("../katex/", import.meta.url).href;
+// KaTeX's CSS, once, with its fonts where build.mjs puts them (markdown/katex/);
+// only the woff2s, which every browser the app supports reads. This runs
+// from a chunk in markdown/chunks/, or from markdown/editor.js or reader.js
+// when dx has bundled the chunks back into them (as `dx serve` does).
+const FONTS = new URL(new URL(import.meta.url).pathname.includes("/chunks/") ? "../katex/" : "./katex/", import.meta.url).href;
 function addStyles() {
   if (document.getElementById("md-katex-css")) return;
   const style = document.createElement("style");

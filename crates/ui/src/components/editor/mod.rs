@@ -19,7 +19,9 @@
 //!   on the right adds a column and the one below a row, a row's handle
 //!   drags it, and each heading's ▾ (or right-click on a cell)
 //!   has the rest: sorting, rows and columns added, moved or deleted, a
-//!   checkbox column, or "Edit as Markdown".
+//!   checkbox column, or "Edit as Markdown". Typing on the empty line
+//!   under one puts a blank line in first: in Markdown, a line right under
+//!   a table is one more row of it.
 //! - **Links** (`[text](url)`, `[[Page]]` in a wiki, links to things on
 //!   the board, and in a table's cells too) follow on a click while they
 //!   show as links (`js/src/markdown/links.js`); a click on

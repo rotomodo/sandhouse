@@ -85,6 +85,28 @@ class Client:
         return {tool["name"] for tool in self.rpc("tools/list")["result"]["tools"]}
 
 
+class Browser(Client):
+    """The website's own session, as its WebMCP tools call (`/api/webmcp`)."""
+
+    def __init__(self, uid):
+        super().__init__(None)
+        raw = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(raw.encode()).hexdigest()
+        sql(f"INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (decode('{digest}', 'hex'), '{uid}', now() + interval '1 day');")
+        self.cookie = "ant_session=" + raw
+
+    def headers(self, **more):
+        origin = urllib.parse.urlsplit(BASE)
+        return {"Content-Type": "application/json", "Origin": f"{origin.scheme}://{origin.netloc}", "Cookie": self.cookie, **more}
+
+    def rpc(self, method, params=None):
+        self.n += 1
+        body = json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}})
+        s, _, text = fetch("POST", "/api/webmcp", body, self.headers())
+        assert s == 200, (s, text)
+        return json.loads(text)
+
+
 def user(name, verified=True):
     uid = str(uuid.uuid4())
     sql(f"INSERT INTO users (id, username, email, email_verified) VALUES ('{uid}', '{name}', '{name}@{TAG}.test', {str(verified).lower()});")
@@ -683,6 +705,29 @@ try:
     sql(f"UPDATE boards SET mcp_enabled = false WHERE id = '{b1}';")
     O.refused("owner refused once MCP is off", "read_file", "MCP is off", board_id=b1, file_id=page.get("id"))
     C.refused("collaborator refused once MCP is off", "edit_file", "MCP is off", board_id=b1, file_id=page.get("id"), old_string="Launch", new_string="x")
+    sql(f"UPDATE boards SET mcp_enabled = true WHERE id = '{b1}';")
+
+    # --- WebMCP: the website's session, with the same checks -------------------
+    OB, VB, RB, UB = Browser(owner), Browser(viewer), Browser(reader), Browser(unverified)
+    list_body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    s, _, _ = fetch("POST", "/api/webmcp", list_body, OB.headers(Origin="https://evil.example"))
+    check("WebMCP refuses other sites", s == 403)
+    s, _, _ = fetch("POST", "/api/webmcp", list_body, {k: v for k, v in OB.headers().items() if k != "Origin"})
+    check("WebMCP refuses requests that aren't from a page", s == 403)
+    s, _, _ = fetch("POST", "/api/webmcp", list_body, OB.headers(**{"Content-Type": "text/plain"}))
+    check("WebMCP refuses what isn't JSON (a form elsewhere)", s == 403)
+    s, _, _ = fetch("POST", "/api/webmcp", list_body, {k: v for k, v in OB.headers().items() if k != "Cookie"})
+    check("WebMCP needs someone signed in", s == 401)
+    check("WebMCP lists every tool", OB.tool_names() == all_tools)
+    OB.ok("WebMCP: owner reads", "read_file", board_id=b1, file_id=page.get("id"))
+    VB.refused("WebMCP: viewer has no MCP by default", "get_board", "doesn't include MCP access", board_id=b1)
+    RB.ok("WebMCP: mcp.read role reads", "list_files", board_id=b1)
+    RB.refused("WebMCP: mcp.read role can't write", "create_file", "can read through MCP but not make changes", board_id=b1,
+               space_id=spaces["pages"], kind="smd", content=page_text("x"))
+    UB.refused("WebMCP: unverified member can't write", "create_file", "verify your email", board_id=b1, space_id=spaces["pages"],
+               kind="smd", content=page_text("x"))
+    sql(f"UPDATE boards SET mcp_enabled = false WHERE id = '{b1}';")
+    OB.refused("WebMCP: refused once MCP is off on the board", "read_file", "MCP is off", board_id=b1, file_id=page.get("id"))
     sql(f"UPDATE boards SET mcp_enabled = true WHERE id = '{b1}';")
 
     # --- Revoked token ------------------------------------------------------

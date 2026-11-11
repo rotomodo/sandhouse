@@ -92,6 +92,13 @@ webview_install_mode = { EmbedBootstrapper = { silent = true } }
 sign_command = { cmd = "powershell", args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build/windows/sign.ps1", "%1"] }
 
 [bundle.windows.nsis]
+# Per user, as Discord installs: into %LOCALAPPDATA%\Programs\Sandhouse
+# with `RequestExecutionLevel user`, so the app updating itself
+# (ui::native::update) never needs an admin. dx 0.7.10's default already,
+# said here so it can't change under us. PerMachine (Program Files) would
+# put a UAC prompt in front of every update, and installs from before a
+# change of mode would stay where they are, beside a second copy.
+install_mode = "CurrentUser"
 installer_icon = "build/icons/icon.ico"
 # Not dx's "Sandhouse".
 start_menu_folder = "SandHouse"

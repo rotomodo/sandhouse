@@ -1,1 +1,0 @@
-var o=".md-math:not([data-md-math])",h=null,s=()=>h||=import("./math-QVYEUM25.js");function c(n,a){let t=[...n.querySelectorAll(o)];if(t.length){for(let e of t)e.setAttribute("data-md-math","");s().then(e=>e.typeset(t)).then(()=>a?.()).catch(()=>{})}}export{c as a};

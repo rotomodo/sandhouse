@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// removed, renamed or given different arguments, or a wire type changed
 /// in a way older apps can't read. Apps older than this are asked to update
 /// before they can do anything.
-pub const MIN_APP_VERSION: &str = "0.1.0";
+pub const MIN_APP_VERSION: &str = "0.5.0";
 
 /// What `api::app_version` answers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

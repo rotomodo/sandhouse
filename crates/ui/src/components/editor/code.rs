@@ -50,13 +50,18 @@ use models::item::LinkTarget;
 const BRIDGE: &str = include_str!("cm_bridge.js");
 // `dx serve` copies this folder when it builds the app, not when what's in
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
-// bundle from its next rebuild (a change to Rust code, or a restart).
-// Pages being read load its `reader.js` too (`markdown::watch_code_blocks`).
+// bundle from its next rebuild (a change to Rust code, or a restart). It
+// also bundles each script's chunks back into it, so a path relative to a
+// chunk can't be counted on (see `math.js`'s fonts). Pages being read load its `reader.js` too (`markdown::watch_code_blocks`).
 pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
 /// How long typing in the link picker pauses before it searches, in
 /// milliseconds; and the longest search it keeps open for.
 const LINK_SEARCH_MS: u32 = 150;
 const MAX_LINK_SEARCH: usize = 80;
+/// How long the editor can take to load, in milliseconds, before the text
+/// shows as it reads meanwhile. Sooner, it would show twice, one look
+/// after the other.
+const SLOW_LOAD_MS: u32 = 1000;
 
 /// What the bridge is told.
 #[derive(Serialize)]
@@ -193,6 +198,14 @@ pub(super) fn CodeEditor(
     });
     let mut js = use_signal(|| None::<Eval>);
     let mut ready = use_signal(|| false);
+    // Still not ready after `SLOW_LOAD_MS`.
+    let mut slow = use_signal(|| false);
+    use_hook(|| {
+        spawn(async move {
+            sleep(SLOW_LOAD_MS).await;
+            slow.set(true);
+        })
+    });
     let mut failed = use_signal(|| None::<String>);
     // The text the editor was last known to show: what it started with, or
     // last said it typed or took in.
@@ -439,10 +452,20 @@ pub(super) fn CodeEditor(
 
     rsx! {
         div { id: "{id}", class: "le le-code",
-            // CodeMirror's, run by the bridge; never by Dioxus.
-            div { id: "{mount}", class: "le-code-mount markdown", hidden: !ready() }
-            // Until it's in: the text as it reads.
-            if !ready() {
+            // CodeMirror's, run by the bridge; never by Dioxus. Out of
+            // sight until it's ready, but laid out, so it can draw itself
+            // and the page keeps its height; out of the way, too, if the
+            // text shows meanwhile.
+            div {
+                id: "{mount}",
+                class: match (ready(), slow()) {
+                    (true, _) => "le-code-mount markdown",
+                    (false, false) => "le-code-mount le-code-waiting markdown",
+                    (false, true) => "le-code-mount le-code-waiting le-code-behind markdown",
+                },
+            }
+            // Slow to load: the text as it reads, until it's in.
+            if !ready() && slow() {
                 match wiki_links {
                     Some(links) => rsx! { WikiMarkdown { source: source.clone(), links, empty: PLACEHOLDER } },
                     None => rsx! { Markdown { source: source.clone(), empty: PLACEHOLDER } },

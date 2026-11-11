@@ -26,6 +26,11 @@
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
 }
+/* "Checking for updates…" at launch: only shown if it takes a moment. */
+.native-gate-quiet > * { animation: native-gate-in 0.3s 0.8s both; }
+@keyframes native-gate-in { from { opacity: 0; } }
+/* Updating at launch (ui::native::update). */
+.native-gate-progress { width: min(280px, 100%); accent-color: var(--accent); }
 
 /* A new version: a small card in the corner, over the app. */
 .native-update {

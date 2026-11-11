@@ -22,9 +22,22 @@ pub fn Loading(
 ) -> Element {
     rsx! {
         div { class: "loading", role: "status",
-            span { class: "loading-sand", style: "--size: {size}px", WalkingInsect { size } }
+            WalkingOnSand { size }
             p { "Loading…" }
         }
+    }
+}
+
+/// `Loading`'s picture alone: an insect walking in place on sliding sand,
+/// for a wait that says what it's waiting for itself (an update).
+#[component]
+pub fn WalkingOnSand(
+    /// The insect's width and height, in px; the sand is wider.
+    #[props(default = 56)]
+    size: u32,
+) -> Element {
+    rsx! {
+        span { class: "loading-sand", style: "--size: {size}px", WalkingInsect { size } }
     }
 }
 
@@ -120,8 +133,7 @@ pub fn NotHere(
     #[props(into)] hint: String,
     /// Where the button goes, and what it says.
     back: Route,
-    #[props(default = "Back to the board")]
-    back_label: &'static str,
+    #[props(default = "Back to the board")] back_label: &'static str,
 ) -> Element {
     rsx! {
         EmptyState { icon, title: format!("This {noun} isn't here"),

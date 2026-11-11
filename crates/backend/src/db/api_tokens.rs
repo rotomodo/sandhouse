@@ -77,10 +77,13 @@ pub async fn revoke(db: &PgPool, user: Uuid, id: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-/// A token in use, as the MCP server needs it.
+/// A token in use, as the MCP server needs it, or the website's own
+/// session for an agent in the browser (WebMCP, `mcp::browser`), which
+/// has no token but goes through every other MCP check.
 #[derive(Clone, Debug)]
 pub struct Bearer {
-    pub token_id: Uuid,
+    /// `None` for the browser's session (WebMCP).
+    pub token_id: Option<Uuid>,
     pub user_id: Uuid,
     pub access: TokenAccess,
     /// `None` for all the user's boards.
@@ -124,7 +127,7 @@ pub async fn authenticate(db: &PgPool, hash: &[u8]) -> sqlx::Result<Option<Beare
         .await?;
     }
     Ok(Some(Bearer {
-        token_id: row.id,
+        token_id: Some(row.id),
         user_id: row.user_id,
         access: TokenAccess::from_slug(&row.access).unwrap_or_default(),
         boards: row.board_ids,

@@ -15,7 +15,8 @@
   (`backend` without Dioxus; see `docs/guides/workspace.md`). A bare
   `cargo test` / `cargo clippy` at the root only covers the `ant` package.
 - CI fails on any warning: pass the lints `-- -D warnings`, as it does. It
-  also runs `cargo audit`. It never builds the native apps, so run the
+  also runs `cargo audit`. It never builds or lints the native apps
+  (`release-apps.yml` does, starting with the desktop clippy), so run the
   desktop clippy above for anything in `crates/ui/src/native/` or behind
   `#[cfg(target_os)]`, and run `release-apps.yml` by hand before tagging
   `app-v*`.

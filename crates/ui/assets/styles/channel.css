@@ -24,7 +24,7 @@
   display: flex;
   flex-direction: column;
 }
-.ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 16px; }
+.ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 12px; }
 /* Few messages sit at the bottom, by the box, as in Discord. Capped at
    --chat-width and centered, so lines stay readable on wide screens; the
    scroll bar stays at the pane's edge. */
@@ -57,9 +57,9 @@
 .ch-msg-gutter {
   flex: none;
   width: 56px;
-  padding-top: 3px;
+  padding-top: 1px;
   font-size: 0.6875rem;
-  line-height: 1.125rem;
+  line-height: 1.375rem;
   text-align: center;
   color: var(--placeholder);
   font-variant-numeric: tabular-nums;
@@ -67,16 +67,16 @@
 }
 .ch-msg:hover .ch-msg-gutter, .ch-msg:focus-within .ch-msg-gutter { visibility: visible; }
 .ch-msg-main { flex: 1; min-width: 0; }
-.ch-msg-meta { display: flex; align-items: baseline; gap: 8px; line-height: 1.25rem; }
-.ch-msg-name { font-size: 0.875rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-msg-meta { display: flex; align-items: baseline; gap: 8px; line-height: 1.375rem; }
+.ch-msg-name { font-size: 0.9375rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-msg-name:hover { text-decoration: underline; }
 .ch-msg-time { flex: none; font-size: 0.6875rem; color: var(--placeholder); font-variant-numeric: tabular-nums; }
 /* Its text: Markdown (ui::components::markdown::to_chat_html), sized for
    chat rather than for a page. */
 .ch-msg-body {
   margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.45;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -85,9 +85,9 @@
 .ch-msg-body h1, .ch-msg-body h2, .ch-msg-body h3, .ch-msg-body h4 { margin: 6px 0 2px; font-size: 1rem; }
 .ch-msg-body h1 { font-size: 1.125rem; }
 .ch-msg-body ul, .ch-msg-body ol { padding-left: 22px; }
-.ch-msg-body pre { padding: 8px 10px; font-size: 0.8125rem; }
+.ch-msg-body pre { padding: 8px 10px; font-size: 0.875rem; }
 .ch-msg-body blockquote { padding: 0 0 0 10px; }
-.ch-msg-body table { margin: 4px 0; font-size: 0.8125rem; }
+.ch-msg-body table { margin: 4px 0; font-size: 0.875rem; }
 /* @mentions of people on the board; yours brighter, and the message with
    it marked along its edge, as in Discord. */
 .mention { padding: 0 2px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
@@ -222,8 +222,8 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
   resize: none;
   field-sizing: content;
 }
@@ -496,7 +496,7 @@
 }
 .ch-thread-close:hover { background: var(--layer-hover); color: var(--text); }
 .ch-thread-close:focus-visible { outline: 2px solid var(--accent); }
-.ch-thread-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 0 16px; }
+.ch-thread-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 0 28px; }
 .ch-thread-count-line { display: flex; align-items: center; gap: 8px; margin: 8px 20px; font-size: 0.75rem; color: var(--muted); }
 .ch-thread-count-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .ch-thread-gone { margin: 16px 20px; font-size: 0.875rem; color: var(--muted); }
@@ -506,12 +506,12 @@
 .ch-new::before { content: ""; flex: 1; height: 1px; background: var(--down); }
 .ch-new + .ch-msg .ch-msg-tools { top: 2px; }
 
-/* Who's typing (chat::typing): no room of its own, over the space under
-   the last message. */
-.ch-typing { position: relative; height: 0; flex: none; }
+/* Who's typing (chat::typing): a row of its own between the last message
+   and the box, which keeps them apart when no one is. */
+.ch-typing { position: relative; height: 20px; flex: none; }
 .ch-typing-text {
   position: absolute;
-  bottom: 0;
+  bottom: 2px;
   left: calc(var(--ch-inset, 20px) + 4px);
   right: calc(var(--ch-inset, 20px) + 4px);
   display: flex;

@@ -34,7 +34,7 @@ import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
 import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
-import { typesetWithin } from "./typeset.js";
+import { TYPESETTING, typesetWithin } from "./typeset.js";
 import { nextNumber, renumber } from "./lists.js";
 
 // ---------------------------------------------------------------- language
@@ -774,6 +774,38 @@ const renumberLists = EditorState.transactionFilter.of((tr) => {
   return edits.length ? [tr, { changes: edits, sequential: true }] : tr;
 });
 
+// ------------------------------------------------------------------ tables
+
+// Typing on the empty line right under a table: in Markdown, any line
+// there is one more row of it, so it would leave the grid as Markdown, a
+// row on the page too. A blank line goes in first, in the same step, so
+// what's typed starts a paragraph under the table. A line typed starting
+// with `|` is a row, and stays one.
+const tableGap = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || tr.annotation(external) || !tr.isUserEvent("input")) return tr;
+  const { doc } = tr.startState;
+  const gaps = [];
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const text = inserted.toString();
+    if (fromA !== toA || !text.trim() || /^\s*\|/.test(text)) return;
+    const line = doc.lineAt(fromA);
+    if (line.text.trim() || !endsTable(tr.startState, line.number - 1)) return;
+    gaps.push(tr.changes.mapPos(line.from, -1));
+  });
+  return gaps.length ? [tr, { changes: gaps.map((from) => ({ from, insert: "\n" })), sequential: true }] : tr;
+});
+
+// Whether line `n` is a table's last.
+function endsTable(state, n) {
+  if (n < 1) return false;
+  const line = state.doc.line(n);
+  if (!line.text.trim()) return false;
+  for (let node = syntaxTree(state).resolveInner(line.to, -1); node; node = node.parent) {
+    if (node.name === "Table") return state.doc.lineAt(node.to).number === n;
+  }
+  return false;
+}
+
 // The item above `line` that it's nested in: the nearest indented less
 // than `width`, as `ITEM` found it; none past a blank line.
 function outerItem(state, line, width) {
@@ -938,7 +970,7 @@ const external = Annotation.define();
 //                   `seq` to answer with answer(seq, value)
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
-// Returns { getText, setText, setReadOnly, setRendered, clearRendered,
+// Returns { settled, getText, setText, setReadOnly, setRendered, clearRendered,
 // setWiki, tableDone, answer, insertPicture, focusStart, focus, destroy }.
 export function mountMarkdown(parent, options = {}) {
   let onChange = options.onChange || null;
@@ -1136,6 +1168,7 @@ export function mountMarkdown(parent, options = {}) {
       ),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       renumberLists,
+      tableGap,
       theme,
       EditorView.updateListener.of((update) => {
         if (update.docChanged && pictureAt != null) pictureAt = update.changes.mapPos(pictureAt, 1);
@@ -1175,6 +1208,19 @@ export function mountMarkdown(parent, options = {}) {
   view = new EditorView({ state, parent });
 
   return {
+    // Resolves once what it shows first is all in: the pieces the app
+    // renders, their equations set, and links' titles looked up; or after
+    // `ms`, whichever is first. Until then it can still change shape, so
+    // the app keeps it out of sight.
+    settled(ms) {
+      const until = performance.now() + ms;
+      const busy = () =>
+        asked.size || wanted.length || parent.querySelector(`${TYPESETTING}, .item-pending`);
+      return new Promise((resolve) => {
+        const check = () => (destroyed || !busy() || performance.now() >= until ? resolve() : setTimeout(check, 16));
+        check();
+      });
+    },
     getText() {
       return view.state.doc.toString();
     },

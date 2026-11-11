@@ -43,6 +43,12 @@ fn main() {
 
 #[cfg(not(feature = "server"))]
 fn main() {
+    // Started by an assistant on this computer as its MCP server: no
+    // window, just the relay to the server (ui::native::agents).
+    #[cfg(feature = "desktop")]
+    if let Some(code) = ui::native::agents::run_from_args() {
+        std::process::exit(code);
+    }
     // One copy of the desktop app at a time: a second launch brings the
     // first one's window forward and quits (ui::native::instance).
     #[cfg(feature = "desktop")]

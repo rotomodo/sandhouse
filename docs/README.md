@@ -43,7 +43,8 @@ second doc of a new kind shows up.
     account they sign in to.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
-    it, adding a tool, and setting up each assistant.
+    it, the same tools for agents in the browser (WebMCP), adding a tool,
+    and setting up each assistant.
   - [Editing together](guides/co-editing.md): pages, LaTeX files and work
     items' descriptions edited live (Loro), on one set of code
     (`models::collab`, `text_sync`, `SharedText`), in space documents on

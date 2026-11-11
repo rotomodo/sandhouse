@@ -18,6 +18,7 @@ mod stored;
 mod swipes;
 mod viewport;
 mod voice;
+mod webmcp;
 
 use models::{
     item::{ItemKind, LinkTarget},

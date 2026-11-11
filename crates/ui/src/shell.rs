@@ -46,6 +46,7 @@ use crate::{
     panels::{PanelHost, provide_panels},
     swipes::use_swipes,
     voice::use_voice_provider,
+    webmcp::WebMcp,
 };
 use models::{
     board::{LastPlace, MyBoards},
@@ -290,6 +291,10 @@ pub fn Shell() -> Element {
         // The desktop app's tabs, for whoever's signed in.
         if let Some(id) = me.read().as_ref().map(|me| me.id) {
             TabStrip { key: "{id}", me: id }
+        }
+        // The MCP tools, for an agent in the browser (WebMCP).
+        if let Some(id) = me.read().as_ref().map(|me| me.id) {
+            WebMcp { key: "{id}" }
         }
     }
 }

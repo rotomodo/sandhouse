@@ -18,7 +18,7 @@
 //   start     put the cursor at the top
 //   destroy
 // and hears back:
-//   ready     the editor's in its box
+//   ready     the editor's in its box, its first look in: show it
 //   typed     { text } as it now reads, after typing
 //   shown     { text } an offer the editor took in
 //   render    { items: [{ key, src }] }: Markdown to render
@@ -28,6 +28,8 @@
 //                         (code/menus.rs), answered by seq
 //   leave     focus left it
 //   failed    { message } the editor couldn't load
+// The longest the editor stays out of sight for its first look to come in.
+const SETTLE_MS = 500;
 const init = await dioxus.recv();
 const send = (msg) => { try { dioxus.send(msg); } catch (_) {} };
 let mod;
@@ -80,7 +82,10 @@ const editor = mod.mountMarkdown(el, {
   // `/image`: the file box Rust put next to the editor.
   onPicture: () => document.getElementById(init.mount + "-picture")?.click(),
 });
-send({ t: "ready" });
+// Ready (and shown) once its first look is in, so it doesn't show half
+// drawn and then change: what Rust renders for it comes through the loop
+// below meanwhile.
+editor.settled(SETTLE_MS).then(() => send({ t: "ready" }));
 
 while (true) {
   const msg = await dioxus.recv();

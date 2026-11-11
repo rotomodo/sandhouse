@@ -18,7 +18,6 @@ deployed.
 ```
 lint ───────┐
 lint-web ───┤
-lint-desktop      (on its own: doesn't hold up a release)
 test ───────┼──▶ release ──▶ deploy
 audit ──────┤
 app ──┐     │
@@ -29,7 +28,6 @@ binaries ┴▶ image
 |---|---|---|
 | `lint` | `cargo lint` (clippy for the server and every crate, tests included, `-D warnings`) against a Postgres with every migration applied, regenerating `.sqlx/` in the same pass | Any warning; `.sqlx/` differs from what's committed |
 | `lint-web` | `cargo lint-web` (clippy for the wasm build) | Any warning |
-| `lint-desktop` | Clippy for the desktop apps (`--features desktop`), on Linux. Not needed for `release`: a broken app build shouldn't stop the server deploying, but it should show up before an app tag does. Code only built for macOS, Windows or iOS (`#[cfg(target_os)]`) still waits for `release-apps.yml` | Any warning |
 | `test` | Unit tests with the embedding model present; database tests | Any test fails |
 | `audit` | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
 | `app` | Main only: `dx bundle` (the server and the wasm bundle), kept as an artifact | It doesn't build |

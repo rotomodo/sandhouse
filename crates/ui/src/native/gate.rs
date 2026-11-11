@@ -1,13 +1,16 @@
-//! What the native apps check before showing anything: that the server can
-//! be reached, and that it still works with this version of the app
-//! (`models::app_version`). Until both are known the app shows nothing; if
-//! the server can't be reached it says so and keeps trying; if the app is
+//! What the native apps check before showing anything: on the desktop, that
+//! there's no newer version to update to first (`native::update`, which
+//! the app waits a few seconds for); that the server can be reached; and
+//! that it still works with this version of the app
+//! (`models::app_version`). Until the last two are known the app shows
+//! nothing; if the server can't be reached it says so and keeps trying; if the app is
 //! too old it asks for an update. With what it showed last time kept on
 //! this device (`ui::cache`), it opens on that straight away instead, with
 //! a line saying it's connecting, or offline, until the server answers. A newer version that this one still
 //! works with gets a small banner instead. Either one's button updates the
 //! app in place where it can (`native::update`), or links to the download
-//! page.
+//! page. Where it can, a newer version is downloaded in the background
+//! instead, and the banner offers to restart into it.
 
 use std::time::Duration;
 
@@ -15,7 +18,7 @@ use dioxus::prelude::*;
 use models::app_version::{AppVersions, is_older};
 
 use super::server_url;
-use crate::components::LOGO;
+use crate::components::{LOGO, WalkingOnSand};
 
 /// This app's version: the workspace's, which its packages carry.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -24,8 +27,9 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 /// How soon to try again while the server can't be reached.
 const RETRY: Duration = Duration::from_secs(5);
 /// How often an app that's open asks again, so one left open for days
-/// still hears about a new version (or a new minimum).
-const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
+/// still hears about a new version (or a new minimum). Updating itself
+/// (`native::update`) looks for one as often.
+pub(super) const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
 
 const NATIVE_CSS: Asset = asset!("/assets/styles/native.css");
 /// The desktop app's tabs (`native::tabs`); nothing uses it on iOS.
@@ -50,13 +54,25 @@ pub fn Gate(children: Element) -> Element {
     let mut check = use_signal(|| Check::Waiting);
     let mut trying = use_signal(|| false);
     let mut dismissed = use_signal(|| None::<String>);
+    // Updating at launch, then in the background (desktop only).
+    #[cfg(feature = "desktop")]
+    let updates = super::update::use_updates();
 
     // Asks now, then again: soon while there's no answer, every few hours
     // once there is. A failed recheck keeps what was known.
     use_future(move || async move {
         loop {
             match versions().await {
-                Some(answer) => check.set(Check::Known(answer)),
+                Some(answer) => {
+                    // Fetched now rather than in a few hours.
+                    #[cfg(feature = "desktop")]
+                    if let Some(versions) = &answer
+                        && is_older(VERSION, &versions.latest)
+                    {
+                        super::update::fetch_in_background(updates);
+                    }
+                    check.set(Check::Known(answer));
+                }
                 None if *check.peek() == Check::Waiting => check.set(Check::Unreachable),
                 None => {}
             }
@@ -80,12 +96,21 @@ pub fn Gate(children: Element) -> Element {
     // which needs the server.
     let saved = use_hook(crate::cache::saved);
     let check = check();
-    let app = match &check {
-        Check::Waiting | Check::Unreachable => saved,
-        Check::Known(Some(versions)) => !is_older(VERSION, &versions.minimum),
-        Check::Known(None) => true,
-    };
+    #[cfg(feature = "desktop")]
+    let holding = updates.read().holds_app();
+    #[cfg(not(feature = "desktop"))]
+    let holding = false;
+    let app = !holding
+        && match &check {
+            Check::Waiting | Check::Unreachable => saved,
+            Check::Known(Some(versions)) => !is_older(VERSION, &versions.minimum),
+            Check::Known(None) => true,
+        };
     let screen = match &check {
+        #[cfg(feature = "desktop")]
+        _ if holding => rsx! {
+            super::update::LaunchScreen { status: updates }
+        },
         Check::Waiting | Check::Unreachable if saved => rsx! {},
         Check::Waiting => rsx! {},
         Check::Unreachable => rsx! {
@@ -105,11 +130,27 @@ pub fn Gate(children: Element) -> Element {
                     "This version of SandHouse ({VERSION}) doesn't work with the server any more. "
                     "Get the newest one ({versions.latest}) to carry on."
                 }
+                if let Some(why) = why_not() {
+                    p { {why} }
+                }
                 UpdateButton { class: "button button-primary", label: "Get the update" }
             }
         },
         Check::Known(_) => rsx! {},
     };
+    // Whether updating itself has the corner (desktop): with a version
+    // downloaded, or one that didn't take (until dismissed), or while
+    // downloading, which shows nothing.
+    #[cfg(feature = "desktop")]
+    let own_banner = match &*updates.read() {
+        super::update::Status::Ready(version) | super::update::Status::Failed { version, .. } => {
+            dismissed().as_deref() != Some(version.as_str())
+        }
+        super::update::Status::Downloading | super::update::Status::Restarting => true,
+        _ => false,
+    };
+    #[cfg(not(feature = "desktop"))]
+    let own_banner = false;
     let banner = match &check {
         Check::Waiting if saved => rsx! {
             div { class: "native-update", role: "status", span { "Connecting…" } }
@@ -125,12 +166,30 @@ pub fn Gate(children: Element) -> Element {
                 }
             }
         },
-        Check::Known(Some(versions)) if app && is_older(VERSION, &versions.latest)
-            && dismissed().as_deref() != Some(versions.latest.as_str()) => {
+        // Downloaded and ready, downloading, or one that didn't take: in
+        // place of "is out".
+        #[cfg(feature = "desktop")]
+        Check::Known(_) if app && own_banner => rsx! {
+            super::update::Banner {
+                status: updates,
+                fallback: update_url(),
+                onclose: move |version| dismissed.set(Some(version)),
+            }
+        },
+        Check::Known(Some(versions))
+            if app
+                && !own_banner
+                && is_older(VERSION, &versions.latest)
+                && dismissed().as_deref() != Some(versions.latest.as_str()) =>
+        {
             let latest = versions.latest.clone();
+            let out = match why_not() {
+                Some(why) => format!("SandHouse {latest} is out. {why}"),
+                None => format!("SandHouse {latest} is out."),
+            };
             rsx! {
                 div { class: "native-update", role: "status",
-                    span { "SandHouse {latest} is out." }
+                    span { {out} }
                     UpdateButton { class: "button button-primary button-small", label: "Update" }
                     button {
                         class: "native-update-close",
@@ -173,15 +232,36 @@ fn UpdateButton(class: &'static str, label: &'static str) -> Element {
     }
 }
 
-/// A whole-window message in place of the app.
+/// Why this copy can't update itself, when there's something to do about
+/// it (`native::update::why_not`).
+fn why_not() -> Option<&'static str> {
+    #[cfg(feature = "desktop")]
+    return super::update::why_not();
+    #[cfg(not(feature = "desktop"))]
+    None
+}
+
+/// A whole-window message in place of the app. A `quiet` one fades in
+/// after a moment, so it doesn't flash when it's only up briefly. A
+/// `walking` one shows an insect walking on sand (`WalkingOnSand`) in
+/// place of the logo, for a wait.
 #[component]
-fn GateScreen(title: &'static str, children: Element) -> Element {
+pub(super) fn GateScreen(
+    title: &'static str,
+    #[props(default)] quiet: bool,
+    #[props(default)] walking: bool,
+    children: Element,
+) -> Element {
     rsx! {
-        main { class: "native-gate",
-            span {
-                class: "native-gate-mark",
-                "aria-hidden": "true",
-                style: "-webkit-mask-image: url({LOGO}); mask-image: url({LOGO});",
+        main { class: if quiet { "native-gate native-gate-quiet" } else { "native-gate" },
+            if walking {
+                WalkingOnSand {}
+            } else {
+                span {
+                    class: "native-gate-mark",
+                    "aria-hidden": "true",
+                    style: "-webkit-mask-image: url({LOGO}); mask-image: url({LOGO});",
+                }
             }
             h1 { {title} }
             {children}

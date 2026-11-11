@@ -33,6 +33,14 @@ In your own [[Spaces|private spaces]], an assistant can do anything you could, w
 
 When you connect an assistant, you choose **Read only** or **Read and write**, and **All your boards** or **Only these**. A read-only connection can't change anything, even on boards where your role could. To change what a connection can do, disconnect it under **Account → Access tokens → Connected apps** and connect again.
 
+### Assistants on your computer
+
+In the SandHouse desktop app, go to **Account → Access tokens → Assistants on this computer** and click **Connect** next to Claude Code, Claude Desktop or Cursor. The app sets it up, with no token to copy or sign-in. The connection shows in your tokens as "Claude Code on <your computer>", and you can revoke it there or click **Disconnect**. Signing out of the app disconnects them all on that computer.
+
+### Assistants in your browser
+
+A browser with a built-in assistant (one that supports WebMCP) can use the same tools while you have SandHouse open and are signed in, without connecting anything. It acts as you and follows the board's setting and your role exactly as above; there's no connection to limit it, so it can read and write wherever MCP lets you.
+
 ## What assistants can do
 
 | In | Read | Write |
