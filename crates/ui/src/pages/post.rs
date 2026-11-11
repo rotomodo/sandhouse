@@ -234,18 +234,22 @@ fn BoardSection(
     }
 }
 
-/// The comments, oldest first, and a box to add one. You can delete your
-/// own; `moderate` (it's your post) lets you delete anyone's.
+/// The comments, oldest first, and a box to add one, dressed as the chat
+/// is (channel.css): each a message row with its photo, name and when, and
+/// a bar on hover (a tap, on touch screens) to delete it; the box is the
+/// chat's, Enter to send and Shift Enter for a new line. You can delete
+/// your own; `moderate` (it's your post) lets you delete anyone's.
 #[component]
 fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bool) -> Element {
     let mut comments = use_signal(|| initial);
     let mut draft = use_signal(String::new);
     let send = use_mutation();
+    // The comment last tapped, whose bar a touch screen shows.
+    let mut active = use_signal(|| None::<Uuid>);
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
 
-    let submit = move |evt: FormEvent| {
-        evt.prevent_default();
+    let mut submit = move || {
         let body = draft().trim().to_owned();
         if send.busy() || body.is_empty() {
             return;
@@ -276,68 +280,97 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
     rsx! {
         section { class: "card post-full-comments", "aria-labelledby": "comments-title",
             h2 { id: "comments-title", class: "post-full-comments-title",
-                if count == 1 { "1 comment" } else { "{count} comments" }
+                "Comments"
+                if count > 0 {
+                    span { class: "post-full-comments-count", "{count}" }
+                }
             }
-            if count == 0 {
-                p { class: "post-full-quiet", "No comments yet." }
-            }
-            ul { class: "comments",
+            div { class: "post-full-comments-list", role: "log", "aria-labelledby": "comments-title",
+                if count == 0 {
+                    p { class: "post-full-quiet post-full-comments-empty", "No comments yet." }
+                }
                 for comment in comments.read().iter() {
-                    li { class: "comment", key: "{comment.id}",
-                        Link { class: "comment-photo", to: Route::Profile { handle: comment.author.handle() },
-                            tabindex: "-1", "aria-hidden": "true",
-                            Avatar { user_id: comment.author.id, url: comment.author.avatar_url.clone(), size: 28 }
-                        }
-                        div { class: "comment-main",
-                            div { class: "comment-head",
-                                Link { class: "comment-author", to: Route::Profile { handle: comment.author.handle() },
-                                    "{comment.author.display_name()}"
+                    {
+                        let id = comment.id;
+                        let profile = Route::Profile { handle: comment.author.handle() };
+                        let on = active() == Some(id);
+                        rsx! {
+                            div {
+                                key: "{id}",
+                                class: if on { "ch-msg ch-msg-head ch-msg-on" } else { "ch-msg ch-msg-head" },
+                                onclick: move |_| active.set((!on).then_some(id)),
+                                Link { class: "ch-msg-avatar", to: profile.clone(), tabindex: "-1", "aria-hidden": "true",
+                                    Avatar { user_id: comment.author.id, url: comment.author.avatar_url.clone(), size: 36 }
                                 }
-                                time { class: "post-sub", datetime: "{comment.created_at.to_rfc3339()}",
-                                    "{ago(comment.created_at)}"
+                                div { class: "ch-msg-main",
+                                    div { class: "ch-msg-meta",
+                                        Link { class: "ch-msg-name", to: profile, "{comment.author.display_name()}" }
+                                        time { class: "ch-msg-time", datetime: "{comment.created_at.to_rfc3339()}",
+                                            "{ago(comment.created_at)}"
+                                        }
+                                    }
+                                    p { class: "ch-msg-body post-comment-body", "{comment.body}" }
                                 }
                                 if moderate || me == Some(comment.author.id) {
-                                    {
-                                        let id = comment.id;
-                                        rsx! {
-                                            button {
-                                                class: "comment-delete",
-                                                r#type: "button",
-                                                title: "Delete comment",
-                                                "aria-label": "Delete comment",
-                                                onclick: move |_| delete(id),
-                                                Icon { paths: icon::TRASH, size: 15 }
-                                            }
+                                    div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Comment actions",
+                                        button {
+                                            class: "ch-tool ch-tool-delete",
+                                            r#type: "button",
+                                            title: "Delete comment",
+                                            "aria-label": "Delete comment",
+                                            onclick: move |evt| {
+                                                evt.stop_propagation();
+                                                delete(id);
+                                            },
+                                            Icon { paths: icon::TRASH, size: 16 }
                                         }
                                     }
                                 }
                             }
-                            p { class: "comment-body", "{comment.body}" }
                         }
                     }
                 }
             }
-            ErrorLine { error: send.error() }
             if me.is_some() {
-                form { class: "form comment-form", onsubmit: submit,
-                    textarea {
-                        id: "comment-body",
-                        "aria-label": "Add a comment",
-                        rows: "3",
-                        placeholder: "Add a comment…",
-                        maxlength: "{Comment::MAX_BODY}",
-                        value: "{draft}",
-                        oninput: move |evt| draft.set(evt.value()),
-                    }
-                    button {
-                        class: "button button-primary button-small",
-                        r#type: "submit",
-                        disabled: !hydrated() || send.busy() || draft.read().trim().is_empty(),
-                        if send.busy() { "Posting…" } else { "Comment" }
+                form {
+                    class: "post-comment-composer",
+                    onsubmit: move |evt: FormEvent| {
+                        evt.prevent_default();
+                        submit();
+                    },
+                    ErrorLine { error: send.error(), class: "form-error ch-error" }
+                    div { class: "ch-box",
+                        textarea {
+                            id: "comment-body",
+                            class: "ch-input",
+                            rows: "1",
+                            placeholder: "Add a comment…",
+                            "aria-label": "Add a comment",
+                            maxlength: "{Comment::MAX_BODY}",
+                            disabled: send.busy(),
+                            value: "{draft}",
+                            oninput: move |evt| draft.set(evt.value()),
+                            onkeydown: move |evt: KeyboardEvent| {
+                                let plain = !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing();
+                                if evt.key() == Key::Enter && plain {
+                                    evt.prevent_default();
+                                    submit();
+                                }
+                            },
+                        }
+                        button {
+                            class: "ch-send",
+                            r#type: "submit",
+                            title: "Comment",
+                            "aria-label": "Comment",
+                            disabled: !hydrated() || send.busy() || draft.read().trim().is_empty(),
+                            Icon { paths: icon::SEND, size: 18 }
+                        }
                     }
                 }
             } else {
-                p { class: "post-full-quiet",
+                ErrorLine { error: send.error() }
+                p { class: "post-full-quiet post-comment-composer",
                     Link { to: Route::sign_in(), "Sign in" }
                     " to comment."
                 }

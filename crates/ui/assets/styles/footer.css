@@ -11,6 +11,13 @@
   color: var(--muted);
   font-size: 0.875rem;
 }
+/* Never on screen as a page opens: what holds the footer (the top bar,
+   any bars under it, the page's main) is at least a screen tall, and the
+   footer hangs just below it, out of its height. A short page scrolls
+   just far enough to show it; a long one is unchanged. Boards fill the
+   screen on their own. */
+:has(> .footer):not(:has(> .board-page)) { position: relative; min-height: calc(100dvh - var(--safe-top)); }
+:has(> .footer):not(:has(> .board-page)) > .footer { position: absolute; top: 100%; left: 0; right: 0; }
 .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .footer-link { color: var(--muted); }
 .footer-link:hover, .footer-link:focus-visible { color: var(--text); text-decoration: underline; }

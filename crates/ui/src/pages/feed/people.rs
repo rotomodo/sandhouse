@@ -92,19 +92,19 @@ fn YouNote(you: You) -> Element {
     match you {
         You::Listed => rsx! {},
         You::SignedOut => rsx! {
-            section { class: "people-you card",
-                p { "Looking for people to build with? Set up your profile to show up on people discovery." }
+            section { class: "people-you",
+                p { "Join to show up here." }
                 div { class: "people-you-actions",
-                    Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
-                    Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
+                    Link { class: "button button-primary button-small", to: Route::sign_up(), "Join free" }
+                    Link { class: "button button-ghost button-small", to: Route::sign_in(), "Sign in" }
                 }
             }
         },
         You::NotListed => rsx! {
-            section { class: "people-you card",
-                p { "You're not listed here. Finish setting up your profile, it takes a minute." }
+            section { class: "people-you",
+                p { "You're not listed here yet." }
                 div { class: "people-you-actions",
-                    Link { class: "button button-primary", to: welcome, "Set up your profile" }
+                    Link { class: "button button-primary button-small", to: welcome, "Set up your profile" }
                 }
             }
         },
@@ -279,6 +279,10 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                     }
                 }
             }
+            if let Some(said) = status() {
+                p { class: "person-status", role: "status", "{said}" }
+            }
+            // Last, so it sits at the same height on every card in a row.
             if signed_in {
                 div { class: "person-partner",
                     Link {
@@ -287,9 +291,6 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                         "Ask to team up"
                     }
                 }
-            }
-            if let Some(said) = status() {
-                p { class: "person-status", role: "status", "{said}" }
             }
         }
     }

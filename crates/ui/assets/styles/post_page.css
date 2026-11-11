@@ -28,25 +28,24 @@
 .post-full-faces a { display: flex; border-radius: 50%; }
 .post-full-faces-more { font-size: 0.8125rem; color: var(--muted); padding-left: 2px; }
 
-.post-full-comments { display: flex; flex-direction: column; gap: 14px; }
-.post-full-comments-title { font-size: 1rem; margin: 0; }
+/* The comments: the chat's message rows and box (channel.css) in a card,
+   the rows running to its edges. */
+.post-full-comments { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.post-full-comments-title { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 0; padding: 16px 20px 4px; }
+.post-full-comments-count { font-size: 0.8125rem; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.post-full-comments-list { display: flex; flex-direction: column; padding: 4px 0 12px; }
+/* Each comment heads its own row; the first needs no gap above it. */
+.post-full-comments-list .ch-msg-head:first-child { margin-top: 4px; }
+.post-full-comments-list .ch-msg-head { margin-top: 8px; }
+.post-full-comments-empty { padding: 8px 20px; }
+.post-comment-body { white-space: pre-wrap; }
+/* Inside the row, not over the one above: the list clips what overflows. */
+.post-full-comments .ch-msg-head .ch-msg-tools { top: 4px; right: 12px; }
+.post-comment-composer { flex: none; margin: 0; padding: 12px 16px 16px; border-top: 1px solid var(--border); }
+/* The chat's box has its paperclip there; this one starts with the text. */
+.post-comment-composer .ch-input { padding-left: 8px; }
 .post-full-quiet { margin: 0; color: var(--muted); font-size: 0.875rem; }
 .post-full-quiet a { color: var(--accent); font-weight: 500; }
-.comments { display: flex; flex-direction: column; gap: 14px; list-style: none; margin: 0; padding: 0; }
-.comment { display: flex; gap: 10px; }
-.comment-photo { display: flex; flex: none; border-radius: 50%; align-self: flex-start; }
-.comment-main { flex: 1; min-width: 0; }
-.comment-head { display: flex; align-items: baseline; gap: 6px; }
-.comment-author { font-size: 0.875rem; font-weight: 500; color: var(--text); }
-.comment-author:hover { text-decoration: underline; }
-.comment-body { margin: 2px 0 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.comment-delete {
-  display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; padding: 0;
-  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--placeholder); cursor: pointer;
-}
-.comment-delete:hover { background: var(--layer-hover); color: var(--down); }
-.comment-form { align-items: flex-end; }
-.comment-form textarea { width: 100%; }
 
 /* Laptops and up: the comments beside the post, held in view while the
    post scrolls; the list scrolls inside, the box to add one stays at the
@@ -60,8 +59,7 @@
     max-height: calc(100dvh - var(--topbar-h) - 32px);
     box-sizing: border-box;
   }
-  .post-full-comments .comments { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .post-full-comments .comment-form, .post-full-comments .post-full-quiet:last-child { flex: none; }
+  .post-full-comments-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
