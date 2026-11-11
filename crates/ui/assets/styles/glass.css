@@ -8,7 +8,8 @@
      signing in, welcome, download): a page opts in with the look-glass
      class on its main, and gets glass cards on a lit backdrop as well.
    Inside a board (pages, LaTeX, diagrams, ...) stays solid and quiet, for
-   working in.
+   working in, but for its buttons: those are "frosted soft" everywhere,
+   in the board's own accent (buttons.css), and only see-through here.
 
    It works by setting base.css's material tokens (--chrome-*, --popover-*,
    --card-*, --button-*, --sheen), which the sheets read for those parts,
@@ -31,23 +32,12 @@
   --popover-bg: color-mix(in srgb, var(--glass) 55%, var(--surface));
   --popover-border: var(--glass-border);
   --popover-filter: var(--glass-blur);
-  --button-radius: var(--radius-pill);
+  /* Buttons (buttons.css) frost what's behind them here, and ghost ones
+     are clear glass. */
+  --button-filter: blur(14px) saturate(1.9);
   --button-ghost-bg: var(--glass);
+  --button-ghost-hover: color-mix(in srgb, var(--glass) 50%, var(--surface));
   --button-ghost-border: var(--glass-border);
-  --button-ghost-shadow: var(--sheen), 0 1px 2px var(--shadow-tint);
-}
-
-/* A primary button's gloss and glow: rules rather than tokens, so a
-   board's accent (board_themes.css) colours its own. */
-:is(.app[data-platform="ios"], .app:has(.look-glass)) .button-primary {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--glass-edge) 35%, transparent), transparent 60%);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--glass-edge) 60%, transparent),
-    0 4px 12px -4px color-mix(in oklch, var(--accent-fill) 55%, transparent);
-}
-/* Pressed, it gives a little. */
-:is(.app[data-platform="ios"], .app:has(.look-glass)) .button:active:not(:disabled) {
-  transform: scale(0.97);
 }
 
 /* The ways in: cards of glass too, and something behind for it to bend. */
@@ -74,14 +64,15 @@
 }
 
 /* Discover's bar: the Posts | People | Boards switch, search and the kind
-   menu as glass pills. */
+   menu as glass, with the buttons' corners. */
 .app:has(.look-glass) :is(.view-toggle, .search input, .kind-filter) {
   border-color: var(--glass-border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--button-radius);
   background: var(--glass);
   box-shadow: var(--sheen);
 }
-.app:has(.look-glass) .view-button { border-radius: var(--radius-pill); }
+/* Inside the switch's 2px padding, so the corners nest. */
+.app:has(.look-glass) .view-button { border-radius: calc(var(--button-radius) - 3px); }
 .app:has(.look-glass) .view-button-on {
   background: var(--surface);
   box-shadow: var(--sheen), var(--shadow-raised);
@@ -101,7 +92,9 @@
     --popover-bg: var(--surface);
     --popover-filter: none;
     --card-bg: var(--surface);
+    --button-filter: none;
     --button-ghost-bg: var(--surface);
+    --button-ghost-hover: var(--layer-hover);
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -110,7 +103,4 @@
     --chrome-bg: var(--bg);
     --popover-bg: var(--surface);
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.app[data-platform="ios"], .app:has(.look-glass)) .button:active:not(:disabled) { transform: none; }
 }

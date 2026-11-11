@@ -1,6 +1,9 @@
-/* Plane-style controls: compact, 6px corners, a darker fill on hover.
-   Under glass (glass.css) they're pills: ghost ones frosted, primary ones
-   with a gloss. */
+/* Buttons, "frosted soft" (after iOS's tinted bordered buttons): rounded,
+   a rim of light along the top and a soft shadow under them. Primary ones
+   are the accent's pale wash with an accent label (a board's own accent,
+   inside a board); ghost ones are the page's surface. Where the page is
+   glass (glass.css) both turn see-through and frost what's behind them
+   (--button-filter); elsewhere there's nothing behind worth blurring. */
 .button {
   display: inline-flex;
   align-items: center;
@@ -12,19 +15,35 @@
   font-weight: 500;
   line-height: 1.3;
   border: 1px solid transparent;
-  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease, transform var(--dur-fast) ease;
 }
-.button-primary { background-color: var(--accent-fill); color: var(--on-accent); }
-.button-primary:hover { background-color: var(--accent-fill-hover); }
-.button-ghost { border-color: var(--button-ghost-border); color: var(--text-2); background: var(--button-ghost-bg); box-shadow: var(--button-ghost-shadow); }
-.button-ghost:hover { background: var(--layer-hover); color: var(--text); }
+.button-primary,
+.button-ghost {
+  -webkit-backdrop-filter: var(--button-filter);
+  backdrop-filter: var(--button-filter);
+}
+.button-primary {
+  border-color: color-mix(in oklch, var(--accent) 25%, transparent);
+  background: color-mix(in oklch, var(--accent-soft) 72%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: var(--button-shadow);
+}
+.button-primary:hover { background: color-mix(in oklch, var(--accent-soft) 92%, var(--accent)); }
+.button-ghost { border-color: var(--button-ghost-border); color: var(--text-2); background: var(--button-ghost-bg); box-shadow: var(--button-shadow); }
+.button-ghost:hover { background: var(--button-ghost-hover); color: var(--text); }
 button.button { font-family: inherit; cursor: pointer; }
 .button:disabled { opacity: 0.5; cursor: default; }
 .button:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 /* Irreversible actions: account deletion. */
 .button-danger { border-color: var(--down); color: var(--down); background: var(--surface); }
 .button-danger:hover:not(:disabled) { background: var(--down); color: var(--on-accent); }
-.button-small { padding: 5px 10px; font-size: var(--fs-sm); }
+.button-small { --button-radius: var(--radius); padding: 5px 10px; font-size: var(--fs-sm); }
+/* Pressed, it gives a little. */
+.button:active:not(:disabled) { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) {
+  .button:active:not(:disabled) { transform: none; }
+}
 /* Touch screens: every button takes taps at least 44px across, the size a
    finger can hit (WCAG 2.5.5, Apple's minimum), without being drawn that
    big: an invisible layer, centred on the button, takes the taps. :where()
@@ -71,4 +90,4 @@ button.button { font-family: inherit; cursor: pointer; }
   background: var(--layer-hover);
   color: var(--muted);
 }
-.button-primary .soon { background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent); }
+.button-primary .soon { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }

@@ -57,7 +57,8 @@
      - popover: what floats over the page (menus, dialogs, the update
        card).
      - card: a box sitting on the page (posts, people, boards, .card).
-     - button: the ghost button's fill and edge (buttons.css). */
+     - button: buttons' shadow and frost, and the ghost one's fill and
+       edge (buttons.css). */
   --chrome-bg: var(--bg);
   --chrome-border: var(--border);
   --chrome-filter: none;
@@ -69,9 +70,11 @@
   --card-border: var(--border);
   --card-shadow: 0 0 transparent;
   --card-shadow-hover: var(--shadow-raised);
+  --button-shadow: inset 0 1px 0 var(--glass-edge), 0 2px 10px -3px var(--shadow-tint);
+  --button-filter: none;
   --button-ghost-bg: var(--surface);
+  --button-ghost-hover: var(--layer-hover);
   --button-ghost-border: var(--border-strong);
-  --button-ghost-shadow: 0 0 transparent;
   /* A rim of light along a surface's top edge: none until glass. */
   --sheen: 0 0 transparent;
 }
@@ -98,8 +101,9 @@
   --radius: 8px;
   --radius-lg: 12px;
   --radius-pill: 999px;
-  /* Buttons' corners (buttons.css): --radius-sm, a pill under glass. */
-  --button-radius: var(--radius-sm);
+  /* Buttons' corners (buttons.css), rounder than the other controls';
+     small buttons take --radius. */
+  --button-radius: var(--radius-lg);
 
   /* Text sizes, in rem so the account's text size scales them. The few
      that are one page's own (headings, the hero) stay where they're used. */

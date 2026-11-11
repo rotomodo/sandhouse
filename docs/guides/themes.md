@@ -72,6 +72,12 @@ sheets know nothing of it.
   download. These get glass cards and a wash of color behind as well.
 - Anywhere people work (inside a board: pages, LaTeX, diagrams, ...)
   stays solid. Don't add `look-glass` there.
+- Buttons are "frosted soft" everywhere, glass look or not
+  (`buttons.css`): a primary one is the accent's pale wash (`--accent-soft`)
+  with an accent label, so a board's own accent colors it too; a ghost one
+  is the surface. Both have a rim of light and a soft shadow
+  (`--button-shadow`). Under glass they also blur what's behind them
+  (`--button-filter`), and ghost ones turn to clear glass.
 
 Its colors are the theme's (`glass`, `glass_edge`, `glass_border` in the
 palette); the high contrast theme's glass is all but solid. It falls back
