@@ -35,7 +35,6 @@ use crate::{
         icon::{self, Icon},
     },
     history, keyed,
-    shell::use_me,
 };
 use api::{self, posts::PAGE_SIZE};
 use models::{
@@ -52,9 +51,6 @@ pub fn Feed(query: FeedQuery) -> Element {
     let heading = heading::heading(&query);
     // Discover, unfiltered, is the home page (`/` redirects here).
     let home = query == FeedQuery::default();
-    // Those who've signed in know where they are; the heading is for
-    // newcomers, and stays in the page for screen readers and crawlers.
-    let newcomer = use_me().is_none() && !searched;
 
     rsx! {
         PageMeta {
@@ -74,18 +70,13 @@ pub fn Feed(query: FeedQuery) -> Element {
                 FeedView::Posts => "feed look-glass",
                 FeedView::People | FeedView::Boards => "feed feed-wide look-glass",
             },
-            if newcomer {
-                header { class: "discover-head",
-                    h1 { "{heading.h1}" }
+            header { class: "discover-head",
+                h1 { "{heading.h1}" }
+                if home {
                     p {
-                        "{heading.intro} "
-                        if home {
-                            WebsiteLink { to: Route::About {}, "How SandHouse works" }
-                        }
+                        WebsiteLink { to: Route::About {}, "How SandHouse works" }
                     }
                 }
-            } else {
-                h1 { class: "visually-hidden", "{heading.h1}" }
             }
             // Find people says it itself, above the list.
             if query.view == FeedView::Posts {

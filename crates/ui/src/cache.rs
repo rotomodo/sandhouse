@@ -205,6 +205,17 @@ impl Cache {
         }
     }
 
+    /// `forget`, and the loaders on screen load again even when nothing was
+    /// kept: what you see of it has changed (you've joined a board, whose
+    /// outsider's view isn't kept).
+    pub fn reload(self, key: &Key) {
+        let kept = self.has(key);
+        self.forget(key);
+        if !kept {
+            self.bump();
+        }
+    }
+
     fn bump(self) {
         if let Some(mut forgotten) = self.forgotten {
             *forgotten.write() += 1;

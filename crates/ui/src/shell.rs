@@ -152,6 +152,33 @@ pub(crate) fn use_my_boards() -> MyBoardsState {
     use_context()
 }
 
+/// What follows getting on a board you weren't on (joining an open board,
+/// accepting an invite): see `EnterBoard::enter`.
+#[derive(Clone, Copy)]
+pub(crate) struct EnterBoard {
+    boards: MyBoardsState,
+    cache: Cache,
+}
+
+impl EnterBoard {
+    /// The board switcher's list gains it, and you're taken to its page.
+    /// Already there, looking at it from outside, the page loads again as
+    /// a member's: moving to where you are wouldn't.
+    pub fn enter(self, id: Uuid) {
+        self.boards.refresh();
+        let board = Route::BoardPage { id };
+        if router().current::<Route>() == board {
+            self.cache.reload(&Key::Board(id));
+        } else {
+            navigator().push(board);
+        }
+    }
+}
+
+pub(crate) fn use_enter_board() -> EnterBoard {
+    EnterBoard { boards: use_my_boards(), cache: use_cache() }
+}
+
 /// Who's signed in, as the shell has it.
 #[derive(Clone, Copy)]
 struct Me(Signal<Option<User>>);

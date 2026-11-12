@@ -12,9 +12,9 @@ use crate::{
 pub fn SearchBox(query: FeedQuery) -> Element {
     let mut text = use_signal(|| query.text.clone());
     let (placeholder, label, view) = match query.view {
-        FeedView::Posts => ("Search ambitions, skills, places…", "Search posts", None),
-        FeedView::People => ("Search people by name, skills, interests…", "Search people", Some("people")),
-        FeedView::Boards => ("Search boards by name, topic, owner…", "Search boards", Some("boards")),
+        FeedView::Posts => ("Find something", "Search posts", None),
+        FeedView::People => ("Find someone", "Search people", Some("people")),
+        FeedView::Boards => ("Find a board", "Search boards", Some("boards")),
     };
 
     rsx! {

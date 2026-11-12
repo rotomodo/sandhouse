@@ -88,7 +88,7 @@
   /* Around a focused field (inputs, the search box, a field-like button). */
   --focus-ring: 0 0 0 3px var(--accent-soft);
   /* On a control reached by keyboard (:focus-visible). */
-  --focus-outline: var(--focus-outline);
+  --focus-outline: 2px solid var(--accent);
 }
 
 /* Sizes, corners, motion and layers: the same everywhere, whatever the

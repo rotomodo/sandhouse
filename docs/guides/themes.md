@@ -69,7 +69,7 @@ sheets know nothing of it.
   (`.app[data-platform="ios"]`, set in `ui::Themed`).
 - On the web, a page opts in with the `look-glass` class on its `main`:
   Discover, your boards, signing in, welcome, a post, a profile,
-  download. These get glass cards and a wash of color behind as well.
+  download. These get glass cards as well.
 - Anywhere people work (inside a board: pages, LaTeX, diagrams, ...)
   stays solid. Don't add `look-glass` there.
 - Buttons are "frosted soft" everywhere, glass look or not
@@ -83,8 +83,7 @@ Its colors are the theme's (`glass`, `glass_edge`, `glass_border` in the
 palette); the high contrast theme's glass is all but solid. It falls back
 to solid where blur isn't drawn and for `prefers-reduced-transparency`.
 Blur costs: only bars and menus blur (`--chrome-filter`,
-`--popover-filter`); cards are just see-through, which over a smooth wash
-looks the same.
+`--popover-filter`); cards are just see-through.
 
 ## Light or dark
 

@@ -6,12 +6,14 @@ use crate::{
     Route,
     components::{ErrorLine, use_mutation},
     error_text,
+    shell::use_enter_board,
 };
 
 /// Ask to join a board (or, where anyone can, join it), or take the
-/// request back; an invite-only board just says so. Members get a link to
-/// the board instead; owners, a link with how many are waiting. Signed out,
-/// a click goes to sign in.
+/// request back; an invite-only board just says so. Joining straight in
+/// (an open board, or one you'd been invited to) takes you to its page.
+/// Members get a link to the board instead; owners, a link with how many
+/// are waiting. Signed out, a click goes to sign in.
 #[component]
 pub fn JoinButton(
     board_id: Uuid,
@@ -25,6 +27,7 @@ pub fn JoinButton(
     let mut changed = use_signal(|| None::<Membership>);
     let action = use_mutation();
     let status = changed().unwrap_or(membership);
+    let enter = use_enter_board();
 
     let act = move |join: bool| {
         let call = async move {
@@ -33,7 +36,13 @@ pub fn JoinButton(
                 false => api::boards::leave_board(board_id).await,
             }
         };
-        action.run_with(call, move |status| changed.set(Some(status)), |err| {
+        let done = move |status: Membership| {
+            changed.set(Some(status));
+            if status == Membership::Member {
+                enter.enter(board_id);
+            }
+        };
+        action.run_with(call, done, |err| {
             // Signed out: sign in, rather than an error.
             if err.status == StatusCode::UNAUTHORIZED {
                 navigator().push(Route::sign_in());

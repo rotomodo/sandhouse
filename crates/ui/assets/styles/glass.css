@@ -6,7 +6,7 @@
      dialogs and buttons, everywhere;
    - on the web and the other apps, only the ways in (Discover, your boards,
      signing in, welcome, download): a page opts in with the look-glass
-     class on its main, and gets glass cards on a lit backdrop as well.
+     class on its main, and gets glass cards as well.
    Inside a board (pages, LaTeX, diagrams, ...) stays solid and quiet, for
    working in, but for its buttons: those are "frosted soft" everywhere,
    in the board's own accent (buttons.css), and only see-through here.
@@ -40,27 +40,12 @@
   --button-ghost-border: var(--glass-border);
 }
 
-/* The ways in: cards of glass too, and something behind for it to bend. */
+/* The ways in: cards of glass too. */
 .app:has(.look-glass) {
   --card-bg: var(--glass);
   --card-border: var(--glass-border);
   --card-shadow: 0 1px 2px var(--shadow-tint), 0 8px 24px -12px var(--shadow-tint);
   --card-shadow-hover: 0 2px 4px var(--shadow-tint), 0 18px 40px -14px var(--shadow-tint);
-}
-/* A wash of the accent and two of the board tiles' hues, fixed behind the
-   page (under everything: z-index -1, and .app makes no stacking context).
-   The cards don't blur it, which costs a lot on a long feed: over a smooth
-   wash, see-through looks the same as frosted. */
-.app:has(.look-glass)::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(70% 55% at 8% -5%, color-mix(in oklch, var(--accent) 24%, transparent), transparent 70%),
-    radial-gradient(55% 45% at 96% 4%, color-mix(in oklch, var(--tile-5) 13%, transparent), transparent 70%),
-    radial-gradient(65% 50% at 70% 105%, color-mix(in oklch, var(--tile-1) 12%, transparent), transparent 70%);
 }
 
 /* Discover's bar: the Posts | People | Boards switch, search and the kind

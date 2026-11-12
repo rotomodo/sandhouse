@@ -20,7 +20,7 @@ use crate::{
     error_text,
     local_time::when,
     panels::use_panels,
-    shell::use_my_boards,
+    shell::{use_enter_board, use_my_boards},
 };
 use models::inbox::{BusyChannel, InboxFeed, Mention, Notice, NoticeKind};
 
@@ -193,6 +193,7 @@ fn meeting_of(notice: &Notice) -> (String, Option<chrono::DateTime<Utc>>) {
 #[component]
 fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
     let boards = use_my_boards();
+    let enter = use_enter_board();
     // Busy on its own; its errors show atop the list.
     let answering = Mutation { busy: use_signal(|| false), error };
     let busy = answering.busy;
@@ -309,12 +310,13 @@ fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHand
             }
         };
         answering.run(call, move |()| {
-            // A board joined, or a request answered: the board switcher's
-            // list and counts change.
-            boards.refresh();
             on_change.call(());
             if kind == NoticeKind::BoardInvite && accept {
-                navigator().push(Route::BoardPage { id: board });
+                // On it now: to the board (and the switcher's list).
+                enter.enter(board);
+            } else {
+                // A request answered: the switcher's counts change.
+                boards.refresh();
             }
         });
     };
