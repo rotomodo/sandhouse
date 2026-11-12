@@ -152,6 +152,14 @@
      strip in the iOS app (see shell.css). */
   --bottom-h: 0px;
 }
+/* The iPhone Duo folded, held upright (data-device, ui::native::device):
+   its status bar is a column at the top of the right edge, and iOS reports
+   the same inset on the left, where there's nothing. Without that, the
+   pages there (a work item's, most) lose a quarter of the narrow screen.
+   The right one stays, so nothing runs under the clock. */
+@media (max-width: 720px) and (orientation: portrait) {
+  :root[data-device="duo"] { --safe-left: 0px; }
+}
 
 /* Phones. Every stylesheet's phone layout is under
      @media (max-width: 720px), (max-height: 500px) and (pointer: coarse)

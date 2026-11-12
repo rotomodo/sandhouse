@@ -34,9 +34,6 @@ pub fn Account(notice: String) -> Element {
             h1 { "Profile" }
             p {
                 "This is how others see you. "
-                span { class: "for-mouse", "Click" }
-                span { class: "for-touch", "Tap" }
-                " your photo, name, bio or links to change them."
             }
         }
         MatchCardPanel {}
@@ -280,7 +277,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
                 }
             },
             actions: rsx! {
-                Link { class: "button button-ghost button-small", to: Route::Profile { handle }, "View as others see it" }
+                Link { class: "button button-ghost button-small", to: Route::Profile { handle }, "View" }
             },
         }
 
@@ -294,7 +291,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
 
         div { class: "profile-editor-foot",
             p { class: "form-hint",
-                "Photos: JPEG, PNG, WebP or GIF, up to {max_mb} MB, cropped to a square.\n Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
+                "Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
             }
         }
         StatusLine { status }
