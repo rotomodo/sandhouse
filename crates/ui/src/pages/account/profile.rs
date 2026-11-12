@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{AccountContext, use_account};
 use models::{
-    account::{AVATAR_MAX_BYTES, AvatarNotice},
+    account::AvatarNotice,
     matching::MyProfile,
     onboarding::Intent,
     user::{ProfileInput, PublicUser, User, link_domain},
@@ -123,7 +123,6 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
     let saving = status() == FormStatus::Saving;
     let bio_len = bio.read().trim().chars().count();
     let full = links.read().len() >= ProfileInput::MAX_LINKS;
-    let max_mb = AVATAR_MAX_BYTES / (1024 * 1024);
 
     let save = move |_| {
         let (name, about) = changes();

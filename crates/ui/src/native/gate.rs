@@ -21,6 +21,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use models::app_version::{AppVersions, is_older};
 
+#[cfg(feature = "desktop")]
 use super::server_url;
 use crate::components::{LOGO, WalkingOnSand};
 
@@ -57,6 +58,8 @@ enum Check {
 pub fn Gate(children: Element) -> Element {
     let mut check = use_signal(|| Check::Waiting);
     let mut trying = use_signal(|| false);
+    // The newer version whose banner was closed (desktop only).
+    #[cfg(feature = "desktop")]
     let mut dismissed = use_signal(|| None::<String>);
     // Updating at launch, then in the background (desktop only).
     #[cfg(feature = "desktop")]
@@ -150,8 +153,6 @@ pub fn Gate(children: Element) -> Element {
         super::update::Status::Downloading | super::update::Status::Restarting => true,
         _ => false,
     };
-    #[cfg(not(feature = "desktop"))]
-    let own_banner = false;
     let banner = match &check {
         Check::Waiting if saved => rsx! {
             div { class: "native-update", role: "status", span { "Connecting…" } }
