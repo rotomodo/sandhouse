@@ -43,8 +43,7 @@ pub fn CommentBox(
 ) -> Element {
     let mut draft = draft;
     // Sending before the page is live would post the form.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
 
     rsx! {
         form {

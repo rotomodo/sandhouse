@@ -61,7 +61,7 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
 
     // As they are on this device; how each last compiled, from the server
     // when it can be reached.
-    let docs = ctx.docs;
+    let docs = crate::device_docs::use_device_docs();
     let listed = docs.listed(board);
     let mut all: Vec<DocMeta> = docs
         .metas(board)
@@ -75,7 +75,12 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
         api::latex::list_latex_docs(board, space_id).await.ok()
     }));
     let built = move |id: Uuid| {
-        builds.read().clone().flatten().and_then(|docs| docs.into_iter().find(|doc| doc.id == id)).and_then(|doc| doc.built)
+        builds
+            .read()
+            .clone()
+            .flatten()
+            .and_then(|docs| docs.into_iter().find(|doc| doc.id == id))
+            .and_then(|doc| doc.built)
     };
 
     // Made at once as "Untitled document", from a small article, and

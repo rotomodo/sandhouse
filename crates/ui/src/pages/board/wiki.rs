@@ -41,7 +41,7 @@ use models::{
 #[component]
 pub fn WikiHome(space: Space) -> Element {
     let ctx = use_board();
-    let listed = ctx.docs.listed(space.board_id);
+    let listed = crate::device_docs::use_device_docs().listed(space.board_id);
     let first = if listed {
         let mine: Vec<PageSummary> =
             ctx.pages.read().iter().filter(|page| page.space_id == space.id && !page.folder).cloned().collect();

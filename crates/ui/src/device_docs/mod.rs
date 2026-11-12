@@ -272,13 +272,8 @@ impl Board {
                 if new.is_none() && edit.is_empty() && sent.is_empty() {
                     return None;
                 }
-                let doc = PushDoc {
-                    id,
-                    new,
-                    edit: models::collab::Bytes(edit),
-                    place: sent.place,
-                    trash: sent.trash(),
-                };
+                let doc =
+                    PushDoc { id, new, edit: models::collab::Bytes(edit), place: sent.place, trash: sent.trash() };
                 Some((doc, held.map(|held| held.doc.oplog_vv()).unwrap_or_default(), sent))
             })
             .take(models::sync::MAX_PUSH)
@@ -413,16 +408,37 @@ pub(crate) struct DeviceDocs {
     store: Option<CopyValue<Store>>,
     /// Bumped on every change, so what reads documents reads again.
     revision: Signal<u64>,
+    /// On the website, whether the component it was handed to has
+    /// hydrated (`use_hydrated`): until then its reads give what the
+    /// server's render had, nothing, so its first render matches the
+    /// server's. `None` reads as it is.
+    hydrated: Option<Signal<bool>>,
 }
 
 /// Makes the session's store, for the shell.
 pub(crate) fn provide() -> DeviceDocs {
-    use_context_provider(|| DeviceDocs { store: Some(CopyValue::new(Store::default())), revision: Signal::new(0) })
+    use_context_provider(|| DeviceDocs {
+        store: Some(CopyValue::new(Store::default())),
+        revision: Signal::new(0),
+        hydrated: None,
+    })
 }
 
-/// The session's store (an empty one outside the shell).
+/// The session's store (an empty one outside the shell), as the calling
+/// component may show it: on the website, nothing until it's hydrated.
+/// Where a component renders, read through this, not a store handed
+/// down (`BoardCtx::docs`), which waits on its own component instead.
 pub(crate) fn use_device_docs() -> DeviceDocs {
-    try_use_context::<DeviceDocs>().unwrap_or_else(|| DeviceDocs { store: None, revision: Signal::new(0) })
+    #[cfg(not(feature = "native"))]
+    let hydrated = Some(crate::components::use_hydrated());
+    #[cfg(feature = "native")]
+    let hydrated = None;
+    let docs = try_use_context::<DeviceDocs>().unwrap_or_else(|| DeviceDocs {
+        store: None,
+        revision: Signal::new(0),
+        hydrated: None,
+    });
+    DeviceDocs { hydrated, ..docs }
 }
 
 /// Where a document stands here, for a screen that opens it. Made as a
@@ -458,6 +474,12 @@ impl DeviceDocs {
         let _ = self.revision.read();
     }
 
+    /// `track`, and whether to read at all yet (see `hydrated`).
+    fn shown(self) -> bool {
+        self.track();
+        self.hydrated.is_none_or(|hydrated| hydrated())
+    }
+
     fn changed(self) {
         let mut revision = self.revision;
         *revision.write() += 1;
@@ -487,20 +509,23 @@ impl DeviceDocs {
     /// here: what lists show. Read in a component, it re-renders when they
     /// change.
     pub fn metas(self, board: Uuid) -> Vec<DocMeta> {
-        self.track();
+        if !self.shown() {
+            return Vec::new();
+        }
         self.with(board, |board| board.metas.clone()).unwrap_or_default()
     }
 
     /// Whether `board`'s list of documents has come (now or before): until
     /// then, `metas` is empty for want of it.
     pub fn listed(self, board: Uuid) -> bool {
-        self.track();
-        self.with(board, |board| board.listed).unwrap_or(false)
+        self.shown() && self.with(board, |board| board.listed) == Some(true)
     }
 
     /// Document `id`'s place and title, if it's listed.
     pub fn meta(self, board: Uuid, id: Uuid) -> Option<DocMeta> {
-        self.track();
+        if !self.shown() {
+            return None;
+        }
         self.with(board, |board| board.metas.iter().find(|meta| meta.id == id).cloned()).flatten()
     }
 
@@ -508,7 +533,9 @@ impl DeviceDocs {
     /// `DeckFile`), or `Value` for its JSON. `None` until it's here, or if
     /// it isn't a `T`.
     pub fn value<T: DeserializeOwned>(self, board: Uuid, id: Uuid) -> Option<T> {
-        self.track();
+        if !self.shown() {
+            return None;
+        }
         self.peek_value(board, id)
     }
 
@@ -617,7 +644,9 @@ impl DeviceDocs {
     /// How document `id`'s changes here are getting on, for an editor's
     /// status line.
     pub fn status(self, board: Uuid, id: Uuid) -> SaveStatus {
-        self.track();
+        if !self.shown() {
+            return SaveStatus::Saved;
+        }
         let (unsent, offline) = self
             .with(board, |board| (board.held.get(&id).is_some_and(Held::unsent), board.offline))
             .unwrap_or_default();
@@ -874,8 +903,7 @@ pub(crate) fn use_board_sync(board: Uuid) {
 pub(crate) fn BoardSyncs(boards: Vec<Uuid>, open: Option<Uuid>) -> Element {
     let docs = use_device_docs();
     docs.track();
-    let kept: Vec<Uuid> =
-        boards.into_iter().filter(|board| Some(*board) != open && !docs.is_dropped(*board)).collect();
+    let kept: Vec<Uuid> = boards.into_iter().filter(|board| Some(*board) != open && !docs.is_dropped(*board)).collect();
     rsx! {
         for board in kept {
             BoardSync { key: "{board}", board }

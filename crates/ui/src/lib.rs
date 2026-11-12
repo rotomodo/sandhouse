@@ -646,6 +646,9 @@ fn Session() -> Element {
         // File inputs open the system's picker (`native::page_files`).
         #[cfg(target_os = "ios")]
         native::page_files::use_ios_file_inputs();
+        // `data-device` on the page, for one model's looks (the Duo's).
+        #[cfg(target_os = "ios")]
+        native::device::use_device_attribute();
         let epoch = native::use_session_epoch_provider();
         let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
         rsx! {

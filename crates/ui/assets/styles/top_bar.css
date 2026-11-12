@@ -53,6 +53,16 @@
    under. */
 @media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (not (pointer: coarse)) {
   .topbar { height: var(--topbar-h); padding-block: 0; }
+
+  /* The iPhone Duo opened up (data-device, ui::native::device): its
+     status bar is a tall column in the top-right corner (the clock over
+     the icons), so the safe area above the bar is twice an iPhone's.
+     The bar starts at the top instead, as tall as that column, with its
+     right end kept clear of it. */
+  :root[data-device="duo"] { --topbar-h: max(58px, var(--safe-top)); }
+  :root[data-device="duo"] body { padding-top: 0; }
+  :root[data-device="duo"] body::before { display: none; }
+  :root[data-device="duo"] .topbar { top: 0; padding-right: calc(var(--gutter) + 72px); }
 }
 
 /* Messages and the inbox: icons, with a dot when something's waiting. */

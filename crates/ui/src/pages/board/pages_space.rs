@@ -36,7 +36,7 @@ pub(super) fn PagesSpace(space: Space) -> Element {
     let board_name = ctx.board.read().name.clone();
     let space_id = space.id;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
-    let listed = ctx.docs.listed(space.board_id);
+    let listed = crate::device_docs::use_device_docs().listed(space.board_id);
     let rows: Vec<(PageSummary, usize)> = {
         let pages = ctx.pages.read();
         let mine: Vec<PageSummary> = pages.iter().filter(|page| page.space_id == space_id).cloned().collect();

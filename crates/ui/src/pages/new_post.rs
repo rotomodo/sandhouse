@@ -116,8 +116,7 @@ fn Composer(start: Option<Uuid>, on_posted: EventHandler<Post>) -> Element {
     let post = use_mutation();
     // Only true in the browser once the wasm runs; before that the form
     // can't upload or post.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
     let memory = use_feed_memory();
 
     let submit = move |evt: FormEvent| {

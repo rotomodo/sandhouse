@@ -80,8 +80,7 @@ pub(super) fn Composer(
     let sending = use_signal(|| false);
     let mut refocus = use_signal(|| false);
     // Before the wasm loads, a submit would reload the page.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
     // The @name being typed, and which suggestion is picked.
     let mut typed = use_signal(|| None::<Typed>);
     let mut chosen = use_signal(|| 0usize);

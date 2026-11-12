@@ -14,12 +14,12 @@
 
 use dioxus::prelude::*;
 
-use models::board::{MAX_NAME, validate_name};
 use crate::{
     Route,
     components::{ErrorLine, GuestNote, PostForm, VerifyEmailNote, use_mutation},
     shell::{use_me, use_my_boards},
 };
+use models::board::{MAX_NAME, validate_name};
 
 #[component]
 pub fn NewBoard() -> Element {
@@ -52,8 +52,7 @@ fn BoardForm() -> Element {
     let mut name = use_signal(String::new);
     let my_boards = use_my_boards();
     let create = use_mutation();
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();

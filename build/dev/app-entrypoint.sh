@@ -24,6 +24,9 @@ if [ -x /usr/local/bin/fetch-model.sh ]; then
 fi
 
 # Listens where the app always has; nginx proxies to it, websockets (hot
-# reload) included.
+# reload) included. Rust hot-patching off (dx 0.8 turns it on, whatever its
+# help says): its builds look for the linked wasm where this container's
+# CARGO_TARGET_DIR doesn't put it ("Failed to write executable"), and a
+# change rebuilds anyway, as it did with dx 0.7.
 echo "[entrypoint] starting dx serve..."
-exec dx serve --web --addr 0.0.0.0 --port 6353 --interactive false --open false
+exec dx serve --web --addr 0.0.0.0 --port 6353 --interactive false --open false --hot-patch false

@@ -33,7 +33,7 @@ const CONTEXT: usize = 3;
 
 #[component]
 pub fn History(id: Uuid, page: Uuid) -> Element {
-    let ctx = use_board();
+    let docs = crate::device_docs::use_device_docs();
     let Some(mut loaded) = use_reloaded(use_reactive!(|(id, page)| async move {
         api::space_docs::doc_versions(id, page).await.map(|versions| (page, versions)).map_err(not_found)
     }))?
@@ -43,7 +43,7 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
             Loading {}
         };
     };
-    let meta = ctx.docs.meta(id, page).filter(|meta| meta.kind == PAGE.name());
+    let meta = docs.meta(id, page).filter(|meta| meta.kind == PAGE.name());
     let gone = rsx! {
         PaneHeader { span { class: "wk-crumb", "History" } }
         div { class: "bw-scroll",
@@ -58,7 +58,7 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
             HistoryView { key: "{page}", meta, versions: versions.clone(), on_restored: move |_| loaded.restart() }
         }),
         (Some(Err((true, _))), _) => gone,
-        (Some(Ok(_)), None) if ctx.docs.listed(id) => gone,
+        (Some(Ok(_)), None) if docs.listed(id) => gone,
         (Some(Err((false, err))), _) => rsx! {
             PaneHeader { span { class: "wk-crumb", "History" } }
             LoadError { what: "load the history", err }

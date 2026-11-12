@@ -23,6 +23,7 @@ server = ["dioxus/server", "api/server"]
 # system's browser, for links to other sites (native::links).
 native = [
     "dep:reqwest",
+    "dep:libc",
     "dep:tokio",
     "dep:dirs",
     "dep:webbrowser",
@@ -104,6 +105,8 @@ block2 = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-authentication-services = { workspace = true, optional = true }
+# The iPhone's model (native::device).
+libc = { workspace = true, optional = true }
 objc2-ui-kit = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
