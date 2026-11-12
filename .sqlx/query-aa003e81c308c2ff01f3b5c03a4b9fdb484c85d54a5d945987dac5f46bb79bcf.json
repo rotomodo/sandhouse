@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.kind AS \"kind: PostKind\", p.title, p.body, p.looking_for, p.updated_at,\n                  e.content_hash AS \"content_hash?\"\n           FROM posts p\n           LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1\n           WHERE p.id = ANY($2)",
+  "query": "SELECT p.id, p.kind AS \"kind: PostKind\", p.title, p.body, p.updated_at,\n                  e.content_hash AS \"content_hash?\"\n           FROM posts p\n           LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1\n           WHERE p.id = ANY($2)",
   "describe": {
     "columns": [
       {
@@ -46,16 +46,11 @@
       },
       {
         "ordinal": 4,
-        "name": "looking_for",
-        "type_info": "TextArray"
-      },
-      {
-        "ordinal": 5,
         "name": "updated_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "content_hash?",
         "type_info": "Bytea"
       }
@@ -72,9 +67,8 @@
       false,
       false,
       false,
-      false,
       true
     ]
   },
-  "hash": "0d4cac868fa319342a533ce678e173d27f6abbe8808e5b3390eb22737c9ae22c"
+  "hash": "aa003e81c308c2ff01f3b5c03a4b9fdb484c85d54a5d945987dac5f46bb79bcf"
 }

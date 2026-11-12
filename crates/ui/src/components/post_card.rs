@@ -13,10 +13,6 @@ use crate::{
     },
 };
 
-/// How many "Looking for" tags a card shows before "+2"; the post's page
-/// has them all.
-const CARD_TAGS: usize = 3;
-
 /// A post in a list: who, what, and the way in. The rest (comments,
 /// messaging the author, reporting, the board's members, every tag) is on the post's
 /// page. The title links there and, stretched over the card (see
@@ -43,7 +39,6 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
             let _ = api::events::log_events(vec![event]).await;
         });
     };
-    let more_tags = post.looking_for.len().saturating_sub(CARD_TAGS);
 
     rsx! {
         article { class: "post",
@@ -69,16 +64,6 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
                     Link { class: "post-link", to: Route::PostPage { id }, onclick: report_open, "{post.title}" }
                 }
                 p { class: "post-body", "{post.body}" }
-                if !post.looking_for.is_empty() {
-                    ul { class: "tags", "aria-label": "Looking for",
-                        for tag in post.looking_for.iter().take(CARD_TAGS) {
-                            li { class: "tag", key: "{tag}", "{tag}" }
-                        }
-                        if more_tags > 0 {
-                            li { class: "tag tag-more", "aria-label": "and {more_tags} more", "+{more_tags}" }
-                        }
-                    }
-                }
             }
             // The board and the way in; comments are on the post's page.
             if let Some(board) = &post.board {

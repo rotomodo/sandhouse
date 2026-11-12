@@ -208,7 +208,7 @@ It's a data migration, in `backend::migrate`
 ### Lists of plain values
 
 A `TEXT[]` column maps to `Vec<String>` with no wrapper, so it works on
-tables read with `SELECT *` (`users.social_links`, `posts.looking_for`).
+tables read with `SELECT *` (`users.social_links`).
 Cap its length with `CHECK (cardinality(col) <= n)`.
 
 ### A new kind of thing in a space, and its trash

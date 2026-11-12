@@ -40,7 +40,7 @@ We send you a link. Until you open it, you can look around, but you can't post, 
 
 On a post, you can **Like** it, comment, **Message** its author, or join the board it's linked to. Join buttons read **Join** (you're in straight away), **Ask to join** (someone on the board says yes or no), or **Invite only**.
 
-To look for people yourself, post your own project: click **Post** in the top bar, pick a **Kind**, give it a **Title**, a **Description** and what you're **Looking for**, and link it to a board if you have one.
+To look for people yourself, post your own project: click **Post** in the top bar, pick a **Kind**, give it a **Title** and a **Description** (who you're looking for goes there), and link it to a board if you have one.
 
 ## Start a board
 

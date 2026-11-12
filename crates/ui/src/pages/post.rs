@@ -128,16 +128,6 @@ fn PostDetail(loaded: Loaded) -> Element {
                         }
                         h1 { class: "post-full-title", "{post.title}" }
                         p { class: "post-full-body", "{post.body}" }
-                        if !post.looking_for.is_empty() {
-                            div { class: "post-full-wants",
-                                span { class: "post-wants-label", "Looking for" }
-                                ul { class: "tags",
-                                    for tag in &post.looking_for {
-                                        li { class: "tag", key: "{tag}", "{tag}" }
-                                    }
-                                }
-                            }
-                        }
                     }
                     footer { class: "post-full-foot",
                         if !post.mine {

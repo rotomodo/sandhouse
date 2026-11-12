@@ -87,7 +87,10 @@ pub struct Post {
     pub status: PostStatus,
     pub title: String,
     pub body: String,
-    pub looking_for: Vec<String>,
+    /// Always an empty list on the wire (`NoTags`), for the apps that
+    /// still read one.
+    #[serde(rename = "looking_for", default)]
+    pub legacy_tags: NoTags,
     pub image_url: Option<String>,
     pub like_count: i64,
     pub comment_count: i64,
@@ -101,28 +104,43 @@ pub struct Post {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Posts had "Looking for" tags until the apps after 0.5.0, which older
+/// apps can't read a post without, so the server still sends them an empty
+/// list; what any app sends is ignored. Remove it once `MIN_APP_VERSION`
+/// is past 0.5.0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NoTags;
+
+impl Serialize for NoTags {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        serializer.serialize_seq(Some(0))?.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for NoTags {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(deserializer)?;
+        Ok(NoTags)
+    }
+}
+
 /// What an author writes when creating or editing a post.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PostInput {
     pub kind: PostKind,
     pub title: String,
     pub body: String,
-    pub looking_for: Vec<String>,
     pub image_url: Option<String>,
 }
 
 impl PostInput {
     pub const MAX_TITLE: usize = 120;
     pub const MAX_BODY: usize = 10_000;
-    pub const MAX_TAGS: usize = 10;
-    pub const MAX_TAG: usize = 40;
-
-    /// Trims everything and drops empty or duplicate tags. Call before
-    /// `validate`.
+    /// Trims everything. Call before `validate`.
     pub fn normalize(&mut self) {
         self.title = self.title.trim().to_owned();
         self.body = self.body.trim().to_owned();
-        self.looking_for = normalize_tags(&self.looking_for);
         self.image_url = self
             .image_url
             .as_deref()
@@ -139,20 +157,13 @@ impl PostInput {
         }
         check_len(&self.title, Self::MAX_TITLE, "title")?;
         check_len(&self.body, Self::MAX_BODY, "description")?;
-        if self.looking_for.len() > Self::MAX_TAGS {
-            return Err(format!("at most {} skills", Self::MAX_TAGS));
-        }
-        if self.looking_for.iter().any(|t| t.chars().count() > Self::MAX_TAG) {
-            return Err(format!("skills are at most {} characters", Self::MAX_TAG));
-        }
         if let Some(url) = &self.image_url
             && !is_post_image_url(url)
         {
             check_url(url)?;
         }
         check_text(&self.title, "title")?;
-        check_text(&self.body, "description")?;
-        check_text(&self.looking_for.join(", "), "list of skills")
+        check_text(&self.body, "description")
     }
 }
 
@@ -193,19 +204,6 @@ impl Comment {
     }
 }
 
-/// Tags trimmed, without blanks or repeats (ignoring case), in the order
-/// given.
-pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
-    let mut kept: Vec<String> = Vec::new();
-    for tag in tags {
-        let tag = tag.trim();
-        if !tag.is_empty() && !kept.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
-            kept.push(tag.to_owned());
-        }
-    }
-    kept
-}
-
 /// Errors unless `text` is non-empty and at most `max` characters.
 pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), String> {
     match text.chars().count() {
@@ -235,7 +233,6 @@ mod tests {
             kind: PostKind::Game,
             title: "Mural".into(),
             body: "A big wall.".into(),
-            looking_for: vec![],
             image_url: Some(image_url.into()),
         }
     }
@@ -272,10 +269,8 @@ mod tests {
     }
 
     #[test]
-    fn normalize_drops_blank_and_duplicate_tags() {
-        let mut post = input("https://example.com/a.jpg");
-        post.looking_for = vec![" Rust ".into(), "".into(), "rust".into(), "Audio".into()];
-        post.normalize();
-        assert_eq!(post.looking_for, ["Rust", "Audio"]);
+    fn posts_still_send_older_apps_an_empty_tag_list() {
+        assert_eq!(serde_json::to_string(&NoTags).unwrap(), "[]");
+        assert_eq!(serde_json::from_str::<NoTags>(r#"["Rust"]"#).unwrap(), NoTags);
     }
 }

@@ -54,7 +54,6 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/search_box.css"),
     asset!("/assets/styles/top_bar.css"),
     asset!("/assets/styles/screen_bar.css"),
-    asset!("/assets/styles/tag_field.css"),
     asset!("/assets/styles/footer.css"),
     asset!("/assets/styles/post_card.css"),
     asset!("/assets/styles/profile_card.css"),
@@ -102,10 +101,11 @@ enum Route {
         Home {},
         #[route("/discover?:..query")]
         Feed { query: FeedQuery },
-        // Write a post; `board` (an id) starts it about that board, and
-        // `looking` (comma-separated) as looking for those.
-        #[route("/post?:board&:looking")]
-        NewPost { board: String, looking: String },
+        // Write a post, on tablets and phones (laptops get a dialog,
+        // `pages::NewPostButton`); `board` (an id) starts it about that
+        // board.
+        #[route("/post?:board")]
+        NewPost { board: String },
         #[route("/p/:id")]
         PostPage { id: Uuid },
         #[route("/u/:handle")]

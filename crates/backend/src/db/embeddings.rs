@@ -9,7 +9,6 @@ use pgvector::HalfVector;
 use sqlx::{PgPool, types::Uuid};
 
 use models::{discovery::PersonMatch, post::PostKind, user::PublicUser};
-use crate::embed::text::OwnPost;
 
 // ---------------------------------------------------------------------------
 // For the worker
@@ -21,7 +20,6 @@ pub struct PostSource {
     pub kind: PostKind,
     pub title: String,
     pub body: String,
-    pub looking_for: Vec<String>,
     pub updated_at: DateTime<Utc>,
     /// Of the text behind the stored vector, if there is one.
     pub content_hash: Option<Vec<u8>>,
@@ -48,7 +46,7 @@ pub async fn stale_posts(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<V
 pub async fn post_sources(db: &PgPool, model: &str, ids: &[Uuid]) -> sqlx::Result<Vec<PostSource>> {
     sqlx::query_as!(
         PostSource,
-        r#"SELECT p.id, p.kind AS "kind: PostKind", p.title, p.body, p.looking_for, p.updated_at,
+        r#"SELECT p.id, p.kind AS "kind: PostKind", p.title, p.body, p.updated_at,
                   e.content_hash AS "content_hash?"
            FROM posts p
            LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1
@@ -170,12 +168,11 @@ pub async fn user_sources(db: &PgPool, model: &str, ids: &[Uuid]) -> sqlx::Resul
     .await
 }
 
-/// What a person's open posts are about, newest first, for their profile
+/// The titles of a person's open posts, newest first, for their profile
 /// text.
-pub async fn open_posts_of(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<OwnPost>> {
-    sqlx::query_as!(
-        OwnPost,
-        "SELECT title, looking_for FROM posts
+pub async fn open_posts_of(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar!(
+        "SELECT title FROM posts
          WHERE author_id = $1 AND status = 'open'
          ORDER BY created_at DESC
          LIMIT $2",

@@ -1,58 +1,101 @@
-//! `/post`: write a post. What kind it is, a title, the description, tags
-//! for who you're looking for, optionally a picture, and optionally a board
-//! people can ask to join (one your role may post about, `can_post`);
-//! "Post" sends it and goes back to the feed, where it's now on top.
-//! "Create board" opens `/boards/new` in a new tab, so the draft stays put.
+//! Writing a post: what kind it is, a title, the description, optionally a
+//! board people can ask to join (one your role may post about, `can_post`)
+//! and optionally a picture. "Post" sends it and opens it.
 //!
-//! `/post?board=<id>` (the board's "Post on Discover") starts with that
-//! board picked, and its name and description as the title and text.
+//! On laptops and up it's a dialog over the page you're on
+//! (`NewPostButton`); on tablets and phones, and from a link, it's `/post`,
+//! a screen of its own with a way back. `/post?board=<id>` (the board's
+//! "Post on Discover") starts with that board picked, and its name and
+//! description as the title and text. "Create board" opens `/boards/new` in
+//! a new tab, so the draft stays put.
 //!
-//! The picture uploads as soon as it's picked, so the preview is what the
-//! server made of it and posting doesn't wait on it. Unlike the account
-//! page's photo form, this needs the wasm; the Post button stays disabled
-//! until it has loaded.
+//! The picture uploads as soon as it's picked, so posting doesn't wait on
+//! it. This needs the wasm; the Post button stays disabled until it has
+//! loaded.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::{
     Route,
-    components::{ErrorLine, RequireSignIn, TagField, finish_tag_draft, take_picked_files, use_mutation},
+    components::{
+        BackButton, DropdownField, DropdownItem, ErrorLine, Mutation, PopoverDialog, RequireSignIn,
+        icon::{self, Icon},
+        popover, take_picked_files, use_mutation,
+    },
     error_text,
     pages::use_feed_memory,
     shell::{use_me, use_my_boards},
 };
 use models::{
     board::MyBoards,
-    post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
+    post::{POST_IMAGE_MAX_BYTES, Post, PostInput, PostKind},
 };
 
+/// The dialog's id; one per page.
+const DIALOG: &str = "new-post";
+
 #[component]
-pub fn NewPost(board: String, looking: String) -> Element {
+pub fn NewPost(board: String) -> Element {
     let start: Option<Uuid> = board.parse().ok();
-    // From `?looking=…`, comma-separated.
-    let looking: Vec<String> =
-        looking.split(',').map(str::trim).filter(|role| !role.is_empty()).map(str::to_owned).collect();
     rsx! {
         document::Title { "New post · SandHouse" }
         main { class: "compose-page",
+            BackButton { fallback: Route::discover() }
             h1 { "New post" }
-            RequireSignIn { Composer { start, looking } }
-            Link { class: "button button-ghost compose-back", to: Route::discover(), "Back to the feed" }
+            RequireSignIn {
+                Composer {
+                    start,
+                    // Replaced, so Back from the post doesn't open the form again.
+                    on_posted: move |post: Post| {
+                        navigator().replace(Route::PostPage { id: post.id });
+                    },
+                }
+            }
         }
     }
 }
 
+/// A button that writes a post, about `board` if given: on laptops and up
+/// it opens the dialog here, on smaller screens it goes to `/post` (the
+/// one shown is up to compose.css). Signed out, it's only the link, which
+/// asks you to sign in. `class` and `title` go on both; `children` are its
+/// face.
 #[component]
-fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
+pub fn NewPostButton(
+    #[props(default)] board: Option<Uuid>,
+    class: &'static str,
+    #[props(default)] title: &'static str,
+    children: Element,
+) -> Element {
+    let signed_in = use_me().is_some();
+    let to = Route::NewPost { board: board.map(|id| id.to_string()).unwrap_or_default() };
+    let link_class = if signed_in { format!("{class} new-post-link") } else { class.to_owned() };
+    rsx! {
+        Link { class: link_class, to, title, {children.clone()} }
+        if signed_in {
+            button { class: "{class} new-post-open", r#type: "button", title, "popovertarget": DIALOG, {children} }
+            PopoverDialog { id: DIALOG, class: "compose-dialog", title: "New post",
+                Composer {
+                    start: board,
+                    on_posted: move |post: Post| {
+                        popover::hide(DIALOG);
+                        navigator().push(Route::PostPage { id: post.id });
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// The form itself, on the page or in the dialog. `start` is the board to
+/// begin with; `on_posted` gets the post once it's up.
+#[component]
+fn Composer(start: Option<Uuid>, on_posted: EventHandler<Post>) -> Element {
     let no_username = use_me().is_some_and(|user| user.username.is_none());
     let mut kind = use_signal(|| None::<PostKind>);
-    let roles = looking.iter().map(|role| role.to_lowercase()).collect::<Vec<_>>().join(" or ");
-    let mut title = use_signal(|| if roles.is_empty() { String::new() } else { format!("Looking for {roles}") });
+    let mut title = use_signal(String::new);
     let mut body = use_signal(String::new);
-    let tags = use_signal(|| looking.clone());
-    // A tag still being typed; `submit` counts it too.
-    let tag_draft = use_signal(String::new);
     let image_url = use_signal(|| None::<String>);
     let board = use_signal(|| start);
     // Started from a board: its name and description to begin with.
@@ -82,15 +125,11 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
         if uploading() || post.busy() {
             return;
         }
-        if let Err(err) = finish_tag_draft(tags, tag_draft) {
-            post.fail(err);
-            return;
-        }
         let Some(kind) = kind() else {
             post.fail("pick what kind of post this is");
             return;
         };
-        let mut input = PostInput { kind, title: title(), body: body(), looking_for: tags(), image_url: image_url() };
+        let mut input = PostInput { kind, title: title(), body: body(), image_url: image_url() };
         // Same checks as the server, to answer without a round trip.
         input.normalize();
         if let Err(err) = input.validate() {
@@ -100,8 +139,9 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
 
         post.clear();
         post.run(api::posts::create_post(input, board()), move |posted| {
-            memory.posted(posted);
-            navigator().push(Route::discover());
+            // On top of the feed, next time it's shown.
+            memory.posted(posted.clone());
+            on_posted.call(posted);
         });
     };
 
@@ -114,19 +154,11 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
                 }
             }
 
-            label { r#for: "post-kind", "Kind" }
-            select {
-                id: "post-kind",
-                name: "kind",
-                required: true,
-                onchange: move |evt| kind.set(PostKind::from_slug(&evt.value())),
-                option { value: "", disabled: true, selected: kind().is_none(), "Pick one" }
+            span { class: "compose-label", "Kind" }
+            DropdownField { id: "post-kind", label: "Kind", text: kind().map(|kind| kind.label().to_string()),
                 for option in PostKind::OFFERED {
-                    option {
-                        key: "{option.slug()}",
-                        value: option.slug(),
-                        selected: kind() == Some(option),
-                        "{option.label()}"
+                    DropdownItem { key: "{option.slug()}", selected: kind() == Some(option), onclick: move |_| kind.set(Some(option)),
+                        span { class: "dropdown-item-text", "{option.label()}" }
                     }
                 }
             }
@@ -146,7 +178,7 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
             textarea {
                 id: "post-body",
                 name: "body",
-                rows: "8",
+                rows: "5",
                 placeholder: "What you're building and who you're looking for",
                 maxlength: "{PostInput::MAX_BODY}",
                 required: true,
@@ -154,25 +186,19 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
                 oninput: move |evt| body.set(evt.value()),
             }
 
-            TagField {
-                id: "post-tags",
-                label: "Looking for",
-                placeholder: "Rust, Pixel art, a drummer…",
-                hint: format!("Skills or people you need, up to {}. Press Enter or type a comma after each.", PostInput::MAX_TAGS),
-                tags,
-                draft: tag_draft,
-            }
-
-            ImageField { image_url, uploading, enabled: hydrated() }
-
             BoardField { board }
 
+            ImageField { image_url }
+
             ErrorLine { error: post.error() }
-            button {
-                class: "button button-primary compose-submit",
-                r#type: "submit",
-                disabled: !hydrated() || uploading() || post.busy(),
-                if post.busy() { "Posting…" } else if uploading() { "Uploading picture…" } else { "Post" }
+            div { class: "compose-foot",
+                ImagePicker { image_url, uploading, enabled: hydrated(), post }
+                button {
+                    class: "button button-primary compose-submit",
+                    r#type: "submit",
+                    disabled: !hydrated() || uploading() || post.busy(),
+                    if post.busy() { "Posting…" } else if uploading() { "Uploading picture…" } else { "Post" }
+                }
             }
         }
     }
@@ -204,15 +230,19 @@ fn BoardField(board: Signal<Option<Uuid>>) -> Element {
     });
 
     rsx! {
-        label { r#for: "post-board", "Board (optional)" }
+        span { class: "compose-label", "Board (optional)" }
         div { class: "compose-board",
-            select {
+            DropdownField {
                 id: "post-board",
-                name: "board",
-                onchange: move |evt| board.set(evt.value().parse().ok()),
-                option { value: "", selected: board().is_none(), "None" }
-                for (id, name) in owned {
-                    option { key: "{id}", value: "{id}", selected: board() == Some(id), "{name}" }
+                label: "Board",
+                text: Some(owned.iter().find(|(id, _)| board() == Some(*id)).map_or("None".to_string(), |(_, name)| name.clone())),
+                DropdownItem { selected: board().is_none(), onclick: move |_| board.set(None),
+                    span { class: "dropdown-item-text", "None" }
+                }
+                for (id, name) in owned.clone() {
+                    DropdownItem { key: "{id}", selected: board() == Some(id), onclick: move |_| board.set(Some(id)),
+                        span { class: "dropdown-item-text", "{name}" }
+                    }
                 }
             }
             Link { class: "button button-ghost", to: Route::NewBoard {}, new_tab: true, "Create board" }
@@ -229,17 +259,38 @@ fn postable_boards(mine: Option<&MyBoards>) -> Vec<(Uuid, String)> {
     mine.boards.iter().filter(|board| board.can_post).map(|board| (board.id, board.name.clone())).collect()
 }
 
-/// Pick a picture and it uploads straight away; then shows the preview and
-/// a button to drop it.
+/// The picture picked, small, with a button to drop it.
 #[component]
-fn ImageField(image_url: Signal<Option<String>>, uploading: Signal<bool>, enabled: bool) -> Element {
+fn ImageField(image_url: Signal<Option<String>>) -> Element {
+    let mut image_url = image_url;
+    let Some(url) = image_url() else {
+        return rsx! {};
+    };
+    rsx! {
+        div { class: "compose-image",
+            img { src: "{url}", alt: "The picture you picked" }
+            button {
+                class: "button button-ghost button-small",
+                r#type: "button",
+                onclick: move |_| image_url.set(None),
+                Icon { paths: icon::TRASH, size: 14 }
+                "Remove"
+            }
+        }
+    }
+}
+
+/// The picture button, beside Post: pick one and it uploads straight away.
+/// Its errors go on the form's line (`post`).
+#[component]
+fn ImagePicker(image_url: Signal<Option<String>>, uploading: Signal<bool>, enabled: bool, post: Mutation) -> Element {
     let mut image_url = image_url;
     let mut uploading = uploading;
-    let mut error = use_signal(|| None::<String>);
     // Bumped after every pick, so the file input comes back empty and
     // picking the same file again still counts as a change.
     let mut picks = use_signal(|| 0u32);
     let max_mb = POST_IMAGE_MAX_BYTES / (1024 * 1024);
+    let label = if image_url().is_some() { "Change picture" } else { "Add a picture" };
 
     let pick = move |evt: FormEvent| {
         take_picked_files(&evt, move |files| {
@@ -247,16 +298,16 @@ fn ImageField(image_url: Signal<Option<String>>, uploading: Signal<bool>, enable
                 return;
             };
             if file.size() > POST_IMAGE_MAX_BYTES as u64 {
-                error.set(Some(format!("that file is too big; pictures can be up to {max_mb} MB")));
+                post.fail(format!("that picture is too big; they can be up to {max_mb} MB"));
                 picks += 1;
                 return;
             }
-            error.set(None);
+            post.clear();
             uploading.set(true);
             spawn(async move {
                 match api::posts::upload_post_image(file.into()).await {
                     Ok(url) => image_url.set(Some(url)),
-                    Err(err) => error.set(Some(error_text(&err))),
+                    Err(err) => post.fail(error_text(&err)),
                 }
                 uploading.set(false);
                 picks += 1;
@@ -265,34 +316,19 @@ fn ImageField(image_url: Signal<Option<String>>, uploading: Signal<bool>, enable
     };
 
     rsx! {
-        span { class: "compose-label", id: "post-image-label", "Picture (optional)" }
-        if let Some(url) = image_url() {
-            div { class: "compose-image",
-                img { src: "{url}", alt: "The picture you picked" }
-                button {
-                    class: "button button-ghost",
-                    r#type: "button",
-                    onclick: move |_| image_url.set(None),
-                    "Remove picture"
-                }
-            }
-        } else {
+        // The input itself takes the tap (a label around it), as the iOS
+        // app's picker opens only for one (see the chat's composer).
+        label { class: "ch-attach compose-picture", title: "{label} (JPEG, PNG, WebP or GIF, up to {max_mb} MB)",
+            Icon { paths: icon::IMAGE, size: 18 }
             input {
                 key: "{picks}",
-                class: "compose-file",
+                class: "visually-hidden",
                 r#type: "file",
                 accept: "image/jpeg,image/png,image/webp,image/gif",
-                "aria-labelledby": "post-image-label",
-                "aria-describedby": "post-image-hint",
+                "aria-label": label,
                 disabled: !enabled || uploading(),
                 onchange: pick,
             }
-            p { id: "post-image-hint", class: "form-hint",
-                if uploading() { "Uploading…" } else { "JPEG, PNG, WebP or GIF, up to {max_mb} MB." }
-            }
-        }
-        if let Some(err) = error() {
-            p { class: "form-error", role: "alert", "{err}" }
         }
     }
 }

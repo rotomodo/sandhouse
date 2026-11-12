@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.visibility = 'public' OR EXISTS (\n                      SELECT 1 FROM board_members m\n                      WHERE m.board_id = b.id AND m.user_id = $2 AND m.joined_at IS NOT NULL\n                  ) AS \"allowed!\"\n           FROM boards b WHERE b.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e0b180169dba409fea31613f89c4d44ced910e53d28b56826cc189dab840d8ae"
+}

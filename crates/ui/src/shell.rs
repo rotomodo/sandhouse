@@ -203,7 +203,6 @@ fn side(route: &Route) -> Side {
         Route::Feed { .. }
         | Route::PostPage { .. }
         | Route::Profile { .. }
-        | Route::NewPost { .. }
         | Route::Home {} => Side::Discover,
         Route::Boards {} => Side::Boards,
         _ if route.board_id().is_some() => Side::Boards,

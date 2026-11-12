@@ -159,7 +159,7 @@ async fn posts(db: &PgPool, embedder: &Arc<Embedder>, ids: &[Uuid]) -> anyhow::R
     let sources = db::embeddings::post_sources(db, MODEL_ID, ids).await?;
     let mut changed = Vec::new();
     for post in &sources {
-        let doc = text::post(post.kind, &post.title, &post.looking_for, &post.body);
+        let doc = text::post(post.kind, &post.title, &post.body);
         let hash = text::content_hash(&doc);
         if post.content_hash.as_deref() == Some(hash.as_slice()) {
             db::embeddings::check_post(db, post.id, MODEL_ID, post.updated_at).await?;

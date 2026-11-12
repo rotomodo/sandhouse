@@ -16,35 +16,41 @@
 
 .compose-note { margin: 0 0 12px; font-size: var(--fs-md); color: var(--muted); }
 .compose-note a { color: var(--accent); font-weight: 500; }
-/* The picture's caption; a span, since its field isn't always an input. */
+/* A field's caption where the field isn't an input (the pickers), so a
+   span rather than a label. */
 .compose-label { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 .compose-submit { align-self: flex-start; }
-
-.form input.compose-file { padding: 0; border: 0; background: transparent; font-size: var(--fs-md); color: var(--muted); max-width: 100%; }
-.compose-file::file-selector-button {
-  font: inherit;
-  margin-right: 10px;
-  padding: 6px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
-}
-.compose-file:disabled { opacity: 0.6; }
-/* The preview matches how the feed will crop it (see .post-image). */
-.compose-image { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+/* The form's pickers (components::DropdownField), as wide as its inputs. */
+.compose > .dropdown-field { width: 100%; margin-bottom: 8px; }
+/* Under it all: the picture button, then Post at the end. */
+.compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.form .compose-foot .button { margin: 0; }
+.compose-foot .compose-submit { align-self: auto; }
+.compose-picture { width: 36px; height: 36px; }
+/* The picture picked: small, as how the feed crops it (see .post-image). */
+.compose-image { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .compose-image img {
-  width: 100%;
+  width: 160px;
   aspect-ratio: 1200 / 630;
   object-fit: cover;
-  border-radius: calc(var(--radius) - 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg);
 }
+.form .compose-image .button { margin: 0; }
 
-/* "Create a board": a checkbox with its words beside it, not above. */
+/* Laptops and up: "New post" buttons open the form as a dialog over the
+   page (pages::NewPostButton); smaller screens go to /post instead. */
+.new-post-open { display: none; }
+@media (min-width: 1100px) {
+  .button.new-post-link, .new-post-link { display: none; }
+  .button.new-post-open { display: inline-flex; }
+}
+.compose-dialog { width: min(560px, calc(100vw - 32px)); }
+/* The dialog is the card. */
+.compose-dialog .compose { padding: 0; border: 0; background: none; box-shadow: none; }
+
 /* The board picker, with "Create board" beside it. */
 .compose-board { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.form .compose-board select { flex: 1; min-width: 0; margin: 0; }
+.compose-board .dropdown-field { flex: 1; min-width: 0; }
 .form .compose-board .button { flex: none; margin: 0; }

@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH listed AS (\n               SELECT u.id, u.username, u.avatar_url, m.joined_at,\n                      CASE WHEN m.user_id = b.owner_id THEN 'owner'::board_role ELSE m.role END AS role,\n                      c.id AS custom_id, c.name AS custom_name,\n                      CASE WHEN m.user_id = b.owner_id OR m.role = 'owner' THEN builtin_role_permissions('owner')\n                           WHEN c.id IS NOT NULL THEN c.permissions\n                           ELSE coalesce(o.permissions, builtin_role_permissions(m.role)) END AS permissions\n               FROM board_members m\n               JOIN boards b ON b.id = m.board_id\n               JOIN users u ON u.id = m.user_id\n               LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id\n               LEFT JOIN board_role_permissions o ON o.board_id = m.board_id AND o.role = m.role\n               WHERE m.board_id = $1 AND m.joined_at IS NOT NULL\n           )\n           SELECT id AS \"id!\", username, avatar_url, joined_at AS \"joined_at!\", role AS \"role!: Role\",\n                  custom_id AS \"custom_id?\", custom_name AS \"custom_name?\", permissions AS \"permissions!\"\n           FROM listed\n           ORDER BY CASE WHEN $2 THEN joined_at END DESC NULLS LAST,\n                    role = 'owner' DESC, cardinality(permissions) DESC, lower(username) NULLS LAST, id\n           LIMIT $3 OFFSET $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "joined_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "role!: Role",
+        "type_info": {
+          "Custom": {
+            "name": "board_role",
+            "kind": {
+              "Enum": [
+                "viewer",
+                "collaborator",
+                "editor",
+                "admin",
+                "owner"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "custom_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "custom_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "permissions!",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      null,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d234d6e1fefa139e7b9d7c425108fef8d36e1fdef0ac060819f8e538830078f5"
+}

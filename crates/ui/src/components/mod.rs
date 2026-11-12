@@ -40,7 +40,6 @@ mod seo;
 pub mod share;
 mod shortcuts;
 mod state;
-mod tag_field;
 mod title_field;
 mod top_bar;
 mod verify_email;
@@ -89,7 +88,6 @@ pub use state::{EmptyState, LoadError, Loading, LoadingBoundary, LoadingInline, 
 /// The apps' sign-in gate shows it on its own (`native::gate`).
 #[cfg(feature = "native")]
 pub use state::WalkingOnSand;
-pub use tag_field::{TagField, finish_tag_draft};
 pub use title_field::TitleField;
 pub(crate) use top_bar::use_waiting;
 pub use top_bar::{BoardBar, InboxLinks, TopBar};

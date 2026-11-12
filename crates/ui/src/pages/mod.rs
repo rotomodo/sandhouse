@@ -61,7 +61,7 @@ pub(crate) use inbox::InboxFeedView;
 pub use messages::{DirectThread, Friends, Inbox, MessagesLayout, NewMessage, Requests, Thread};
 pub(crate) use messages::{MessagesPanel, try_use_inbox};
 pub use new_board::NewBoard;
-pub use new_post::NewPost;
+pub use new_post::{NewPost, NewPostButton};
 pub use not_found::NotFound;
 pub use oauth::OAuthConsent;
 pub use password_reset::{ForgotPassword, ResetPassword};

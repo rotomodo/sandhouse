@@ -35,6 +35,7 @@ use crate::{
     },
     address,
     history::use_trail,
+    pages::NewPostButton,
     shell::{use_me, use_my_boards},
 };
 
@@ -224,9 +225,9 @@ pub(super) fn BoardView(board: Board, #[props(default)] in_head: bool) -> Elemen
 fn BoardActions(board: Board, guest: bool) -> Element {
     rsx! {
         if posting(&board) {
-            Link {
+            NewPostButton {
+                board: board.id,
                 class: "button button-ghost button-small",
-                to: Route::NewPost { board: board.id.to_string(), looking: String::new() },
                 title: "Write a post about the board on Discover, so people can find it and ask to join",
                 Icon { paths: icon::POSTS, size: 14 }
                 "Post on Discover"

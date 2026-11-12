@@ -107,7 +107,7 @@ pub async fn without_username(db: &PgPool, email: &str) -> User {
 
 /// What a post needs, with the rest left plain.
 pub fn post_input(kind: PostKind, title: &str) -> PostInput {
-    PostInput { kind, title: title.into(), body: format!("All about {title}."), looking_for: vec![], image_url: None }
+    PostInput { kind, title: title.into(), body: format!("All about {title}."), image_url: None }
 }
 
 /// An open post by `author`.

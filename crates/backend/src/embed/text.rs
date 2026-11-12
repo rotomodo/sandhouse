@@ -22,26 +22,14 @@ pub fn document(title: &str, text: &str) -> String {
     format!("title: {title} | text: {}", clip(text.trim()))
 }
 
-pub fn post(kind: PostKind, title: &str, looking_for: &[String], body: &str) -> String {
-    let mut text = format!("{}.", kind.label());
-    if !looking_for.is_empty() {
-        text.push_str(&format!(" Looking for: {}.", looking_for.join(", ")));
-    }
-    text.push(' ');
-    text.push_str(body);
-    document(title, &text)
+pub fn post(kind: PostKind, title: &str, body: &str) -> String {
+    document(title, &format!("{}. {body}", kind.label()))
 }
 
 /// A board: its name and what it's for, to find boards like it
 /// (`space_order`).
 pub fn board(name: &str, description: &str) -> String {
     document(name, description)
-}
-
-/// One of a person's open posts, as it goes into their profile text.
-pub struct OwnPost {
-    pub title: String,
-    pub looking_for: Vec<String>,
 }
 
 /// What a person's Find people profile says about them, for `person`:
@@ -63,7 +51,7 @@ pub fn card(works_on: &str, good_at: &str, major: &str) -> String {
 /// (post kinds and tags), their Find people profile (`card`), and what
 /// their open posts are about. `None` when there's none of that, rather than a vector
 /// of their username alone.
-pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], card: &str, posts: &[OwnPost]) -> Option<String> {
+pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], card: &str, posts: &[String]) -> Option<String> {
     let bio = bio.map(str::trim).filter(|bio| !bio.is_empty());
     if bio.is_none() && kinds.is_empty() && tags.is_empty() && card.is_empty() && posts.is_empty() {
         return None;
@@ -83,17 +71,10 @@ pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], card: &str
         text.push_str(card);
     }
     if !posts.is_empty() {
-        let projects: Vec<String> = posts
-            .iter()
-            .map(|p| match p.looking_for.as_slice() {
-                [] => p.title.clone(),
-                tags => format!("{} (looking for {})", p.title, tags.join(", ")),
-            })
-            .collect();
         if !text.is_empty() {
             text.push(' ');
         }
-        text.push_str(&format!("Working on: {}.", projects.join("; ")));
+        text.push_str(&format!("Working on: {}.", posts.join("; ")));
     }
     // No title: a username says nothing about what someone does.
     Some(document("", &text))
@@ -120,8 +101,8 @@ mod tests {
         assert_eq!(query(" synth player "), "task: search result | query: synth player");
         assert_eq!(document("", "hi"), "title: none | text: hi");
         assert_eq!(
-            post(PostKind::Music, "Band", &["Drums".into(), "Bass".into()], "Garage rock."),
-            "title: Band | text: Music. Looking for: Drums, Bass. Garage rock."
+            post(PostKind::Music, "Band", "Garage rock."),
+            "title: Band | text: Music. Garage rock."
         );
     }
 
@@ -129,16 +110,16 @@ mod tests {
     fn people_without_anything_to_say_get_no_vector() {
         assert_eq!(person(None, &[], &[], "", &[]), None);
         assert_eq!(person(Some("  "), &[], &[], "", &[]), None);
-        let posts = [OwnPost { title: "Zine".into(), looking_for: vec!["Illustration".into()] }];
+        let posts = ["Zine".to_owned(), "Mural".to_owned()];
         assert_eq!(
             person(Some("I print things."), &[], &[], "", &posts).unwrap(),
-            "title: none | text: I print things. Working on: Zine (looking for Illustration)."
+            "title: none | text: I print things. Working on: Zine; Mural."
         );
     }
 
     #[test]
     fn interests_go_between_the_bio_and_the_posts() {
-        let posts = [OwnPost { title: "Zine".into(), looking_for: vec![] }];
+        let posts = ["Zine".to_owned()];
         assert_eq!(
             person(Some("I print things."), &[PostKind::Art, PostKind::Travel], &["Risograph".into()], "", &posts).unwrap(),
             "title: none | text: I print things. Into: Art, Travel, Risograph. Working on: Zine."

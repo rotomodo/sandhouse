@@ -88,66 +88,66 @@ INSERT INTO user_interests (user_id, intent) VALUES
     ('5eed0000-0000-4000-8000-000000000004', 'find_people')
 ON CONFLICT (user_id) DO UPDATE SET intent = EXCLUDED.intent WHERE user_interests.intent IS NULL;
 
-INSERT INTO posts (id, author_id, kind, status, title, body, looking_for, image_url, created_at, updated_at) VALUES
+INSERT INTO posts (id, author_id, kind, status, title, body, image_url, created_at, updated_at) VALUES
     ('5eed0001-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', 'game', 'open',
      'Co-op puzzle game for two',
      'Small asymmetric puzzler: one player sees the room, the other sees the rules. The prototype plays well '
      'in Godot and friends keep asking for "one more level". I need someone who enjoys pixel art to give it '
      'a look, and ideally a second brain for level design.',
-     '{"Pixel art","Game design"}', NULL,
+     NULL,
      now() - interval '2 days', now() - interval '2 days'),
     ('5eed0001-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002', 'school', 'open',
      'Senior capstone: transit delay model',
      'Predicting bus bunching from open GTFS-realtime feeds for my senior capstone. The data is cleaned and '
      'I have a baseline gradient-boosted model. Looking for a second pair of hands on modelling and on '
      'making the results readable for the city transit folks.',
-     '{"Python","ML","Data viz"}', NULL,
+     NULL,
      now() - interval '5 days', now() - interval '5 days'),
     ('5eed0001-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', 'startup', 'open',
      'Local-first invoicing for freelancers',
      'Invoicing app for freelancers that works offline and syncs when it can. A small group of friends use '
      'it every month; I want a design-minded collaborator to rework onboarding and the invoice editor with me.',
-     '{"Design","Frontend"}', 'https://picsum.photos/seed/ant-invoicing/1200/630',
+     'https://picsum.photos/seed/ant-invoicing/1200/630',
      now() - interval '1 day', now() - interval '1 day'),
     ('5eed0001-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000004', 'passion', 'open',
      'Field recording archive',
      'Mapping a year of city soundscapes: one recording a week from the same twelve corners. I have the '
      'recordings and a rough map; I need someone who enjoys audio tooling to build the playback and '
      'comparison views.',
-     '{"Rust","Audio","Maps"}', 'https://picsum.photos/seed/ant-field-recording/1200/630',
+     'https://picsum.photos/seed/ant-field-recording/1200/630',
      now() - interval '8 days', now() - interval '8 days'),
     ('5eed0001-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000005', 'art', 'open',
      'Zine about neighbourhood corner shops',
      'Twenty-four pages of drawings and short interviews with the people who run corner shops around here. '
      'The drawings are half done. Looking for a writer who likes talking to strangers.',
-     '{"Writing","Interviews"}', NULL,
+     NULL,
      now() - interval '3 days', now() - interval '3 days'),
     -- Closed: out of browse, still on leo's profile.
     ('5eed0001-0000-4000-8000-000000000006', '5eed0000-0000-4000-8000-000000000004', 'music', 'closed',
      'EP needs a mixer',
      'Four tracks recorded at home, ambient-ish with field recordings layered in. Looking for someone who '
      'enjoys mixing and can explain what they changed and why.',
-     '{"Mixing","Mastering"}', NULL,
+     NULL,
      now() - interval '20 days', now() - interval '6 days'),
     ('5eed0001-0000-4000-8000-000000000007', '5eed0000-0000-4000-8000-000000000003', 'contract', 'open',
      'Two-week Flutter contract',
      'Paid, fixed scope: finish the mobile companion app for the invoicing product (receipt capture and '
      'sync status). Designs are done; the API exists.',
-     '{"Flutter","Mobile"}', NULL,
+     NULL,
      now() - interval '6 hours', now() - interval '6 hours'),
     ('5eed0001-0000-4000-8000-000000000008', '5eed0000-0000-4000-8000-000000000005', 'travel', 'open',
      'Cycle the Danube, source to sea',
      'Roughly 2,800 km over ten weeks next summer, camping most nights. I have done a couple of week-long '
      'tours but never anything this long, and I would rather do it with someone who wants to plan the route '
      'properly and keep a shared journal of it.',
-     '{"Bike touring","Route planning","Photography"}', 'https://picsum.photos/seed/ant-danube/1200/630',
+     'https://picsum.photos/seed/ant-danube/1200/630',
      now() - interval '4 hours', now() - interval '4 hours'),
     ('5eed0001-0000-4000-8000-000000000009', '5eed0000-0000-4000-8000-000000000002', 'research', 'open',
      'Open replication of a sleep and memory study',
      'A widely cited result about naps and memory consolidation has never been replicated with a '
      'preregistered design. I have drafted the protocol and have a lab willing to host it; I am looking for '
      'a co-author with stats chops and someone to help recruit participants.',
-     '{"Statistics","Study design","Writing"}', NULL,
+     NULL,
      now() - interval '30 hours', now() - interval '30 hours')
 ON CONFLICT DO NOTHING;
 
@@ -861,11 +861,11 @@ WHERE NOT EXISTS (SELECT 1 FROM board_channels c WHERE c.board_id = v.board_id A
 ON CONFLICT DO NOTHING;
 
 -- A post about ChemTutor, so its card has one open post.
-INSERT INTO posts (id, author_id, kind, status, title, body, looking_for, board_id, created_at, updated_at) VALUES
+INSERT INTO posts (id, author_id, kind, status, title, body, board_id, created_at, updated_at) VALUES
     ('5eed0001-0000-4000-8000-00000000000a', '5eed0000-0000-4000-8000-000000000008', 'education', 'open',
      'Chemistry teachers wanted for an AI tutor',
      'ChemTutor explains stoichiometry and balancing equations one step at a time. I need teachers to write '
      'and check problem sets, and someone who enjoys front-end work to make the step view feel friendly.',
-     '{"Teaching","Chemistry","Frontend"}', '5eed0006-0000-4000-8000-000000000005',
+     '5eed0006-0000-4000-8000-000000000005',
      now() - interval '20 hours', now() - interval '20 hours')
 ON CONFLICT DO NOTHING;

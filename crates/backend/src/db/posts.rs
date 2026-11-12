@@ -32,7 +32,6 @@ struct PostRow {
     status: PostStatus,
     title: String,
     body: String,
-    looking_for: Vec<String>,
     image_url: Option<String>,
     like_count: i64,
     comment_count: i64,
@@ -60,7 +59,7 @@ impl From<PostRow> for Post {
             status: row.status,
             title: row.title,
             body: row.body,
-            looking_for: row.looking_for,
+            legacy_tags: Default::default(),
             image_url: row.image_url,
             like_count: row.like_count,
             comment_count: row.comment_count,
@@ -102,7 +101,7 @@ async fn select(
         r#"SELECT p.id, p.author_id, u.username AS author_username,
                   u.avatar_url AS author_avatar_url,
                   p.kind AS "kind: PostKind", p.status AS "status: PostStatus",
-                  p.title, p.body, p.looking_for, p.image_url,
+                  p.title, p.body, p.image_url,
                   (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS "like_count!",
                   (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS "comment_count!",
                   EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS "liked!",
@@ -216,14 +215,13 @@ pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uu
 /// Links the post to `board` if given; callers check the author owns it.
 pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<Uuid>) -> sqlx::Result<Uuid> {
     let id = sqlx::query_scalar!(
-        "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url, board_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO posts (author_id, kind, title, body, image_url, board_id)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id",
         author,
         input.kind as PostKind,
         input.title,
         input.body,
-        &input.looking_for,
         input.image_url,
         board,
     )
@@ -237,14 +235,13 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<
 
 pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<bool> {
     sqlx::query!(
-        "UPDATE posts SET kind = $3, title = $4, body = $5, looking_for = $6, image_url = $7
+        "UPDATE posts SET kind = $3, title = $4, body = $5, image_url = $6
          WHERE id = $1 AND author_id = $2",
         id,
         author,
         input.kind as PostKind,
         input.title,
         input.body,
-        &input.looking_for,
         input.image_url,
     )
     .one(db)

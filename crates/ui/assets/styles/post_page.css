@@ -1,6 +1,6 @@
 /* A post's page (pages/post.rs): the post in full, its board, then the
    comments, in one column like the feed; on laptops and up the comments
-   move to a column on the right. Borrows the card's header, pills and tags
+   move to a column on the right. Borrows the card's header and pills
    from post_card.css. */
 .post-page { max-width: 680px; margin: 0 auto; padding: 16px 0 48px; display: flex; flex-direction: column; gap: 16px; }
 .post-layout, .post-layout-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -10,8 +10,6 @@
 .post-full-main { display: flex; flex-direction: column; gap: 10px; padding: 20px 20px 16px; }
 .post-full-title { font-size: clamp(1.375rem, 4vw, 1.625rem); }
 .post-full-body { margin: 0; color: var(--text-2); font-size: var(--fs-base); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.post-full-wants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.post-full-wants .post-wants-label { margin-left: 0; }
 .post-full-closed { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .post-full-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .post-full-foot .button { display: inline-flex; align-items: center; gap: 6px; }

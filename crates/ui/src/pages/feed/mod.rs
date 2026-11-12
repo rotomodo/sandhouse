@@ -35,6 +35,7 @@ use crate::{
         icon::{self, Icon},
     },
     history, keyed,
+    pages::NewPostButton,
     shell::use_me,
 };
 use api::{self, posts::PAGE_SIZE};
@@ -118,10 +119,7 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                         KindFilter { query: query.clone() }
                     }
                     if query.view == FeedView::Posts {
-                        Link {
-                            class: "button button-primary discover-new",
-                            to: Route::NewPost { board: String::new(), looking: String::new() },
-                            title: "New post",
+                        NewPostButton { class: "button button-primary discover-new", title: "New post",
                             Icon { paths: icon::PLUS, size: 16 }
                             span { class: "discover-new-label", "New post" }
                         }

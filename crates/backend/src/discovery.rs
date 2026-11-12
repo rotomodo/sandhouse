@@ -110,7 +110,7 @@ mod tests {
             status: PostStatus::Open,
             title: String::new(),
             body: String::new(),
-            looking_for: vec![],
+            legacy_tags: Default::default(),
             image_url: None,
             like_count: 0,
             comment_count: 0,
