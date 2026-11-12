@@ -494,11 +494,11 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
             },
             onkeydown: move |event| {
                 match event.key() {
-                    Key::Enter => {
+                    Key::Named(NamedKey::Enter) => {
                         event.prevent_default();
                         document::eval("document.getElementById('wi-title')?.blur()");
                     }
-                    Key::Escape => {
+                    Key::Named(NamedKey::Escape) => {
                         draft.set(saved_title.clone());
                         grow("wi-title");
                         document::eval("document.getElementById('wi-title')?.blur()");

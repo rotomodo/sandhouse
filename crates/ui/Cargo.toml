@@ -22,6 +22,7 @@ server = ["dioxus/server", "api/server"]
 # data folder, where what's kept on the device lives (ui::stored), and the
 # system's browser, for links to other sites (native::links).
 native = [
+    "dep:reqwest",
     "dep:tokio",
     "dep:dirs",
     "dep:webbrowser",
@@ -78,6 +79,10 @@ uuid.workspace = true
 gloo-timers = { workspace = true, optional = true }
 # Plus a socket for Google sign-in's answer (native::google).
 tokio = { workspace = true, optional = true, features = ["net", "io-util"] }
+# Only for its `form` feature, which Dioxus's own reqwest (what the apps post
+# plain forms with, `native::submit_form`) leaves off since 0.13. The same
+# version as Dioxus's, so it's the one crate.
+reqwest = { version = "0.13", default-features = false, features = ["form"], optional = true }
 dirs = { workspace = true, optional = true }
 webbrowser = { workspace = true, optional = true }
 cargo-packager-updater = { workspace = true, optional = true }

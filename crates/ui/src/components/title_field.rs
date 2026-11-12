@@ -40,11 +40,11 @@ pub fn TitleField(
             value: "{draft}",
             oninput: move |event| draft.set(event.value()),
             onkeydown: move |event| match event.key() {
-                Key::Enter => {
+                Key::Named(NamedKey::Enter) => {
                     event.prevent_default();
                     finish(true);
                 }
-                Key::Escape => finish(false),
+                Key::Named(NamedKey::Escape) => finish(false),
                 _ => {}
             },
             onblur: move |_| finish(true),

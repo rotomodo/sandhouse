@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(choice_for_key(&key("3"), 2), None);
         assert_eq!(choice_for_key(&key("0"), 4), None);
         assert_eq!(choice_for_key(&key("a"), 4), None);
-        assert_eq!(choice_for_key(&Key::Enter, 4), None);
+        assert_eq!(choice_for_key(&Key::Named(NamedKey::Enter), 4), None);
         assert_eq!(key_range(4), "1–4");
         assert_eq!(key_range(2), "1 or 2");
     }

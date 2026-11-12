@@ -20,7 +20,7 @@ RUN rustup target add wasm32-unknown-unknown
 # The Dioxus CLI builds the server and the wasm bundle, serves them and
 # hot-reloads. Pinned to the dioxus crate in Cargo.toml; prebuilt release,
 # checked against its published sha256.
-ARG DX_VERSION=0.7.10
+ARG DX_VERSION=0.8.0-alpha.3
 RUN set -eux; \
     asset="dx-$(uname -m)-unknown-linux-gnu"; \
     base="https://github.com/DioxusLabs/dioxus/releases/download/v${DX_VERSION}"; \

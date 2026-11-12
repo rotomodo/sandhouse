@@ -111,7 +111,7 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                         "aria-label": add_label,
                         oninput: move |event| draft.set(event.value()),
                         onkeydown: move |event| {
-                            if event.key() == Key::Escape {
+                            if event.key() == Key::Named(NamedKey::Escape) {
                                 adding.set(false);
                             }
                         },

@@ -91,7 +91,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
     // anywhere in the session, its buttons too.
     let flip_keys = move |event: KeyboardEvent| {
         let key = event.key();
-        if key == Key::Character(" ".into()) || key == Key::Enter {
+        if key == Key::Character(" ".into()) || key == Key::Named(NamedKey::Enter) {
             event.prevent_default();
             flipped.toggle();
         }
@@ -107,9 +107,9 @@ fn Studying(deck: Deck, all: bool) -> Element {
     };
     let keys = move |event: KeyboardEvent| {
         let key = event.key();
-        if key == Key::ArrowRight || key == Key::ArrowLeft {
+        if key == Key::Named(NamedKey::ArrowRight) || key == Key::Named(NamedKey::ArrowLeft) {
             event.prevent_default();
-            step(key == Key::ArrowRight);
+            step(key == Key::Named(NamedKey::ArrowRight));
         } else if flipped() && key == Key::Character("1".into()) {
             answer(false);
         } else if flipped() && key == Key::Character("2".into()) {

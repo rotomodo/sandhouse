@@ -204,12 +204,12 @@ fn Stage(board: Uuid, presentation: Uuid, title: String, mode: Mode, first: usiz
         let back = back.clone();
         move |event: KeyboardEvent| {
             let by: Option<isize> = match event.key() {
-                Key::ArrowRight | Key::ArrowDown | Key::PageDown | Key::Enter => Some(1),
+                Key::Named(NamedKey::ArrowRight) | Key::Named(NamedKey::ArrowDown) | Key::Named(NamedKey::PageDown) | Key::Named(NamedKey::Enter) => Some(1),
                 Key::Character(c) if c == " " => Some(1),
-                Key::ArrowLeft | Key::ArrowUp | Key::PageUp | Key::Backspace => Some(-1),
-                Key::Home => Some(isize::MIN / 2),
-                Key::End => Some(isize::MAX / 2),
-                Key::Escape => {
+                Key::Named(NamedKey::ArrowLeft) | Key::Named(NamedKey::ArrowUp) | Key::Named(NamedKey::PageUp) | Key::Named(NamedKey::Backspace) => Some(-1),
+                Key::Named(NamedKey::Home) => Some(isize::MIN / 2),
+                Key::Named(NamedKey::End) => Some(isize::MAX / 2),
+                Key::Named(NamedKey::Escape) => {
                     navigator().push(back.clone());
                     None
                 }

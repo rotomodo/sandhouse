@@ -487,7 +487,7 @@ pub fn DiagramCanvas(
                         onkeydown: move |event| {
                             event.stop_propagation();
                             let modifiers = event.modifiers();
-                            if event.key() == Key::Escape || (event.key() == Key::Enter && (modifiers.ctrl() || modifiers.meta())) {
+                            if event.key() == Key::Named(NamedKey::Escape) || (event.key() == Key::Named(NamedKey::Enter) && (modifiers.ctrl() || modifiers.meta())) {
                                 event.prevent_default();
                                 ed.finish_text();
                             }

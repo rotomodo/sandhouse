@@ -168,7 +168,7 @@ fn QuizEditor(
                 autofocus: existing.is_none(),
                 // Enter goes on to the first question, not Save.
                 onkeydown: move |event| {
-                    if event.key() == Key::Enter && !event.is_composing() {
+                    if event.key() == Key::Named(NamedKey::Enter) && !event.is_composing() {
                         event.prevent_default();
                         focus.set(Some(Focus::Prompt(0)));
                     }
@@ -356,7 +356,7 @@ fn QuestionFields(questions: Signal<Vec<QuizQuestion>>, n: usize, focus: Signal<
                             onmounted: move |event| take_focus(event, focus, Focus::Choice(n, i)),
                             // Enter on the last choice adds another; it never saves.
                             onkeydown: move |event| {
-                                if event.key() != Key::Enter || event.is_composing() {
+                                if event.key() != Key::Named(NamedKey::Enter) || event.is_composing() {
                                     return;
                                 }
                                 event.prevent_default();

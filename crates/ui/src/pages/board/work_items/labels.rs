@@ -163,7 +163,7 @@ pub(in crate::pages::board) fn LabelSelect(
                 onkeydown: {
                     let typed = typed.clone();
                     move |event: KeyboardEvent| {
-                        if event.key() == Key::Enter {
+                        if event.key() == Key::Named(NamedKey::Enter) {
                             event.prevent_default();
                             match (exact_id, first) {
                                 // One by that name: tick it.
@@ -361,7 +361,7 @@ fn LabelRow(label: Label, uses: usize) -> Element {
                 "aria-label": "Name of “{label.name}”",
                 oninput: move |event| name.set(event.value()),
                 onkeydown: move |event| {
-                    if event.key() == Key::Enter {
+                    if event.key() == Key::Named(NamedKey::Enter) {
                         event.prevent_default();
                         document::eval("document.activeElement?.blur()");
                     }

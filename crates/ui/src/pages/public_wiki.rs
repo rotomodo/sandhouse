@@ -328,7 +328,7 @@ pub(crate) fn WikiSearch(space: Uuid, at: ReadAt, place: SearchPlace) -> Element
                     onfocus: move |_| open.set(true),
                     onblur: move |_| open.set(false),
                     onkeydown: move |evt| {
-                        if evt.key() == Key::Escape {
+                        if evt.key() == Key::Named(NamedKey::Escape) {
                             done();
                         }
                     },

@@ -16,7 +16,7 @@ from the browser.
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`).
 - An iOS simulator runtime matching Xcode (Xcode → Settings → Components).
 - The dx CLI at the version in `build/dev/Dockerfile.app`:
-  `cargo install dioxus-cli --version 0.7.10 --locked`
+  `cargo install dioxus-cli --version 0.8.0-alpha.3 --locked`
 - Rust's iOS targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
 
 ## Building and running

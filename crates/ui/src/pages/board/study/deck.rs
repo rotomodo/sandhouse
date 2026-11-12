@@ -221,7 +221,7 @@ fn DeckView(deck: Deck) -> Element {
                     oninput: move |event| title.set(event.value()),
                     onblur: move |_| save_title(),
                     onkeydown: move |event| {
-                        if event.key() == Key::Enter {
+                        if event.key() == Key::Named(NamedKey::Enter) {
                             event.prevent_default();
                             save_title();
                         }
@@ -256,7 +256,7 @@ fn DeckView(deck: Deck) -> Element {
                                 "aria-label": "Search the cards",
                                 oninput: move |event| search.set(event.value()),
                                 onkeydown: move |event| {
-                                    if event.key() == Key::Escape {
+                                    if event.key() == Key::Named(NamedKey::Escape) {
                                         search.set(String::new());
                                     }
                                 },

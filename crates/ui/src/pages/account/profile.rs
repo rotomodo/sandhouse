@@ -357,7 +357,7 @@ fn PhotoEditor(user_id: Uuid, url: Option<String>) -> Element {
                         onclick: move |_| close_menu(),
                         // A label doesn't answer the keyboard on its own.
                         onkeydown: move |evt: KeyboardEvent| {
-                            if evt.key() == Key::Enter || evt.key() == Key::Character(" ".into()) {
+                            if evt.key() == Key::Named(NamedKey::Enter) || evt.key() == Key::Character(" ".into()) {
                                 evt.prevent_default();
                                 close_menu();
                                 document::eval("document.getElementById('avatar-file').click()");

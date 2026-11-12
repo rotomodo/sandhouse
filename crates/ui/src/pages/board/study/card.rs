@@ -244,7 +244,7 @@ pub(super) fn CardDialog(
                 "aria-label": "{title}",
                 onkeydown: move |event| {
                     let modifiers = event.modifiers();
-                    if event.key() == Key::Enter && (modifiers.ctrl() || modifiers.meta()) {
+                    if event.key() == Key::Named(NamedKey::Enter) && (modifiers.ctrl() || modifiers.meta()) {
                         event.prevent_default();
                         // The editor sends what was just typed as this
                         // comes; it lands first.

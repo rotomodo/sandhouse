@@ -140,7 +140,7 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
                         value: "{draft}",
                         oninput: move |evt| draft.set(evt.value()),
                         onkeydown: move |evt: KeyboardEvent| {
-                            if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
+                            if evt.key() == Key::Named(NamedKey::Enter) && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
                                 evt.prevent_default();
                                 send();
                             }

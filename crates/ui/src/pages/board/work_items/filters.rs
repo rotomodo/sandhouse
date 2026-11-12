@@ -177,7 +177,7 @@ pub(super) fn SearchItems() -> Element {
                 "aria-label": "Search work items",
                 oninput: move |event| filters.write().text = event.value(),
                 onkeydown: move |event| {
-                    if event.key() == Key::Escape {
+                    if event.key() == Key::Named(NamedKey::Escape) {
                         filters.write().text.clear();
                         document::eval("document.activeElement?.blur()");
                     }

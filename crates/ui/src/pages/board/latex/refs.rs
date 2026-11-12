@@ -76,7 +76,7 @@ pub(super) fn RefsDialog(board: Uuid, space: Uuid, can_edit: bool, on_close: Eve
                 "aria-labelledby": "lx-refs-title",
                 onclick: move |event| event.stop_propagation(),
                 onkeydown: move |event| {
-                    if event.key() == Key::Escape {
+                    if event.key() == Key::Named(NamedKey::Escape) {
                         on_close.call(());
                     }
                 },

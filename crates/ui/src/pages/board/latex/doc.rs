@@ -963,7 +963,7 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
                         "aria-label": "New file's path",
                         oninput: move |event| draft.set(event.value()),
                         onkeydown: move |event| {
-                            if event.key() == Key::Escape {
+                            if event.key() == Key::Named(NamedKey::Escape) {
                                 adding.set(false);
                             }
                         },
@@ -1113,14 +1113,14 @@ fn FileRow(
                     "aria-label": "New path",
                     oninput: move |event| draft.set(event.value()),
                     onkeydown: move |event| match event.key() {
-                        Key::Enter => {
+                        Key::Named(NamedKey::Enter) => {
                             renaming.set(false);
                             let to = draft.peek().trim().to_owned();
                             if !to.is_empty() && to != file.path {
                                 rename(to);
                             }
                         }
-                        Key::Escape => renaming.set(false),
+                        Key::Named(NamedKey::Escape) => renaming.set(false),
                         _ => {}
                     },
                     onblur: move |_| renaming.set(false),
