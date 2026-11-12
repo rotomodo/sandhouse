@@ -57,7 +57,7 @@ pub fn Trash(id: Uuid) -> Element {
     let ctx = use_board();
     // Refetched when something's dropped on the side panel's Trash.
     let thrown = (ctx.trashed)();
-    let metas = crate::device_docs::use_device_docs().metas(id);
+    let metas = ctx.docs.metas(id);
     // `None` while it loads again: the list is swapped for `Loading`.
     let loaded = use_reloaded(use_reactive!(|id, thrown| async move {
         let _ = thrown;

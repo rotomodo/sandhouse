@@ -342,7 +342,7 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
     };
 
     let current = editor.item.read().clone();
-    let docs = crate::device_docs::use_device_docs();
+    let docs = ctx.docs;
     let body_status = docs.status(board, current.id);
     let note = match (status(), body_status) {
         (SaveStatus::Saving, _) | (_, crate::device_docs::SaveStatus::Saving) => "Saving…",

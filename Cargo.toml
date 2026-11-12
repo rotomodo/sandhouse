@@ -329,6 +329,57 @@ tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# Dioxus 0.8.0-alpha.3 with a hydration fix, from our fork's
+# `hydration-fix` branch (Rotomodo/dioxus): the walk bound an element with
+# a dynamic child (`div { Child {}, p {} }`, like `Loading`) under the
+# child slot's id, so removing it later threw in the interpreter and every
+# update after that failed (links stopped working). Every crate of theirs
+# comes from the fork, not just dioxus-web, or there'd be two of each.
+# Drop this once a release has the fix.
+[patch.crates-io]
+const-serialize = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+const-serialize-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-asset-resolver = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-cli-config = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-config-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-config-macros = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-const-vec = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-core = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-core-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-core-template = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-core-types = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-desktop = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-devtools = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-devtools-types = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-document = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-fullstack = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-fullstack-core = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-fullstack-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-history = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-hooks = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-html = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-html-internal-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-interpreter-js = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-liveview = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-logger = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-router = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-router-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-rsx = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-server = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-signals = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-ssr = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-stores = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-stores-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+dioxus-web = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+generational-box = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+lazy-js-bundle = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+manganis = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+manganis-core = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+manganis-macro = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+subsecond = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+subsecond-types = { git = "https://github.com/Rotomodo/dioxus", rev = "5f2891cffedff9bd9f337c8ed7cf0d2a921be537" }
+
 # Profiles apply to the whole workspace, so they live here.
 [profile.wasm-dev]
 inherits = "dev"
