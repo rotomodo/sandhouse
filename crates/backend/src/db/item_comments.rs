@@ -15,6 +15,12 @@ use super::Affects;
 use models::{channel::ChannelMessage, inbox::NoticeKind, user::PublicUser, work_item::Comment};
 
 /// A comment row with its author's columns (`a_*`, nullable).
+///
+/// `add` and `edit` read the author with subqueries, not a `LEFT JOIN
+/// users` on their `WITH … RETURNING`: sqlx reads a join's nullability off
+/// the query plan, which there differs between a seeded database and CI's
+/// empty one, so `.sqlx/` came out different in each. `author_id` is set
+/// to NULL when the account goes, so it's the author's id as the join's was.
 struct Row {
     id: Uuid,
     body: String,
@@ -81,8 +87,10 @@ pub async fn add(db: &PgPool, board: Uuid, number: i32, author: Uuid, body: &str
                RETURNING id, body, created_at, edited_at, author_id
            )
            SELECT k.id AS "id!", k.body AS "body!", k.created_at AS "created_at!", k.edited_at,
-                  a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url
-           FROM k LEFT JOIN users a ON a.id = k.author_id"#,
+                  k.author_id AS "a_id?",
+                  (SELECT u.username FROM users u WHERE u.id = k.author_id) AS "a_username?",
+                  (SELECT u.avatar_url FROM users u WHERE u.id = k.author_id) AS "a_avatar_url?"
+           FROM k"#,
         board,
         item.id,
         author,
@@ -136,8 +144,10 @@ pub async fn edit(
                RETURNING k.id, k.body, k.created_at, k.edited_at, k.author_id
            )
            SELECT k.id AS "id!", k.body AS "body!", k.created_at AS "created_at!", k.edited_at,
-                  a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url
-           FROM k LEFT JOIN users a ON a.id = k.author_id"#,
+                  k.author_id AS "a_id?",
+                  (SELECT u.username FROM users u WHERE u.id = k.author_id) AS "a_username?",
+                  (SELECT u.avatar_url FROM users u WHERE u.id = k.author_id) AS "a_avatar_url?"
+           FROM k"#,
         board,
         number,
         id,
