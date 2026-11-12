@@ -19,7 +19,9 @@
 #   entitlements it grants.
 #
 # SANDHOUSE_IOS_PROFILE   an App Store provisioning profile for
-#                         app.sandhouse (.mobileprovision); required
+#                         app.sandhouse (.mobileprovision); default
+#                         build/prod/certs/SandHouse_App_Store.mobileprovision
+#                         (gitignored)
 # SANDHOUSE_IOS_IDENTITY  the certificate, as `security find-identity`
 #                         names it; default the profile's own
 # SANDHOUSE_BUILD_NUMBER  CFBundleVersion; default the time, YYYYMMDDHHMM,
@@ -29,6 +31,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(mkdir -p "${1:-$root/dist}" && cd "${1:-$root/dist}" && pwd)
 cd "$root"
+SANDHOUSE_IOS_PROFILE=${SANDHOUSE_IOS_PROFILE:-$root/build/prod/certs/SandHouse_App_Store.mobileprovision}
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 
 profile=${SANDHOUSE_IOS_PROFILE:?set SANDHOUSE_IOS_PROFILE to the App Store .mobileprovision}
