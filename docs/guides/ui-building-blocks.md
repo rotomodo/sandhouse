@@ -41,6 +41,15 @@ button elsewhere (a header icon); `before` shows beside the asking button.
 `TrashedBanner` is the banner atop a work item or deck opened from the
 trash, with Restore and Delete for good.
 
+## Fields and comment boxes
+
+- A text field or select outside a `.form` (a dialog's, an inline add)
+  takes `class: "input"` (forms.css) for the same look as the forms.
+- Anything written like a message (a post's comments, a work item's) uses
+  the chat's markup and boxes: `ch-msg` rows with a `ch-msg-tools` bar,
+  `CommentBox` to write one (Enter sends, Shift Enter for a new line) and
+  `EditBox` to change one in place.
+
 ## Loading, empty, not there
 
 Pages still load with `use_server_future` themselves; these are the arms

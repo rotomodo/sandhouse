@@ -42,8 +42,6 @@
 /* Inside the row, not over the one above: the list clips what overflows. */
 .post-full-comments .ch-msg-head .ch-msg-tools { top: 4px; right: 12px; }
 .post-comment-composer { flex: none; margin: 0; padding: 12px 16px 16px; border-top: 1px solid var(--border); }
-/* The chat's box has its paperclip there; this one starts with the text. */
-.post-comment-composer .ch-input { padding-left: 8px; }
 .post-full-quiet { margin: 0; color: var(--muted); font-size: var(--fs-md); }
 .post-full-quiet a { color: var(--accent); font-weight: 500; }
 

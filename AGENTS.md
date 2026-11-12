@@ -5,6 +5,10 @@
 - Don't build, rebuild or restart the Docker containers after making changes
   (`./build.sh`, `./start.sh`, `docker compose build` / `up`). The maintainer
   handles container builds: they're slow, and repeated rebuilds eat disk space.
+  That includes the dev app's hot rebuild: don't touch or edit files just to
+  make `dx` rebuild, and don't wait on or watch its logs. Only rebuild when
+  the maintainer explicitly asks you to, for testing; otherwise say what
+  needs rebuilding and stop.
 - Verify changes on the host instead: `cargo build`, `cargo lint` (clippy,
   server build, every crate), `cargo test --workspace`, and for the wasm
   half `cargo lint-web` (aliases in `.cargo/config.toml`), and for the

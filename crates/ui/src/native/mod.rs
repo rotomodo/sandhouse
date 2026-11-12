@@ -49,6 +49,8 @@
 //!   its own; the app's top bar moves it, and its corner has the buttons.
 //! - **One copy at a time** (`instance`, Windows and Linux): launching it
 //!   again brings the open window forward.
+//! - **New pages at the top** (`to_top`): the browser's history scrolls
+//!   there on every link; the apps' don't.
 //! - **File inputs on iOS** (`page_files`): the system's picker, which
 //!   Dioxus doesn't open there.
 //! - **Notifications** (`notify`): outside the window, with a count (or a
@@ -95,6 +97,7 @@ pub mod notify;
 pub mod share;
 #[cfg(feature = "desktop")]
 pub mod tabs;
+pub mod to_top;
 #[cfg(feature = "desktop")]
 mod update;
 #[cfg(feature = "desktop")]

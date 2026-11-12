@@ -627,6 +627,9 @@ fn Session() -> Element {
             }
             native::webview::use_desktop_page();
         }
+        // Below whatever provides the history (the tabs, above), as the
+        // router's.
+        native::to_top::use_to_top_on_push();
         // File inputs open the system's picker (`native::page_files`).
         #[cfg(target_os = "ios")]
         native::page_files::use_ios_file_inputs();

@@ -1,8 +1,10 @@
-//! A work item's comments, under its checklists, Linear style: a thread,
-//! oldest first, each with its author, when, and (for its author) Edit and
-//! Delete; editors can delete anyone's. A box at the end adds one (Ctrl or
-//! ⌘ Enter sends); @mentioning someone tells them in their inbox, as it
-//! does whoever's on the item. Comments are Markdown.
+//! A work item's comments, under its checklists, dressed as the chat is
+//! (channel.css): a thread, oldest first, each a message row with its
+//! photo, name and when, and a bar on hover (a tap, on touch screens) to
+//! edit your own or delete it; editors can delete anyone's. The chat's box
+//! at the end adds one (Enter sends, Shift Enter for a new line);
+//! @mentioning someone tells them in their inbox, as it does whoever's on
+//! the item. Comments are Markdown.
 //!
 //! Others' comments come in with the item's other changes
 //! (`CommentsState::fetch`, called from `work_item.rs`).
@@ -17,7 +19,7 @@ use super::use_board;
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine, Markdown, ago,
+        Avatar, CommentBox, EditBox, Markdown, ago,
         icon::{self, Icon},
     },
     error_text,
@@ -122,6 +124,8 @@ pub(super) fn Comments(state: CommentsState, space: Uuid, editable: bool) -> Ele
     let can_delete_any = ctx.can_in(space, Permission::Delete);
     let list = state.list.read().clone();
     let mut error = state.error;
+    // The comment last tapped, whose bar a touch screen shows.
+    let mut active = use_signal(|| None::<Uuid>);
     let Some(list) = list else {
         return rsx! {};
     };
@@ -148,15 +152,19 @@ pub(super) fn Comments(state: CommentsState, space: Uuid, editable: bool) -> Ele
                     }
                 }
             }
-            ol { class: "wi-comment-list",
-                for comment in list {
-                    CommentRow {
-                        key: "{comment.id}",
-                        state,
-                        mine: comment.author.as_ref().map(|user| user.id) == me && me.is_some(),
-                        can_delete: can_delete_any,
-                        editable,
-                        comment,
+            if !list.is_empty() {
+                div { class: "wi-comment-list", role: "log", "aria-labelledby": "wi-comments-label",
+                    for comment in list {
+                        CommentRow {
+                            key: "{comment.id}",
+                            state,
+                            mine: me.is_some() && comment.author.as_ref().map(|user| user.id) == me,
+                            can_delete: can_delete_any,
+                            editable,
+                            on: active() == Some(comment.id),
+                            on_tap: move |id: Uuid| active.set((active() != Some(id)).then_some(id)),
+                            comment,
+                        }
                     }
                 }
             }
@@ -167,69 +175,117 @@ pub(super) fn Comments(state: CommentsState, space: Uuid, editable: bool) -> Ele
     }
 }
 
-/// One comment: who and when, its text, and Edit and Delete where they
-/// may.
+/// One comment, as a chat message: who and when, its text, and its bar,
+/// with Edit for its author and Delete where they may.
 #[component]
-fn CommentRow(state: CommentsState, comment: Comment, mine: bool, can_delete: bool, editable: bool) -> Element {
+fn CommentRow(
+    state: CommentsState,
+    comment: Comment,
+    mine: bool,
+    can_delete: bool,
+    editable: bool,
+    /// Tapped, so a touch screen shows its bar.
+    on: bool,
+    on_tap: EventHandler<Uuid>,
+) -> Element {
     let id = comment.id;
     let mut editing = use_signal(|| false);
-    let mut asking = use_signal(|| false);
+    let mut saving = use_signal(|| false);
     let when = comment.created_at.format("%b %-d, %Y, %H:%M UTC").to_string();
+    let save = move |body: String| {
+        if saving() {
+            return;
+        }
+        saving.set(true);
+        let mut error = state.error;
+        spawn(async move {
+            match state.edit(id, body).await {
+                Ok(()) => editing.set(false),
+                Err(err) => error.set(Some(err)),
+            }
+            saving.set(false);
+        });
+    };
+    let tools = editable && !editing() && (mine || can_delete);
 
     rsx! {
-        li { class: "wi-comment",
-            div { class: "wi-comment-head",
-                match &comment.author {
-                    Some(user) => rsx! {
-                        Link { class: "wi-person", to: Route::Profile { handle: user.handle() },
-                            Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 20 }
-                            span { class: "wi-comment-author", "{user.display_name()}" }
-                        }
-                    },
-                    None => rsx! { span { class: "wi-prop-quiet", "A deleted account" } },
-                }
-                span { class: "wi-comment-when", title: "{when}", "{ago(comment.created_at)}" }
-                if comment.edited_at.is_some() {
-                    span { class: "wi-comment-when", "(edited)" }
-                }
-                if editable && !editing() {
-                    span { class: "wi-comment-actions",
-                        if mine {
-                            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| editing.set(true), "Edit" }
-                        }
-                        if mine || can_delete {
-                            if asking() {
-                                button { class: "button button-danger button-small", r#type: "button", onclick: move |_| state.delete(id), "Delete" }
-                                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| asking.set(false), "Cancel" }
-                            } else {
-                                button { class: "button button-ghost button-small wi-delete", r#type: "button", onclick: move |_| asking.set(true), "Delete" }
-                            }
-                        }
+        div {
+            class: if on { "ch-msg ch-msg-head ch-msg-on" } else { "ch-msg ch-msg-head" },
+            onclick: move |_| on_tap.call(id),
+            match &comment.author {
+                Some(user) => rsx! {
+                    Link { class: "ch-msg-avatar", to: Route::Profile { handle: user.handle() }, tabindex: "-1", "aria-hidden": "true",
+                        Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 36 }
+                    }
+                },
+                None => rsx! { span { class: "ch-msg-avatar", "aria-hidden": "true" } },
+            }
+            div { class: "ch-msg-main",
+                div { class: "ch-msg-meta",
+                    match &comment.author {
+                        Some(user) => rsx! {
+                            Link { class: "ch-msg-name", to: Route::Profile { handle: user.handle() }, "{user.display_name()}" }
+                        },
+                        None => rsx! { span { class: "ch-msg-name wi-prop-quiet", "A deleted account" } },
+                    }
+                    time { class: "ch-msg-time", datetime: "{comment.created_at.to_rfc3339()}", title: "{when}", "{ago(comment.created_at)}" }
+                    if comment.edited_at.is_some() {
+                        span { class: "ch-msg-edited", "(edited)" }
                     }
                 }
+                if editing() {
+                    EditBox {
+                        id,
+                        body: comment.body.clone(),
+                        max: Comment::MAX_BODY,
+                        label: "Edit comment",
+                        busy: saving(),
+                        oncancel: move |_| editing.set(false),
+                        onsave: save,
+                    }
+                } else {
+                    div { class: "ch-msg-body wi-comment-body", Markdown { source: comment.body.clone() } }
+                }
             }
-            if editing() {
-                EditComment { state, id, body: comment.body.clone(), on_done: move |_| editing.set(false) }
-            } else {
-                div { class: "wi-comment-body", Markdown { source: comment.body.clone() } }
+            if tools {
+                div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Comment actions",
+                    if mine {
+                        button {
+                            class: "ch-tool",
+                            r#type: "button",
+                            title: "Edit comment",
+                            "aria-label": "Edit comment",
+                            onclick: move |event| {
+                                event.stop_propagation();
+                                editing.set(true);
+                            },
+                            Icon { paths: icon::PENCIL, size: 16 }
+                        }
+                    }
+                    button {
+                        class: "ch-tool ch-tool-delete",
+                        r#type: "button",
+                        title: "Delete comment",
+                        "aria-label": "Delete comment",
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            state.delete(id);
+                        },
+                        Icon { paths: icon::TRASH, size: 16 }
+                    }
+                }
             }
         }
     }
 }
 
-/// What's typed into a comment box, and sending it with Ctrl or ⌘ Enter.
-fn sends(event: &KeyboardEvent) -> bool {
-    let modifiers = event.modifiers();
-    event.key() == Key::Enter && (modifiers.ctrl() || modifiers.meta())
-}
-
-/// The box for a new comment.
+/// The chat's box, for a new comment on the item.
 #[component]
 fn Composer(state: CommentsState) -> Element {
     let mut draft = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut send = move || {
+    let send = move |_| {
         if busy() || draft.read().trim().is_empty() {
             return;
         }
@@ -248,95 +304,14 @@ fn Composer(state: CommentsState) -> Element {
     };
 
     rsx! {
-        form {
+        CommentBox {
+            draft,
+            placeholder: "Leave a comment…",
+            max: Comment::MAX_BODY,
+            busy: busy(),
+            error: error(),
             class: "wi-comment-new",
-            onsubmit: move |event| {
-                event.prevent_default();
-                send();
-            },
-            textarea {
-                class: "input wi-comment-input",
-                rows: "3",
-                value: "{draft}",
-                placeholder: "Leave a comment. @name tells them.",
-                maxlength: Comment::MAX_BODY as i64,
-                "aria-label": "New comment",
-                oninput: move |event| draft.set(event.value()),
-                onkeydown: move |event| {
-                    if sends(&event) {
-                        event.prevent_default();
-                        send();
-                    }
-                },
-            }
-            div { class: "wi-comment-send",
-                ErrorLine { error: error(), class: "wi-quick-error" }
-                button {
-                    class: "button button-primary button-small",
-                    r#type: "submit",
-                    disabled: busy() || draft.read().trim().is_empty(),
-                    title: "Comment (Ctrl Enter)",
-                    if busy() { "Sending…" } else { "Comment" }
-                }
-            }
-        }
-    }
-}
-
-/// A comment of yours being changed: Save, or Cancel (Esc).
-#[component]
-fn EditComment(state: CommentsState, id: Uuid, body: String, on_done: EventHandler<()>) -> Element {
-    let mut draft = use_signal(|| body.clone());
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let mut save = move || {
-        if busy() {
-            return;
-        }
-        let body = draft.read().clone();
-        busy.set(true);
-        spawn(async move {
-            match state.edit(id, body).await {
-                Ok(()) => on_done.call(()),
-                Err(err) => error.set(Some(err)),
-            }
-            busy.set(false);
-        });
-    };
-
-    rsx! {
-        form {
-            class: "wi-comment-new",
-            onsubmit: move |event| {
-                event.prevent_default();
-                save();
-            },
-            textarea {
-                class: "input wi-comment-input",
-                rows: "3",
-                value: "{draft}",
-                maxlength: Comment::MAX_BODY as i64,
-                "aria-label": "Comment",
-                onmounted: move |event| async move {
-                    let _ = event.set_focus(true).await;
-                },
-                oninput: move |event| draft.set(event.value()),
-                onkeydown: move |event| {
-                    if sends(&event) {
-                        event.prevent_default();
-                        save();
-                    } else if event.key() == Key::Escape {
-                        on_done.call(());
-                    }
-                },
-            }
-            div { class: "wi-comment-send",
-                ErrorLine { error: error(), class: "wi-quick-error" }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                    if busy() { "Saving…" } else { "Save" }
-                }
-            }
+            on_send: send,
         }
     }
 }

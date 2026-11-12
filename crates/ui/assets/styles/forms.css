@@ -1,9 +1,13 @@
-/* Stacked label / input forms: sign-in, sign-up, account, new post. */
+/* Stacked label / input forms: sign-in, sign-up, account, new post. A
+   field outside one (a dialog's, an inline add) takes `.input` for the
+   same look. */
 .form { display: flex; flex-direction: column; gap: 6px; }
 .form label { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+.input,
 .form input,
 .form textarea,
 .form select {
+  box-sizing: border-box;
   font: inherit;
   font-size: var(--fs-md);
   padding: 8px 12px;
@@ -11,8 +15,15 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  margin-bottom: 8px;
 }
+.form input,
+.form textarea,
+.form select { margin-bottom: 8px; }
+.input:is(input, select) { height: 34px; padding-block: 0; }
+textarea.input { resize: vertical; line-height: 1.5; }
+.input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+.input::placeholder { color: var(--placeholder); }
+.input:disabled { opacity: 0.6; cursor: default; }
 /* 16px on phones: iOS zooms into any field smaller than that. */
 @media (max-width: 640px) {
   input, textarea, select,

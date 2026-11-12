@@ -470,7 +470,6 @@
 .wi-sub-add-input { flex: 1; min-width: 0; height: 28px; padding: 0; border: none; background: none; color: var(--text); font: inherit; font-size: var(--fs-md); outline: none; }
 .wi-sub-add-input::placeholder { color: var(--placeholder); }
 @media (hover: none) {
-  .wi-comment-actions { opacity: 1; }
   .wi-sub-handle, .wi-sub-menu { opacity: 1; }
 }
 
@@ -671,22 +670,17 @@
 .wi-list-new { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .wi-list-new .input { flex: 1; height: 32px; }
 
-/* Comments on an item's page. */
+/* Comments on an item's page: the chat's rows and box (channel.css),
+   the photos lined up with the heading. */
 .wi-comments { margin-top: 28px; }
-.wi-comment-list { margin: 0 0 12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
-.wi-comment { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.wi-comment-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--fs-sm); }
-.wi-comment-author { font-weight: 600; color: var(--text); }
-.wi-comment-when { font-size: var(--fs-xs); color: var(--muted); }
-.wi-comment-actions { display: flex; gap: 4px; margin-left: auto; opacity: 0; }
-.wi-comment:is(:hover, :focus-within) .wi-comment-actions { opacity: 1; }
-.wi-comment-body { margin-top: 6px; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.wi-comment-list { display: flex; flex-direction: column; margin: 0 -8px 12px -10px; }
+.wi-comment-list .ch-msg { padding-right: 8px; border-radius: var(--radius-sm); }
+.wi-comment-list .ch-msg-head { margin-top: 4px; }
+/* Inside the row, not over the heading above the first. */
+.wi-comment-list .ch-msg-head .ch-msg-tools { top: 4px; right: 8px; }
+.wi-comment-body .markdown { font-size: inherit; line-height: inherit; }
 .wi-comment-body .markdown > :first-child { margin-top: 0; }
 .wi-comment-body .markdown > :last-child { margin-bottom: 0; }
-.wi-comment-new { display: flex; flex-direction: column; gap: 8px; }
-.wi-comment-input { width: 100%; box-sizing: border-box; min-height: 72px; resize: vertical; font: inherit; font-size: var(--fs-md); }
-.wi-comment-send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.wi-comment-send .wi-quick-error { margin-right: auto; }
 
 /* The header's quiet save note, and the delete confirmation. */
 .wi-saved { font-size: var(--fs-xs); color: var(--muted); }

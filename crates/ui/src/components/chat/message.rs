@@ -10,11 +10,11 @@ use chrono::{FixedOffset, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{ChatCtx, REACTION_PICKER, TO_ITEM, day_label, eval_with};
+use super::{ChatCtx, REACTION_PICKER, TO_ITEM, day_label};
 use crate::{
     Route,
     components::{
-        Avatar, DownloadLink, ErrorLine, ReportButton, capitalized,
+        Avatar, DownloadLink, EditBox, ErrorLine, ReportButton, capitalized,
         icon::{self, Icon},
         markdown::{Mentionable, to_chat_html},
     },
@@ -31,17 +31,6 @@ const IMAGE_BOX: (f64, f64) = (360.0, 280.0);
 
 /// What a message's bar offers to react with in one click.
 const QUICK_REACTIONS: &[&str] = &["👍", "❤️", "😂"];
-
-/// Focuses the edit box whose id is sent, in view, with the cursor at the
-/// end.
-const FOCUS_EDIT: &str = "const id = await dioxus.recv();
-requestAnimationFrame(() => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-    el.scrollIntoView({ block: 'nearest' });
-});";
 
 /// The messages one list shows (the chat's, or a thread's) and what can
 /// be done to them, each change showing at once and put back if the server
@@ -304,6 +293,7 @@ pub(super) fn MessageRow(
             EditBox {
                 id,
                 body: message.body.clone(),
+                max: ChannelMessage::MAX_BODY,
                 oncancel: move |_| editing_signal.set(None),
                 onsave: move |body| list.save_edit(id, body),
             }
@@ -503,51 +493,6 @@ fn ThreadLink(summary: ThreadSummary, offset: FixedOffset, open: bool, onclick: 
             }
             span { class: "ch-thread-count", "{count}" }
             span { class: "ch-thread-last", title: "{last}", "Last reply {when}" }
-        }
-    }
-}
-
-/// The box a message of yours is edited in, in place of its text: Enter
-/// saves (`onsave`, the trimmed text), Shift+Enter starts a new line, Esc
-/// cancels.
-#[component]
-fn EditBox(id: Uuid, body: String, oncancel: EventHandler<()>, onsave: EventHandler<String>) -> Element {
-    let mut text = use_signal(|| body.clone());
-    let save = move || onsave.call(text.peek().trim().to_owned());
-    // Its own id: the same message can be edited in the channel and its
-    // thread at once.
-    let input = format!("ch-edit-{id}");
-    use_effect({
-        let input = input.clone();
-        move || eval_with(FOCUS_EDIT, &input)
-    });
-    rsx! {
-        div { class: "ch-edit",
-            textarea {
-                id: "{input}",
-                class: "ch-input ch-edit-input",
-                rows: "1",
-                maxlength: "{ChannelMessage::MAX_BODY}",
-                "aria-label": "Edit message",
-                value: "{text}",
-                oninput: move |evt| text.set(evt.value()),
-                onkeydown: move |evt: KeyboardEvent| {
-                    if evt.key() == Key::Escape {
-                        evt.prevent_default();
-                        oncancel.call(());
-                    } else if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
-                        evt.prevent_default();
-                        save();
-                    }
-                },
-            }
-            p { class: "ch-edit-hint",
-                span { class: "for-mouse", "Esc to " }
-                button { class: "ch-edit-link", r#type: "button", onclick: move |_| oncancel.call(()), "cancel" }
-                " · "
-                span { class: "for-mouse", "Enter to " }
-                button { class: "ch-edit-link", r#type: "button", onclick: move |_| save(), "save" }
-            }
         }
     }
 }

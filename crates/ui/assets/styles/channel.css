@@ -246,6 +246,9 @@
 .ch-send:hover:not(:disabled) { background: var(--accent-soft); }
 .ch-send:focus-visible { outline: var(--focus-outline); }
 .ch-send:disabled { color: var(--placeholder); cursor: default; }
+/* The box for a comment (components::CommentBox): no paperclip, so it
+   starts with the text. */
+.comment-box .ch-input { padding-left: 8px; }
 .ch-attach {
   position: relative;
   flex: none;

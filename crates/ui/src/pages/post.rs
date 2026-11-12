@@ -21,7 +21,7 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
+        Avatar, BackButton, BoardTile, CommentBox, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
         not_found, use_mutation,
         icon::{self, Icon},
     },
@@ -246,10 +246,7 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
     let send = use_mutation();
     // The comment last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
-
-    let mut submit = move || {
+    let submit = move || {
         let body = draft().trim().to_owned();
         if send.busy() || body.is_empty() {
             return;
@@ -332,41 +329,13 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
                 }
             }
             if me.is_some() {
-                form {
+                CommentBox {
+                    draft,
+                    max: Comment::MAX_BODY,
+                    busy: send.busy(),
+                    error: send.error(),
                     class: "post-comment-composer",
-                    onsubmit: move |evt: FormEvent| {
-                        evt.prevent_default();
-                        submit();
-                    },
-                    ErrorLine { error: send.error(), class: "form-error ch-error" }
-                    div { class: "ch-box",
-                        textarea {
-                            id: "comment-body",
-                            class: "ch-input",
-                            rows: "1",
-                            placeholder: "Add a comment…",
-                            "aria-label": "Add a comment",
-                            maxlength: "{Comment::MAX_BODY}",
-                            disabled: send.busy(),
-                            value: "{draft}",
-                            oninput: move |evt| draft.set(evt.value()),
-                            onkeydown: move |evt: KeyboardEvent| {
-                                let plain = !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing();
-                                if evt.key() == Key::Enter && plain {
-                                    evt.prevent_default();
-                                    submit();
-                                }
-                            },
-                        }
-                        button {
-                            class: "ch-send",
-                            r#type: "submit",
-                            title: "Comment",
-                            "aria-label": "Comment",
-                            disabled: !hydrated() || send.busy() || draft.read().trim().is_empty(),
-                            Icon { paths: icon::SEND, size: 18 }
-                        }
-                    }
+                    on_send: move |_| submit(),
                 }
             } else {
                 ErrorLine { error: send.error() }

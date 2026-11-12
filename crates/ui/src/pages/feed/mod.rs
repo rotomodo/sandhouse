@@ -35,6 +35,7 @@ use crate::{
         icon::{self, Icon},
     },
     history, keyed,
+    shell::use_me,
 };
 use api::{self, posts::PAGE_SIZE};
 use models::{
@@ -51,6 +52,7 @@ pub fn Feed(query: FeedQuery) -> Element {
     let heading = heading::heading(&query);
     // Discover, unfiltered, is the home page (`/` redirects here).
     let home = query == FeedQuery::default();
+    let signed_in = use_me().is_some();
 
     rsx! {
         PageMeta {
@@ -72,7 +74,8 @@ pub fn Feed(query: FeedQuery) -> Element {
             },
             header { class: "discover-head",
                 h1 { "{heading.h1}" }
-                if home {
+                // For newcomers; members know already.
+                if home && !signed_in {
                     p {
                         WebsiteLink { to: Route::About {}, "How SandHouse works" }
                     }

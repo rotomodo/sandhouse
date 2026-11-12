@@ -147,7 +147,7 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
                 id: "post-body",
                 name: "body",
                 rows: "8",
-                placeholder: "What you want to do, where it's at, and what you'd like from whoever joins.",
+                placeholder: "What you're building and who you're looking for",
                 maxlength: "{PostInput::MAX_BODY}",
                 required: true,
                 value: "{body}",

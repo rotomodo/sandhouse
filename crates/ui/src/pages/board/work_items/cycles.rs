@@ -277,14 +277,13 @@ fn CyclesDialog() -> Element {
     let cycles = Cycle::sorted(ctx.cycles.read().clone(), today());
     // The one being changed; `None` while none is.
     let mut editing = use_signal(|| None::<Uuid>);
-    let mut adding = use_signal(|| None::<Draft>);
     let items = ctx.items.read().clone();
     let today = today();
 
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog wi-cycles-dialog", title: "Cycles",
             p { class: "wi-cycles-intro",
-                "A cycle is a stretch of time, like a two-week sprint, and the work items planned for it. Put an item in one with its Cycle menu."
+                "Cycles organize todo items into stretches of time."
             }
             if !cycles.is_empty() {
                 ul { class: "wi-cycles-list",
@@ -299,31 +298,16 @@ fn CyclesDialog() -> Element {
                             }
                         } else {
                             CycleRow { key: "{cycle.id}", cycle: cycle.clone(), counts: counts(&items, cycle.id), today,
-                                on_edit: move |_| {
-                                    adding.set(None);
-                                    editing.set(Some(cycle.id));
-                                },
+                                on_edit: move |_| editing.set(Some(cycle.id)),
                             }
                         }
                     }
                 }
             }
-            match adding() {
-                Some(draft) => rsx! {
-                    CycleForm { id: None, draft, on_done: move |_| adding.set(None) }
-                },
-                None => rsx! {
-                    button {
-                        class: "button button-primary button-small wi-cycles-add",
-                        r#type: "button",
-                        onclick: move |_| {
-                            editing.set(None);
-                            adding.set(Some(Draft::new_after(&ctx.cycles.peek())));
-                        },
-                        Icon { paths: icon::PLUS, size: 16 }
-                        "New cycle"
-                    }
-                },
+            // Open at once, filled in with the next cycle; keyed on how
+            // many there are, so a fresh one follows each added.
+            for count in [cycles.len()] {
+                CycleForm { key: "new-{count}", id: None, draft: Draft::new_after(&cycles), on_done: |_| {} }
             }
         }
     }
@@ -389,7 +373,7 @@ fn CycleRow(cycle: Cycle, counts: (usize, usize), today: NaiveDate, on_edit: Eve
 }
 
 /// A cycle's name and dates, to add one (`id` `None`) or change one.
-/// `on_done` once it's saved, or on Cancel.
+/// `on_done` once it's saved, or on Cancel (only when changing one).
 #[component]
 fn CycleForm(id: Option<Uuid>, draft: Draft, on_done: EventHandler<()>) -> Element {
     let ctx = use_items();
@@ -455,7 +439,9 @@ fn CycleForm(id: Option<Uuid>, draft: Draft, on_done: EventHandler<()>) -> Eleme
                 button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
                     if busy() { "Saving…" } else { "{save_label}" }
                 }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
+                if id.is_some() {
+                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
+                }
             }
             ErrorLine { error: error(), class: "wi-quick-error" }
         }
