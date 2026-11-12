@@ -86,8 +86,8 @@ pub(super) fn SideResizer(width: f64) -> Element {
             },
             onkeydown: move |event| {
                 let by = match event.key() {
-                    Key::ArrowLeft => -STEP,
-                    Key::ArrowRight => STEP,
+                    Key::Named(NamedKey::ArrowLeft) => -STEP,
+                    Key::Named(NamedKey::ArrowRight) => STEP,
                     _ => return,
                 };
                 event.prevent_default();

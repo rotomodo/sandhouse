@@ -19,6 +19,8 @@
 //! `window.open`, which the web views don't do. That window is the app
 //! again, on that page, but leaves what's the main window's to it
 //! (`in_second_window`): its place, the version check, notifications.
+//! Dioxus draws it from the main window's components (`SecondWindows`, in
+//! `ui::App`, above what only the main window has, like the tabs).
 
 use std::{
     cell::RefCell,
@@ -31,7 +33,7 @@ use std::{
 #[cfg(target_os = "macos")]
 use dioxus::desktop::WindowCloseBehaviour;
 use dioxus::desktop::{
-    Config, DesktopService, LogicalSize, WindowBuilder, WindowEvent,
+    Config, DesktopService, LogicalSize, Window as AppWindow, WindowBuilder, WindowConfig, WindowEvent,
     tao::{
         dpi::{PhysicalPosition, PhysicalSize},
         event::Event,
@@ -71,23 +73,24 @@ pub fn config() -> Config {
     let config = config.with_menu(None::<dioxus::desktop::muda::Menu>);
     #[cfg(target_os = "macos")]
     let config = config.with_close_behaviour(WindowCloseBehaviour::WindowHides);
-    config.with_on_window(|window, _| {
+    let config = config.with_on_window(|window, _| {
         restore(&window);
         #[cfg(target_os = "linux")]
         super::chrome::read_layout(&window);
-    })
+    });
+    Config::new().with_window_config(config)
 }
 
 /// What every window of the app gets: the page's color from last time, so
 /// it doesn't flash white before it's drawn (`native::webview`), the drop
 /// handling and the navigation guard.
-fn common(window: WindowBuilder) -> Config {
+fn common(window: WindowBuilder) -> WindowConfig {
     let background = super::webview::background();
     let window = match background {
         Some(color) => window.with_background_color(color),
         None => window,
     };
-    let config = Config::new().with_window(window);
+    let config = WindowConfig::new().with_window(window);
     let config = match background {
         Some(color) => config.with_background_color(color),
         None => config,
@@ -119,6 +122,18 @@ thread_local! {
     static OPENED: RefCell<HashMap<String, Weak<DesktopService>>> = RefCell::new(HashMap::new());
 }
 
+/// A window `open_window` asked for.
+#[derive(Clone, PartialEq)]
+struct Opened {
+    name: String,
+    path: String,
+    width: f64,
+    height: f64,
+}
+
+/// The windows `open_window` asked for, drawn by `SecondWindows`.
+static WINDOWS: GlobalSignal<Vec<Opened>> = Signal::global(Vec::new);
+
 /// Opens `route` in a window of its own, `width` by `height`: the app
 /// again, on that page. `name` says which window, as `window.open`'s does:
 /// while one of that name is open, it's brought forward instead.
@@ -130,7 +145,37 @@ pub(crate) fn open_window(name: String, route: Route, width: f64, height: f64) {
         open.window.set_focus();
         return;
     }
-    let dom = VirtualDom::new_with_props(SecondWindowApp, SecondWindowAppProps { path: route.to_string() });
+    let mut windows = WINDOWS.write();
+    if !windows.iter().any(|opened| opened.name == name) {
+        windows.push(Opened { name, path: route.to_string(), width, height });
+    }
+}
+
+/// The windows `open_window` opened, each the app in a native window of its
+/// own. In the main window's `App`, above what's only the main window's
+/// (its tabs), which a second window would otherwise find too.
+#[component]
+pub fn SecondWindows() -> Element {
+    if in_second_window() {
+        return rsx! {};
+    }
+    rsx! {
+        for opened in WINDOWS() {
+            AppWindow {
+                key: "{opened.name}",
+                config: second_window(opened.width, opened.height),
+                onclose: {
+                    let name = opened.name.clone();
+                    move |_| WINDOWS.write().retain(|other| other.name != name)
+                },
+                SecondWindowApp { name: opened.name.clone(), path: opened.path.clone() }
+            }
+        }
+    }
+}
+
+/// A second window's settings, `width` by `height`.
+fn second_window(width: f64, height: f64) -> WindowConfig {
     // With its own title bar everywhere (on Linux, the GTK one): the app's
     // window buttons are the main window's.
     let window = WindowBuilder::new()
@@ -138,16 +183,7 @@ pub(crate) fn open_window(name: String, route: Route, width: f64, height: f64) {
         .with_inner_size(LogicalSize::new(width, height))
         .with_min_inner_size(LogicalSize::new(360.0, 320.0));
     // No menu of its own; on the Mac, the app's stays in the menu bar.
-    let config = common(window).with_menu(None::<dioxus::desktop::muda::Menu>);
-    let pending = dioxus::desktop::window().new_window(dom, config);
-    spawn(async move {
-        let opened = pending.resolve().await;
-        OPENED.with(|windows| {
-            let mut windows = windows.borrow_mut();
-            windows.retain(|_, window| window.strong_count() > 0);
-            windows.insert(name, Rc::downgrade(&opened));
-        });
-    });
+    common(window).with_menu(None::<dioxus::desktop::muda::Menu>)
 }
 
 /// Closes the windows `open_window` made, with the main window they belong
@@ -163,13 +199,20 @@ pub fn close_others() {
     }
 }
 
-/// The app in a window of `open_window`'s, starting on `path`.
+/// The app in a window of `open_window`'s, `name`, starting on `path`.
 #[component]
-fn SecondWindowApp(path: String) -> Element {
+fn SecondWindowApp(name: String, path: String) -> Element {
     use_hook(|| {
         provide_context(SecondWindow);
         let history: Rc<dyn History> = Rc::new(MemoryHistory::with_initial_path(path));
         provide_context(history);
+        // This window's own, from `AppWindow`, for bringing it forward.
+        let opened = window();
+        OPENED.with(|windows| {
+            let mut windows = windows.borrow_mut();
+            windows.retain(|_, window| window.strong_count() > 0);
+            windows.insert(name, Rc::downgrade(&opened));
+        });
     });
     rsx! {
         crate::App {}

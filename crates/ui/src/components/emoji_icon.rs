@@ -94,7 +94,7 @@ pub fn EmojiPicker(
                 onkeydown: move |event| {
                     // Enter takes the best match, and never sends the form
                     // the picker sits in (the space dialog).
-                    if event.key() == Key::Enter {
+                    if event.key() == Key::Named(NamedKey::Enter) {
                         event.prevent_default();
                         match first.clone() {
                             Some(found) => pick(found),

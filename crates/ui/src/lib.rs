@@ -592,7 +592,20 @@ pub fn App() -> Element {
             "@font-face {{ font-family: 'Latin Modern Math'; src: local('Latin Modern Math'), local('LatinModernMath-Regular'), url({MATH_FONT}) format('woff2'); font-display: swap; }}"
         }
         Session {}
+        // The desktop app's other windows (the presenter view), above what's
+        // only the main window's.
+        {second_windows()}
     }
+}
+
+#[cfg(feature = "desktop")]
+fn second_windows() -> Element {
+    rsx! { native::window::SecondWindows {} }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn second_windows() -> Element {
+    rsx! {}
 }
 
 /// `<html lang="en">`, which dx's page template leaves out: screen readers
@@ -633,6 +646,9 @@ fn Session() -> Element {
         // File inputs open the system's picker (`native::page_files`).
         #[cfg(target_os = "ios")]
         native::page_files::use_ios_file_inputs();
+        // `data-device` on the page, for one model's looks (the Duo's).
+        #[cfg(target_os = "ios")]
+        native::device::use_device_attribute();
         let epoch = native::use_session_epoch_provider();
         let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
         rsx! {

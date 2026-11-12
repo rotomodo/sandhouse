@@ -366,7 +366,7 @@ pub(super) fn QuickAdd(state: WorkItemState) -> Element {
                 onkeydown: move |event| {
                     // Not while adding: closing would drop the item on
                     // its way in.
-                    if event.key() == Key::Escape && !busy() {
+                    if event.key() == Key::Named(NamedKey::Escape) && !busy() {
                         adding.set(None);
                     }
                 },

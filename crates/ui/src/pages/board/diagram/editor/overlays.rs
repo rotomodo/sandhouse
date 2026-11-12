@@ -445,7 +445,7 @@ pub(super) fn LinkEditor(ed: Ed) -> Element {
                 },
                 onkeydown: move |event| {
                     event.stop_propagation();
-                    if event.key() == Key::Escape {
+                    if event.key() == Key::Named(NamedKey::Escape) {
                         ed.open(None);
                     }
                 },

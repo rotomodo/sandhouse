@@ -110,8 +110,8 @@ impl Ed {
                 let mut cursor = self.cursor;
                 cursor.set("grab");
             }
-            (false, _, Key::Delete | Key::Backspace) => self.delete_selected(),
-            (false, _, Key::Escape) => {
+            (false, _, Key::Named(NamedKey::Delete) | Key::Named(NamedKey::Backspace)) => self.delete_selected(),
+            (false, _, Key::Named(NamedKey::Escape)) => {
                 if self.overlay.peek().is_some() {
                     self.open(None);
                 } else {
@@ -120,17 +120,17 @@ impl Ed {
                     tool.set(Tool::Select);
                 }
             }
-            (false, _, Key::Enter | Key::F2) => {
+            (false, _, Key::Named(NamedKey::Enter) | Key::Named(NamedKey::F2)) => {
                 if let [only] = self.selected.peek().as_slice() {
                     self.edit_text(*only);
                 }
             }
-            (false, _, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) => {
+            (false, _, Key::Named(NamedKey::ArrowLeft) | Key::Named(NamedKey::ArrowRight) | Key::Named(NamedKey::ArrowUp) | Key::Named(NamedKey::ArrowDown)) => {
                 let step = if modifiers.shift() { GRID } else { 1.0 };
                 let (dx, dy) = match key {
-                    Key::ArrowLeft => (-step, 0.0),
-                    Key::ArrowRight => (step, 0.0),
-                    Key::ArrowUp => (0.0, -step),
+                    Key::Named(NamedKey::ArrowLeft) => (-step, 0.0),
+                    Key::Named(NamedKey::ArrowRight) => (step, 0.0),
+                    Key::Named(NamedKey::ArrowUp) => (0.0, -step),
                     _ => (0.0, step),
                 };
                 let ids = self.movable();

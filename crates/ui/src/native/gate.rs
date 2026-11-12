@@ -6,17 +6,22 @@
 //! nothing; if the server can't be reached it says so and keeps trying; if the app is
 //! too old it asks for an update. With what it showed last time kept on
 //! this device (`ui::cache`), it opens on that straight away instead, with
-//! a line saying it's connecting, or offline, until the server answers. A newer version that this one still
-//! works with gets a small banner instead. Either one's button updates the
-//! app in place where it can (`native::update`), or links to the download
-//! page. Where it can, a newer version is downloaded in the background
-//! instead, and the banner offers to restart into it.
+//! a line saying it's connecting, or offline, until the server answers.
+//!
+//! The rest is the desktop app's, which updates itself: a newer version
+//! that this one still works with gets a small banner, and either one's
+//! button updates the app in place where it can (`native::update`), or
+//! links to the download page. Where it can, a newer version is downloaded
+//! in the background instead, and the banner offers to restart into it.
+//! The iOS app is updated by the App Store, so it never mentions a newer
+//! version, and a too-old one says to update it there.
 
 use std::time::Duration;
 
 use dioxus::prelude::*;
 use models::app_version::{AppVersions, is_older};
 
+#[cfg(feature = "desktop")]
 use super::server_url;
 use crate::components::{LOGO, WalkingOnSand};
 
@@ -53,6 +58,8 @@ enum Check {
 pub fn Gate(children: Element) -> Element {
     let mut check = use_signal(|| Check::Waiting);
     let mut trying = use_signal(|| false);
+    // The newer version whose banner was closed (desktop only).
+    #[cfg(feature = "desktop")]
     let mut dismissed = use_signal(|| None::<String>);
     // Updating at launch, then in the background (desktop only).
     #[cfg(feature = "desktop")]
@@ -130,10 +137,7 @@ pub fn Gate(children: Element) -> Element {
                     "This version of SandHouse ({VERSION}) doesn't work with the server any more. "
                     "Get the newest one ({versions.latest}) to carry on."
                 }
-                if let Some(why) = why_not() {
-                    p { {why} }
-                }
-                UpdateButton { class: "button button-primary", label: "Get the update" }
+                {get_the_update()}
             }
         },
         Check::Known(_) => rsx! {},
@@ -149,8 +153,6 @@ pub fn Gate(children: Element) -> Element {
         super::update::Status::Downloading | super::update::Status::Restarting => true,
         _ => false,
     };
-    #[cfg(not(feature = "desktop"))]
-    let own_banner = false;
     let banner = match &check {
         Check::Waiting if saved => rsx! {
             div { class: "native-update", role: "status", span { "Connecting…" } }
@@ -176,6 +178,7 @@ pub fn Gate(children: Element) -> Element {
                 onclose: move |version| dismissed.set(Some(version)),
             }
         },
+        #[cfg(feature = "desktop")]
         Check::Known(Some(versions))
             if app
                 && !own_banner
@@ -217,8 +220,29 @@ pub fn Gate(children: Element) -> Element {
     }
 }
 
+/// How to get the version the server needs, under "Time to update": on
+/// the desktop, the button (with why it can't update itself, if it can't);
+/// on iOS, the App Store.
+#[cfg(feature = "desktop")]
+fn get_the_update() -> Element {
+    rsx! {
+        if let Some(why) = why_not() {
+            p { {why} }
+        }
+        UpdateButton { class: "button button-primary", label: "Get the update" }
+    }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn get_the_update() -> Element {
+    rsx! {
+        p { "Update it from the App Store." }
+    }
+}
+
 /// Gets the new version: in place where this copy can update itself
-/// (`native::update`, desktop only), or else from the download page.
+/// (`native::update`), or else from the download page.
+#[cfg(feature = "desktop")]
 #[component]
 fn UpdateButton(class: &'static str, label: &'static str) -> Element {
     #[cfg(feature = "desktop")]
@@ -234,11 +258,9 @@ fn UpdateButton(class: &'static str, label: &'static str) -> Element {
 
 /// Why this copy can't update itself, when there's something to do about
 /// it (`native::update::why_not`).
+#[cfg(feature = "desktop")]
 fn why_not() -> Option<&'static str> {
-    #[cfg(feature = "desktop")]
-    return super::update::why_not();
-    #[cfg(not(feature = "desktop"))]
-    None
+    super::update::why_not()
 }
 
 /// A whole-window message in place of the app. A `quiet` one fades in
@@ -294,8 +316,8 @@ fn answered_without_check(err: &ServerFnError) -> bool {
 
 /// Where to get a new version, when the app can't update itself. A plain
 /// link out of the app, which the web view hands to the system's browser.
-/// The download page covers Windows, Linux and the Mac; once the iOS app is
-/// in the App Store, it should link to its listing there.
+/// The download page covers Windows, Linux and the Mac.
+#[cfg(feature = "desktop")]
 fn update_url() -> String {
     format!("{}/download", server_url())
 }

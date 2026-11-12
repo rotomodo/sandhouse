@@ -38,7 +38,7 @@
 mod math;
 
 use dioxus::prelude::*;
-use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html as cmark_html};
 
 use models::{
     channel::{bare_urls, mentions_in},
@@ -204,7 +204,7 @@ pub struct Mentionable<'a> {
 pub fn to_chat_html(source: &str, people: Mentionable<'_>) -> String {
     let events = item_links(parse(source), None);
     let mut out = String::new();
-    html::push_html(&mut out, chat_events(events, people).into_iter());
+    cmark_html::push_html(&mut out, chat_events(events, people).into_iter());
     out
 }
 
@@ -376,7 +376,7 @@ fn colgroup(widths: Vec<usize>) -> String {
 fn plain_html(source: &str, items: Option<&ItemLinks>) -> String {
     let events = parse(source);
     let mut out = String::new();
-    html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
+    cmark_html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
     out
 }
 
@@ -422,7 +422,7 @@ fn wiki_html(source: &str, links: &[(String, String)], items: Option<&ItemLinks>
     }
     push_linked(&mut events, text, links);
     let mut out = String::new();
-    html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
+    cmark_html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
     out
 }
 

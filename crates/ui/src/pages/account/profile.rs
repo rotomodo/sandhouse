@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{AccountContext, use_account};
 use models::{
-    account::{AVATAR_MAX_BYTES, AvatarNotice},
+    account::AvatarNotice,
     matching::MyProfile,
     onboarding::Intent,
     user::{ProfileInput, PublicUser, User, link_domain},
@@ -34,9 +34,6 @@ pub fn Account(notice: String) -> Element {
             h1 { "Profile" }
             p {
                 "This is how others see you. "
-                span { class: "for-mouse", "Click" }
-                span { class: "for-touch", "Tap" }
-                " your photo, name, bio or links to change them."
             }
         }
         MatchCardPanel {}
@@ -126,7 +123,6 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
     let saving = status() == FormStatus::Saving;
     let bio_len = bio.read().trim().chars().count();
     let full = links.read().len() >= ProfileInput::MAX_LINKS;
-    let max_mb = AVATAR_MAX_BYTES / (1024 * 1024);
 
     let save = move |_| {
         let (name, about) = changes();
@@ -280,7 +276,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
                 }
             },
             actions: rsx! {
-                Link { class: "button button-ghost button-small", to: Route::Profile { handle }, "View as others see it" }
+                Link { class: "button button-ghost button-small", to: Route::Profile { handle }, "View" }
             },
         }
 
@@ -294,7 +290,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
 
         div { class: "profile-editor-foot",
             p { class: "form-hint",
-                "Photos: JPEG, PNG, WebP or GIF, up to {max_mb} MB, cropped to a square.\n Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
+                "Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
             }
         }
         StatusLine { status }
@@ -357,7 +353,7 @@ fn PhotoEditor(user_id: Uuid, url: Option<String>) -> Element {
                         onclick: move |_| close_menu(),
                         // A label doesn't answer the keyboard on its own.
                         onkeydown: move |evt: KeyboardEvent| {
-                            if evt.key() == Key::Enter || evt.key() == Key::Character(" ".into()) {
+                            if evt.key() == Key::Named(NamedKey::Enter) || evt.key() == Key::Character(" ".into()) {
                                 evt.prevent_default();
                                 close_menu();
                                 document::eval("document.getElementById('avatar-file').click()");

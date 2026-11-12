@@ -54,10 +54,13 @@
 .discover-new { flex: none; height: 36px; white-space: nowrap; }
 .discover-new .icon { flex: none; }
 
-/* Phones: the toggle and the kind on top, the search under them. */
+/* Phones: the toggle and the kind on top, the search under them with the
+   new post button (36px, icon only here) at its end, rather than that on
+   a row of its own when the top one is full. */
 @media (max-width: 560px) {
   .discover-row { flex-wrap: wrap; }
-  .discover-row .search { order: 1; flex-basis: 100%; }
+  .discover-row .search { order: 1; flex: 1 1 calc(100% - 46px); }
+  .discover-new { order: 2; }
   .kind-filter { margin-left: auto; }
 }
 

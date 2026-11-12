@@ -85,6 +85,8 @@ pub mod browser_sign_in;
 pub mod download;
 pub mod links;
 #[cfg(target_os = "ios")]
+pub mod device;
+#[cfg(target_os = "ios")]
 pub mod haptics;
 #[cfg(target_os = "ios")]
 mod web_auth;

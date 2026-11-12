@@ -23,7 +23,7 @@ requestAnimationFrame(() => {
 /// Whether a key sends what's typed: Enter, but not Shift Enter (a new
 /// line) or while an IME is composing.
 fn sends(event: &KeyboardEvent) -> bool {
-    event.key() == Key::Enter && !event.modifiers().contains(Modifiers::SHIFT) && !event.is_composing()
+    event.key() == Key::Named(NamedKey::Enter) && !event.modifiers().contains(Modifiers::SHIFT) && !event.is_composing()
 }
 
 /// The box to write a comment in, with its send button: it grows with its
@@ -43,8 +43,7 @@ pub fn CommentBox(
 ) -> Element {
     let mut draft = draft;
     // Sending before the page is live would post the form.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
 
     rsx! {
         form {
@@ -120,7 +119,7 @@ pub fn EditBox(
                 value: "{text}",
                 oninput: move |evt| text.set(evt.value()),
                 onkeydown: move |evt: KeyboardEvent| {
-                    if evt.key() == Key::Escape {
+                    if evt.key() == Key::Named(NamedKey::Escape) {
                         evt.prevent_default();
                         oncancel.call(());
                     } else if sends(&evt) {

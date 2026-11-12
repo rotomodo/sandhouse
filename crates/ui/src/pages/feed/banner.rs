@@ -39,7 +39,7 @@ pub(super) fn ProfileBanner() -> Element {
         aside { class: "match-banner", "aria-label": "Your profile",
             div { class: "match-banner-text",
                 strong { "You're not in Find people yet" }
-                span { "Say what you want to work on and what you're good at, so the right people find you." }
+                span { "Say what you want to work on, so the right people find you." }
             }
             Link { class: "button button-primary", to: Route::Welcome { notice: String::new() }, "Finish your profile" }
             button { class: "button button-ghost", r#type: "button", onclick: snooze, "Not now" }

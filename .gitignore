@@ -50,6 +50,7 @@ crates/ui/js/node_modules/
 # The Mac app's provisioning profile for build/macos/sign.sh (and the .p8
 # key, should one land here): from the developer portal, never committed.
 *.provisionprofile
+*.mobileprovision
 *.p8
 
 # keys

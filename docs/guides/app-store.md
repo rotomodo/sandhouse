@@ -174,8 +174,13 @@ launch screen, a fresh build number, distribution signing with the
 entitlements the profile grants). Its header lists the variables.
 
 ```sh
-SANDHOUSE_IOS_PROFILE=path/to/SandHouse_App_Store.mobileprovision build/ios/release.sh
+build/ios/release.sh
 ```
+
+It reads the App Store profile from
+`build/prod/certs/SandHouse_App_Store.mobileprovision` (gitignored), or
+from `SANDHOUSE_IOS_PROFILE` if that's set, and signs with the
+certificate the profile names.
 
 Then drag the `.ipa` into Transporter (Mac App Store), or `xcrun altool
 --upload-package dist/SandHouse.ipa` with an App Store Connect API key.

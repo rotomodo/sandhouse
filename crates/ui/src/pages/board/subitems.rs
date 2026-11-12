@@ -505,7 +505,7 @@ fn NewChecklist(state: SubItemsState, title: String, on_done: EventHandler<()>) 
                 },
                 oninput: move |event| draft.set(event.value()),
                 onkeydown: move |event| {
-                    if event.key() == Key::Escape {
+                    if event.key() == Key::Named(NamedKey::Escape) {
                         on_done.call(());
                     }
                 },
@@ -599,11 +599,11 @@ fn SubItemRow(
                     onkeydown: {
                         let title = subitem.title.clone();
                         move |event: KeyboardEvent| match event.key() {
-                            Key::Enter => {
+                            Key::Named(NamedKey::Enter) => {
                                 event.prevent_default();
                                 commit();
                             }
-                            Key::Escape => {
+                            Key::Named(NamedKey::Escape) => {
                                 draft.set(title.clone());
                                 editing.set(false);
                             }

@@ -230,7 +230,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
 
                             onclick: move |_| generate(()),
                             onkeydown: move |event| {
-                                if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
+                                if matches!(event.key(), Key::Named(NamedKey::Enter)) || event.key() == Key::Character(" ".into()) {
                                     event.prevent_default();
                                     generate(());
                                 }
@@ -254,7 +254,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                                     oninput: move |event| length.set(event.value()),
                                     onkeydown: move |event| {
                                         event.stop_propagation();
-                                        if matches!(event.key(), Key::Enter) {
+                                        if matches!(event.key(), Key::Named(NamedKey::Enter)) {
                                             event.prevent_default();
                                             generate(());
                                         }

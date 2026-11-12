@@ -227,7 +227,7 @@ jobs:
       # Pinned to the dioxus crate in Cargo.toml, like build/dev/Dockerfile.app.
       - name: Dioxus CLI
         env:
-          DX_VERSION: 0.7.10
+          DX_VERSION: 0.8.0-alpha.3
         run: |
           asset="dx-x86_64-unknown-linux-gnu"
           base="https://github.com/DioxusLabs/dioxus/releases/download/v${DX_VERSION}"

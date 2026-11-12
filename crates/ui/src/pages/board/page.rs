@@ -442,7 +442,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                     onblur: move |_| save_title(),
                     // Enter goes on to the body, as in Notion.
                     onkeydown: move |event| {
-                        if event.key() == Key::Enter && can_edit {
+                        if event.key() == Key::Named(NamedKey::Enter) && can_edit {
                             event.prevent_default();
                             to_body += 1;
                         }

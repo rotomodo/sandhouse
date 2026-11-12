@@ -80,8 +80,7 @@ pub(super) fn Composer(
     let sending = use_signal(|| false);
     let mut refocus = use_signal(|| false);
     // Before the wasm loads, a submit would reload the page.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
     // The @name being typed, and which suggestion is picked.
     let mut typed = use_signal(|| None::<Typed>);
     let mut chosen = use_signal(|| 0usize);
@@ -283,22 +282,22 @@ pub(super) fn Composer(
                     onkeydown: move |evt: KeyboardEvent| {
                         let choosing = !suggested.is_empty();
                         let plain = !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing();
-                        if choosing && evt.key() == Key::ArrowDown {
+                        if choosing && evt.key() == Key::Named(NamedKey::ArrowDown) {
                             evt.prevent_default();
                             chosen.set((picked_now + 1) % suggested.len());
-                        } else if choosing && evt.key() == Key::ArrowUp {
+                        } else if choosing && evt.key() == Key::Named(NamedKey::ArrowUp) {
                             evt.prevent_default();
                             chosen.set((picked_now + suggested.len() - 1) % suggested.len());
-                        } else if choosing && plain && (evt.key() == Key::Enter || evt.key() == Key::Tab) {
+                        } else if choosing && plain && (evt.key() == Key::Named(NamedKey::Enter) || evt.key() == Key::Named(NamedKey::Tab)) {
                             evt.prevent_default();
                             mention(picked_now);
-                        } else if choosing && evt.key() == Key::Escape {
+                        } else if choosing && evt.key() == Key::Named(NamedKey::Escape) {
                             evt.prevent_default();
                             typed.set(None);
-                        } else if evt.key() == Key::Enter && plain {
+                        } else if evt.key() == Key::Named(NamedKey::Enter) && plain {
                             evt.prevent_default();
                             send();
-                        } else if evt.key() == Key::ArrowUp && draft.read().is_empty() && attached.read().is_empty() {
+                        } else if evt.key() == Key::Named(NamedKey::ArrowUp) && draft.read().is_empty() && attached.read().is_empty() {
                             evt.prevent_default();
                             onup.call(());
                         }

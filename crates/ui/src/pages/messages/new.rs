@@ -7,12 +7,6 @@
 use dioxus::prelude::*;
 
 use super::{thread::ThreadHead, use_inbox};
-use models::{
-    channel::ChannelMessage,
-    friend::Friendship,
-    matching::MatchProfile,
-    user::PublicUser,
-};
 use crate::{
     Route,
     cache::use_reloaded,
@@ -23,6 +17,7 @@ use crate::{
     },
     error_text, keyed,
 };
+use models::{channel::ChannelMessage, friend::Friendship, matching::MatchProfile, user::PublicUser};
 
 #[component]
 pub fn NewMessage(handle: String, about: String) -> Element {
@@ -100,8 +95,7 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
     };
 
     // Before the wasm loads, a submit would reload the page.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = crate::components::use_hydrated();
     let empty = draft.read().trim().is_empty();
 
     rsx! {
@@ -140,7 +134,7 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
                         value: "{draft}",
                         oninput: move |evt| draft.set(evt.value()),
                         onkeydown: move |evt: KeyboardEvent| {
-                            if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
+                            if evt.key() == Key::Named(NamedKey::Enter) && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
                                 evt.prevent_default();
                                 send();
                             }
