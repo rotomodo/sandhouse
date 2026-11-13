@@ -59,7 +59,7 @@
      the icons), so the safe area above the bar is twice an iPhone's.
      The bar starts at the top instead, as tall as that column, with its
      right end kept clear of it. */
-  :root[data-device="duo"] { --topbar-h: max(58px, var(--safe-top)); }
+  :root[data-device="duo"] { --topbar-h: max(50px, var(--safe-top)); }
   :root[data-device="duo"] body { padding-top: 0; }
   :root[data-device="duo"] body::before { display: none; }
   :root[data-device="duo"] .topbar { top: 0; padding-right: calc(var(--gutter) + 72px); }

@@ -146,8 +146,8 @@
   --gutter-base: clamp(16px, 5vw, 48px);
   --gutter: max(var(--gutter-base), var(--safe-left), var(--safe-right));
   /* How far down the top bar's bottom edge is, where the bars under it
-     stick: its own 58px, plus the status bar strip above it in the app. */
-  --topbar-h: calc(58px + var(--safe-top));
+     stick: its own 50px, plus the status bar strip above it in the app. */
+  --topbar-h: calc(50px + var(--safe-top));
   /* What's kept clear along the bottom on phones, the home indicator's
      strip in the iOS app (see shell.css). */
   --bottom-h: 0px;

@@ -136,7 +136,7 @@ fn UserMenu(user: User) -> Element {
             label: format!("Your account ({})", user.display_name()),
             align_end: true,
             trigger: rsx! {
-                Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 36 }
+                Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 30 }
             },
             div { class: "account-menu-who",
                 Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 32 }

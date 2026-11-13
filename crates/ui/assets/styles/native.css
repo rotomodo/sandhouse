@@ -84,7 +84,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 58px;
+  height: var(--topbar-h);
 }
 .window-button {
   display: grid;
