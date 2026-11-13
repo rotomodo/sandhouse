@@ -36,14 +36,14 @@ slug_enum! {
 impl AuthError {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Invalid => "Wrong email or password. If you signed up with Google or Apple, continue with that instead.",
+            Self::Invalid => "We didn't recognize that log in.",
             Self::EmailTaken => "There's already an account with that email. Sign in instead.",
             Self::BadEmail => "That doesn't look like an email address.",
             Self::BadPassword => "Passwords need 8 to 128 characters.",
-            Self::Suspended => "This account has been suspended. If you think that's a mistake, reply to any email from us.",
+            Self::Suspended => "This account has been suspended. If you think that's a mistake, contact support@rotomodo.com.",
             Self::GoogleFailed => "Signing in with Google didn't finish. Try again.",
             Self::Apple => "Sign in with Apple didn't work. Please try again.",
-            Self::AppleNoEmail => "Apple didn't share an email with us. Sign in with your email instead.",
+            Self::AppleNoEmail => "Apple sign in failed. Try signing in with your email instead.",
         }
     }
 }
