@@ -20,15 +20,15 @@ use anyhow::anyhow;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use models::pdf::{MAX_EQUATIONS_PDF, PdfRequest};
 use typst::{
-    Library, LibraryExt, World,
+    Library, LibraryExt, World, WorldExt,
     diag::{FileError, FileResult, SourceDiagnostic},
     ecow::EcoVec,
-    foundations::{Bytes, Datetime},
-    layout::PagedDocument,
-    syntax::{FileId, Source, VirtualPath},
+    foundations::{Bytes, Datetime, Duration},
+    syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot},
     text::{Font, FontBook},
     utils::LazyHash,
 };
+use typst_layout::PagedDocument;
 
 use crate::markup::{self, Document};
 
@@ -81,7 +81,8 @@ pub fn render(request: &PdfRequest, pictures: Vec<(String, Bytes)>) -> anyhow::R
             Err(errors) => {
                 let failed: Vec<usize> = errors
                     .iter()
-                    .filter_map(|error| page.main.range(error.span))
+                    .filter(|error| error.span.id() == Some(page.main.id()))
+                    .filter_map(|error| page.range(error.span))
                     .flat_map(|range| {
                         pieces
                             .iter()
@@ -138,9 +139,13 @@ struct Page<'a> {
 
 impl<'a> Page<'a> {
     fn new(document: Document, pictures: &'a [Bytes], equations: Option<&'a Bytes>) -> Self {
-        let id = FileId::new(None, VirtualPath::new("/page.typ"));
-        Self { main: Source::new(id, document.source), pictures, equations }
+        Self { main: Source::new(main_id(), document.source), pictures, equations }
     }
+}
+
+/// The page's own source, `/page.typ`.
+fn main_id() -> FileId {
+    RootedPath::new(VirtualRoot::Project, VirtualPath::new("/page.typ").expect("a valid path")).intern()
 }
 
 impl World for Page<'_> {
@@ -163,14 +168,15 @@ impl World for Page<'_> {
     /// The pictures, at `/pictures/<n>`, and the equations LaTeX set, at
     /// `/equations.pdf`.
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        let path = id.vpath().as_rooted_path();
-        if path == std::path::Path::new("/equations.pdf") && id.package().is_none() {
+        if *id.root() != VirtualRoot::Project {
+            return Err(not_found(id));
+        }
+        let path = id.vpath().get_with_slash();
+        if path == "/equations.pdf" {
             return self.equations.cloned().ok_or_else(|| not_found(id));
         }
-        path.strip_prefix("/pictures")
-            .ok()
-            .and_then(|n| n.to_str()?.parse::<usize>().ok())
-            .filter(|_| id.package().is_none())
+        path.strip_prefix("/pictures/")
+            .and_then(|n| n.parse::<usize>().ok())
             .and_then(|n| self.pictures.get(n).cloned())
             .ok_or_else(|| not_found(id))
     }
@@ -179,13 +185,13 @@ impl World for Page<'_> {
         FONTS.1.get(index).cloned()
     }
 
-    fn today(&self, _offset: Option<i64>) -> Option<Datetime> {
+    fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
         None
     }
 }
 
 fn not_found(id: FileId) -> FileError {
-    FileError::NotFound(id.vpath().as_rootless_path().into())
+    FileError::NotFound(id.vpath().get_without_slash().into())
 }
 
 #[cfg(test)]
@@ -305,11 +311,7 @@ Emoji 😀 ✅ and an uploaded picture ![a dot](/api/card-images/0b9c2f4e-6a51-4
         // Two pages cut to an equation's size, as LaTeX's would be: made
         // with Typst here, there being no LaTeX in tests.
         let source = "#set page(width: 20pt, height: 10pt, margin: 0pt)\n$a$\n#pagebreak()\n$b$";
-        let maker = Page {
-            main: Source::new(FileId::new(None, VirtualPath::new("/page.typ")), source.into()),
-            pictures: &[],
-            equations: None,
-        };
+        let maker = Page { main: Source::new(main_id(), source.into()), pictures: &[], equations: None };
         let equations = compile(&maker).map_err(|errors| messages(&errors)).expect("equations compile");
         let request = with_set("In a line $a$, and on its own:\n\n$$b$$\n\nand $c$, set here.", &equations);
         let set = Bytes::new(equations);

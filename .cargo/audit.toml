@@ -45,8 +45,9 @@ ignore = [
     # hayagriva -> citationberg, which reads CSL bibliography styles. Our
     # PDFs never have a bibliography: the page's Markdown reaches Typst only
     # as text (docs/guides/pdf.md), and its World serves no other files, so
-    # no XML from anyone reaches quick-xml. The fix needs Typst 0.15, which
-    # needed Rust 1.92, which we're now past; drop these when we move to it.
+    # no XML from anyone reaches quick-xml. Still there in Typst 0.15
+    # (citationberg 0.7.0, the newest, is on quick-xml 0.38); drop these
+    # once a citationberg release moves to quick-xml 0.41 or later.
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
     # The next four come in only through dioxus-desktop's webview (wry), on

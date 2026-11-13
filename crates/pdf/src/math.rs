@@ -41,7 +41,7 @@ pub fn to_typst(tex: &str) -> Option<String> {
         return None;
     }
     // Belt and braces: what was written must parse as math on its own.
-    if typst::syntax::parse_math(&out).erroneous() {
+    if typst::syntax::parse_math(&out).diagnosis().errors {
         return None;
     }
     Some(if out.trim().is_empty() { "\"\"".into() } else { out })
@@ -422,7 +422,7 @@ mod tests {
             // Every leaf of the parsed equation, in order.
             fn leaves(node: &SyntaxNode, out: &mut Vec<(SyntaxKind, String)>) {
                 if node.children().len() == 0 {
-                    out.push((node.kind(), node.text().to_string()));
+                    out.push((node.kind(), node.leaf_text().to_string()));
                 }
                 for child in node.children() {
                     leaves(child, out);

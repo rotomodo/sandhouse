@@ -27,5 +27,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 typst.workspace = true
 typst-assets.workspace = true
+typst-layout.workspace = true
 typst-pdf.workspace = true
 url.workspace = true
