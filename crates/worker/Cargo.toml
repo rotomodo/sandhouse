@@ -2,7 +2,7 @@
 name = "ant-worker"
 version.workspace = true
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.93"
 publish = false
 
 # Runs the background jobs (backend::jobs) and nothing else: no HTTP, no

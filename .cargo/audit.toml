@@ -46,7 +46,7 @@ ignore = [
     # PDFs never have a bibliography: the page's Markdown reaches Typst only
     # as text (docs/guides/pdf.md), and its World serves no other files, so
     # no XML from anyone reaches quick-xml. The fix needs Typst 0.15, which
-    # needs Rust 1.92 (we're on 1.90); drop these when we move to it.
+    # needed Rust 1.92, which we're now past; drop these when we move to it.
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
     # The next four come in only through dioxus-desktop's webview (wry), on

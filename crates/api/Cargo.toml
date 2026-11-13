@@ -2,7 +2,7 @@
 name = "ant-api"
 version.workspace = true
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.93"
 publish = false
 
 # The server functions. Without `server` each is a typed fetch (the browser

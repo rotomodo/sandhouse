@@ -2,7 +2,7 @@
 name = "ant-ui"
 version.workspace = true
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.93"
 publish = false
 
 # Components and pages: rendered on the server, hydrated in the browser, or
