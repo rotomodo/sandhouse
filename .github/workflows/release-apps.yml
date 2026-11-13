@@ -6,8 +6,10 @@ name: Desktop apps
 # Nix flake (Rotomodo/sandhouse-nix-flake) fetches from. The tag must match
 # the version in Cargo.toml, which the packages carry. Run it by hand from
 # the Actions tab to build without publishing, ticking only the platforms
-# you need: macOS runners bill 10x Linux's minutes, Windows 2x. See
-# docs/guides/native-apps.md.
+# you need: macOS runners bill 10x Linux's minutes, Windows 2x. When a
+# tag's run fails on Linux alone, a run by hand on main with only Linux
+# ticked and publish_with set to that run's id publishes the release
+# without rebuilding Windows and the Mac. See docs/guides/native-apps.md.
 #
 # Rust caches are only saved from runs on main: a tag's cache can only be
 # restored by that same tag, so it would only take room from CI's. A run by
@@ -37,6 +39,12 @@ on:
         description: Build the Mac app (10x minutes)
         type: boolean
         default: true
+      publish_with:
+        description: >-
+          To publish: the id (from its URL) of this version's tag run whose
+          Windows and Mac builds passed. Tick only Linux.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -54,20 +62,48 @@ jobs:
   version:
     name: Version
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To look up the publish_with run.
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
       - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_WITH: ${{ inputs.publish_with }}
+          LINUX: ${{ inputs.linux }}
+          WINDOWS: ${{ inputs.windows }}
+          MACOS: ${{ inputs.macos }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [[ "$GITHUB_REF" == refs/tags/app-v* && "${GITHUB_REF#refs/tags/app-v}" != "$version" ]]; then
             echo "::error::tag ${GITHUB_REF#refs/tags/} doesn't match Cargo.toml's version $version"
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/app-v* && -z "$SANDHOUSE_UPDATE_KEY" ]]; then
+          if [[ ( "$GITHUB_REF" == refs/tags/app-v* || -n "$PUBLISH_WITH" ) && -z "$SANDHOUSE_UPDATE_KEY" ]]; then
             echo "::error::the SANDHOUSE_UPDATE_KEY variable isn't set, so these apps couldn't update themselves"
             exit 1
+          fi
+          # Checked here, before any build spends minutes: publishing this
+          # run's Linux build beside an earlier run's Windows and Mac ones
+          # only makes sense when that run was this version's tag.
+          if [[ -n "$PUBLISH_WITH" ]]; then
+            if [[ ! "$PUBLISH_WITH" =~ ^[0-9]+$ ]]; then
+              echo "::error::publish_with should be a run's id, the number in its URL"
+              exit 1
+            fi
+            if [[ "$LINUX" != true || "$WINDOWS" != false || "$MACOS" != false ]]; then
+              echo "::error::with publish_with, tick only Linux: Windows and the Mac come from run $PUBLISH_WITH"
+              exit 1
+            fi
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PUBLISH_WITH" --jq '.name + " / " + .head_branch')
+            if [[ "$run" != "Desktop apps / app-v$version" ]]; then
+              echo "::error::run $PUBLISH_WITH is \"$run\", not this workflow's run for tag app-v$version"
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -128,7 +164,9 @@ jobs:
       # Pinned to the dioxus crate in Cargo.toml. Built here rather than
       # downloaded: Dioxus's prebuilt Linux dx needs glibc 2.39 and won't
       # start on 22.04. Building takes a while, so it's cached by version
-      # (change both when bumping).
+      # (change both when bumping). Built with its own Rust, not the
+      # workspace's pin: 0.8.0-alpha.3's lockfile needs 1.94
+      # (cargo-util-schemas), whatever its rust-version says.
       - id: dx-cache
         uses: actions/cache@v4
         with:
@@ -137,7 +175,9 @@ jobs:
 
       - name: Build dx
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --version 0.8.0-alpha.3 --locked --root ~/dx
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal
+          cargo +1.94.0 install dioxus-cli --version 0.8.0-alpha.3 --locked --root ~/dx
 
       - name: Put dx on the PATH
         run: echo "$HOME/dx/bin" >> "$GITHUB_PATH"
@@ -409,13 +449,39 @@ jobs:
   publish:
     name: Publish
     needs: [version, linux, windows, macos]
-    if: startsWith(github.ref, 'refs/tags/app-v')
+    # A tag's run publishes what it built. A run by hand given publish_with
+    # publishes its Linux build with that run's Windows and Mac ones: its
+    # own Windows and Mac jobs are skipped, hence !failure() rather than the
+    # default success().
+    if: >-
+      !cancelled() && !failure() && (startsWith(github.ref, 'refs/tags/app-v')
+      || (inputs.publish_with != '' && needs.linux.result == 'success'))
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To download the publish_with run's builds.
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - if: inputs.publish_with != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+          run-id: ${{ inputs.publish_with }}
+          github-token: ${{ github.token }}
+
+      - if: inputs.publish_with != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: dist
+          run-id: ${{ inputs.publish_with }}
+          github-token: ${{ github.token }}
 
       # The Nix flake and careful users check against these.
       - name: Checksums
