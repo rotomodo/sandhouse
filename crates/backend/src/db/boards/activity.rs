@@ -4,7 +4,9 @@
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    board::{ACTIVE_TIMEOUT_SECS, BoardImageKind, BoardSummary, JoinPolicy, LastPlace, Membership, MyBoards, Visibility},
+    board::{
+        ACTIVE_TIMEOUT_SECS, BoardImageKind, BoardSummary, JoinPolicy, LastPlace, Membership, MyBoards, Visibility,
+    },
     user::PublicUser,
 };
 
@@ -35,10 +37,8 @@ pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
     // Option orders None first, so boards opened at some point beat ones
     // never opened, and among those the newest joined wins.
     let last_visited = rows.iter().max_by_key(|row| (row.last_visited_at, row.joined_at)).map(|row| row.id);
-    let places = rows
-        .iter()
-        .filter_map(|row| Some(LastPlace { board: row.id, path: row.last_place.clone()? }))
-        .collect();
+    let places =
+        rows.iter().filter_map(|row| Some(LastPlace { board: row.id, path: row.last_place.clone()? })).collect();
     let boards = rows
         .into_iter()
         .map(|row| BoardSummary {
@@ -87,14 +87,54 @@ pub async fn place(db: &PgPool, board: Uuid, user: Uuid, path: &str) -> sqlx::Re
     Ok(())
 }
 
-/// Notes that `user` has the board open right now. Does nothing unless
-/// they're on it.
-pub async fn seen(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
+/// Notes that `user` has `boards` open right now (`presence`), and tells
+/// the side panel (`board_nav`) of each where they weren't active already,
+/// so others see them arrive. Boards they're not on are left alone. One
+/// statement.
+pub async fn here(db: &PgPool, user: Uuid, boards: &[Uuid]) -> sqlx::Result<()> {
+    if boards.is_empty() {
+        return Ok(());
+    }
+    // `was` is read before the update, and locked, so two at once can't
+    // both see someone as new.
     sqlx::query!(
-        "UPDATE board_members SET last_seen_at = now()
-         WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL",
-        board,
+        r#"WITH was AS (
+               SELECT board_id, last_seen_at FROM board_members
+               WHERE user_id = $1 AND board_id = ANY($2) AND joined_at IS NOT NULL
+               FOR UPDATE
+           ), noted AS (
+               UPDATE board_members m SET last_seen_at = now()
+               FROM was WHERE m.user_id = $1 AND m.board_id = was.board_id
+           )
+           SELECT notify_changed('board_nav', board_id) FROM was
+           WHERE last_seen_at IS NULL OR last_seen_at <= now() - make_interval(secs => $3)"#,
         user,
+        boards,
+        ACTIVE_TIMEOUT_SECS as f64,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Takes `here` back: `user` no longer has `boards` open. Tells the side
+/// panel of each where they were active, so others see them leave at once
+/// rather than when it times out. One statement.
+pub async fn gone(db: &PgPool, user: Uuid, boards: &[Uuid]) -> sqlx::Result<()> {
+    if boards.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        r#"WITH left_now AS (
+               UPDATE board_members SET last_seen_at = now() - make_interval(secs => $3)
+               WHERE user_id = $1 AND board_id = ANY($2) AND joined_at IS NOT NULL
+                 AND last_seen_at > now() - make_interval(secs => $3)
+               RETURNING board_id
+           )
+           SELECT notify_changed('board_nav', board_id) FROM left_now"#,
+        user,
+        boards,
+        ACTIVE_TIMEOUT_SECS as f64,
     )
     .execute(db)
     .await?;
@@ -115,8 +155,5 @@ pub async fn active(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<PublicUser>> {
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| PublicUser::new(row.id, row.username, row.avatar_url))
-        .collect())
+    Ok(rows.into_iter().map(|row| PublicUser::new(row.id, row.username, row.avatar_url)).collect())
 }

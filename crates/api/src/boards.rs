@@ -451,13 +451,14 @@ pub async fn set_mcp_enabled(id: Uuid, enabled: bool) -> Result<(), HttpError> {
 }
 
 /// What goes down the side of a board (channels, who's in voice, spaces;
-/// their pages are documents, `api::sync`) and who's active along its top. The board's open while it's being fetched
-/// (the browser refetches it every few seconds), so it also counts you as
-/// active.
+/// their pages are documents, `api::sync`) and who's active along its top.
+/// The board's open while it's being fetched, so it also counts you as
+/// active: what keeps a page without the gateway active
+/// (`backend::presence`).
 #[get("/api/boards/{id}/nav", user: BoardUser, state: Extension<AppState>)]
 pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     ensure_member(&state, id, user.0.id).await?;
-    db::boards::seen(&state.db, id, user.0.id).await.or_internal()?;
+    db::boards::here(&state.db, user.0.id, &[id]).await.or_internal()?;
     nav_of(&state, id, user.0.id).await
 }
 

@@ -393,10 +393,13 @@ pub struct BoardNav {
     pub notify: NotifySettings,
 }
 
-/// How long, in seconds, a member counts as active after their browser last
-/// fetched the board's side panel. It refetches well inside this (see
-/// `NAV_POLL_MS` in `ui::pages::board`).
-pub const ACTIVE_TIMEOUT_SECS: i64 = 30;
+/// How long, in seconds, a member counts as active after they were last
+/// noted with the board open: by the gateway every minute or so
+/// (`backend::presence::REFRESH`, plus a ping), or by fetching the side
+/// panel without it (`NAV_POLL_MS` in `ui::pages::board`). Only a server
+/// that stops without saying waits this out; closing the board says at
+/// once.
+pub const ACTIVE_TIMEOUT_SECS: i64 = 150;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JoinRequest {

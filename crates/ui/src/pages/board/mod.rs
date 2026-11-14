@@ -143,10 +143,11 @@ use models::{
     gateway::Topic,
 };
 
-/// How often the side panel checks who's in voice (and for new channels
-/// and pages), and the top bar who's active, in milliseconds, gateway or
-/// not. Well inside `ACTIVE_TIMEOUT_SECS`, since fetching is what keeps you
-/// active.
+/// How often, without the gateway, the side panel checks who's in voice
+/// (and for new channels and pages), and the top bar who's active, in
+/// milliseconds. Well inside `ACTIVE_TIMEOUT_SECS`: without the gateway,
+/// fetching is what keeps you active. With it, the gateway does
+/// (`backend::presence`), and says when any of it changes.
 const NAV_POLL_MS: u32 = 10_000;
 
 #[component]
@@ -342,7 +343,7 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         let mut now = stale;
         loop {
             if !std::mem::take(&mut now) {
-                news.changed_or_every(NAV_POLL_MS).await;
+                news.changed(NAV_POLL_MS).await;
             }
             ctx.fetch_nav().await;
         }

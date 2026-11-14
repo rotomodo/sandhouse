@@ -1,12 +1,12 @@
 //! `db::boards`, and boards as posts show them: starting one, linking it
 //! from a post, asking to join, and the owner letting people in or not.
 
+use backend::db::{self, boards};
 use models::{
     board::{ACTIVE_TIMEOUT_SECS, Board, Membership, MyBoards},
     post::{Post, PostKind},
     user::PublicUser,
 };
-use backend::db::{self, boards};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{post_input, user};
@@ -216,9 +216,9 @@ async fn members_with_the_board_open_lately_are_active(pool: PgPool) {
 
     // Listed in the order they joined, not the order they showed up; someone
     // who's only asked to join doesn't count.
-    boards::seen(&pool, board, jonah.id).await.unwrap();
-    boards::seen(&pool, board, maya.id).await.unwrap();
-    boards::seen(&pool, board, sam.id).await.unwrap();
+    boards::here(&pool, jonah.id, &[board]).await.unwrap();
+    boards::here(&pool, maya.id, &[board]).await.unwrap();
+    boards::here(&pool, sam.id, &[board]).await.unwrap();
     let ids = |active: Vec<PublicUser>| active.into_iter().map(|u| u.id).collect::<Vec<_>>();
     assert_eq!(ids(boards::active(&pool, board).await.unwrap()), [maya.id, jonah.id]);
 
@@ -256,13 +256,19 @@ async fn a_board_can_change_how_it_looks(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let look = page(&pool, maya.id, board).await.look;
-    assert_eq!((look.image_url, look.color, look.theme, look.background), (None, None, BoardTheme::Default, BoardBackground::None));
+    assert_eq!(
+        (look.image_url, look.color, look.theme, look.background),
+        (None, None, BoardTheme::Default, BoardBackground::None)
+    );
 
     assert!(boards::set_profile(&pool, board, "Puzzle game", "Two players, one map.").await.unwrap());
     assert!(boards::set_look(&pool, board, Some(2), BoardTheme::Forest, BoardBackground::Dots).await.unwrap());
     let shown = page(&pool, maya.id, board).await;
     assert_eq!((shown.name.as_str(), shown.description.as_str()), ("Puzzle game", "Two players, one map."));
-    assert_eq!((shown.look.color, shown.look.theme, shown.look.background), (Some(2), BoardTheme::Forest, BoardBackground::Dots));
+    assert_eq!(
+        (shown.look.color, shown.look.theme, shown.look.background),
+        (Some(2), BoardTheme::Forest, BoardBackground::Dots)
+    );
 
     // A picture background needs a picture; uploading one makes it the background.
     assert!(!boards::set_look(&pool, board, None, BoardTheme::Forest, BoardBackground::Image).await.unwrap());
@@ -276,7 +282,10 @@ async fn a_board_can_change_how_it_looks(pool: PgPool) {
     let shown = page(&pool, maya.id, board).await.look;
     assert_eq!(shown.background, BoardBackground::Image);
     assert_eq!(shown.background_url.as_deref(), Some(url.as_str()));
-    assert_eq!(boards::image(&pool, board, BoardImageKind::Background).await.unwrap().unwrap().object_key, background.object_key);
+    assert_eq!(
+        boards::image(&pool, board, BoardImageKind::Background).await.unwrap().unwrap().object_key,
+        background.object_key
+    );
 
     // The square's picture shows wherever the board does.
     boards::save_image(&pool, board, BoardImageKind::Icon, &picture(BoardImageKind::Icon)).await.unwrap();
@@ -305,7 +314,11 @@ async fn private_boards_show_outsiders_only_their_name(pool: PgPool) {
     let outside = page(&pool, sam.id, board).await;
     assert!(outside.hidden());
     assert!(outside.members.is_empty() && outside.description.is_empty());
-    assert_eq!(boards::join_policy(&pool, board).await.unwrap(), Some(JoinPolicy::Invite), "private takes invites only");
+    assert_eq!(
+        boards::join_policy(&pool, board).await.unwrap(),
+        Some(JoinPolicy::Invite),
+        "private takes invites only"
+    );
     assert!(!boards::join_open(&pool, board, sam.id).await.unwrap());
 
     let inside = page(&pool, maya.id, board).await;

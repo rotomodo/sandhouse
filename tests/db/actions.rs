@@ -56,6 +56,7 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         embedder: None,
         voice: Default::default(),
         presenting: Default::default(),
+        presence: Default::default(),
         files: std::sync::Arc::new(backend::files::FileStore::database(pool.clone())),
         ice_servers: Default::default(),
     }

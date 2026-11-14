@@ -5,20 +5,20 @@ use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use models::{item::LinkTarget, voice::IceServer};
 use crate::{
     auth::{admin_domain::AdminDomain, apple::Apple, google::Google},
     bus::Bus,
+    citations::CitationClient,
     embed::Embedder,
     files::FileStore,
+    latex::LatexClient,
     link_icons::IconClient,
     mail::Mailer,
     pdf::PdfClient,
-    latex::LatexClient,
-    citations::CitationClient,
     presenting::PresentHub,
     voice::VoiceHub,
 };
+use models::{item::LinkTarget, voice::IceServer};
 
 /// What the server needs from the UI's router, which this crate can't see
 /// (the UI depends on the API, which depends on this crate). The app fills
@@ -79,6 +79,8 @@ pub struct AppState {
     pub voice: Arc<VoiceHub>,
     /// Presentations being presented live, and who's following along.
     pub presenting: Arc<PresentHub>,
+    /// Who has which board open through this server's gateway (`presence`).
+    pub presence: Arc<crate::presence::Presence>,
     /// Where uploaded files keep their bytes: R2, or Postgres without it
     /// (`files`).
     pub files: Arc<FileStore>,

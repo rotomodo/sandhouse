@@ -25,6 +25,7 @@ pub mod mcp;
 pub mod migrate;
 pub mod oauth;
 pub mod pdf;
+pub mod presence;
 pub mod presenting;
 pub mod push;
 pub mod routes;
@@ -141,6 +142,7 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         embedder,
         voice: Default::default(),
         presenting: Default::default(),
+        presence: Default::default(),
         ice_servers: Arc::new(voice::ice_servers_from_env()),
         public_url,
     })

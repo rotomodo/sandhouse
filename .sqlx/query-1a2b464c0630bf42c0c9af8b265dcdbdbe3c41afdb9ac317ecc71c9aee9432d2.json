@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH was AS (\n               SELECT board_id, last_seen_at FROM board_members\n               WHERE user_id = $1 AND board_id = ANY($2) AND joined_at IS NOT NULL\n               FOR UPDATE\n           ), noted AS (\n               UPDATE board_members m SET last_seen_at = now()\n               FROM was WHERE m.user_id = $1 AND m.board_id = was.board_id\n           )\n           SELECT notify_changed('board_nav', board_id) FROM was\n           WHERE last_seen_at IS NULL OR last_seen_at <= now() - make_interval(secs => $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "notify_changed",
+        "type_info": "Void"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1a2b464c0630bf42c0c9af8b265dcdbdbe3c41afdb9ac317ecc71c9aee9432d2"
+}

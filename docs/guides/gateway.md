@@ -74,8 +74,12 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   on), only your own badges.
 - **Pages still poll, slowly** (`SAFETY_POLL_MS`) while connected, and at
   their old pace while not, so a page works the same with no gateway at
-  all. The board's nav keeps its 10-second pace either way: fetching it is
-  also how a member counts as active (`ACTIVE_TIMEOUT_SECS`).
+  all. The board's nav too: a connection hearing `BoardNav(board)` has
+  the board open, and the gateway keeps that member active
+  (`backend::presence`: noted on subscribing and every minute, taken back
+  when the last of their connections here lets go, each arrival and
+  departure a `board_nav` notice). Without the gateway, fetching the nav
+  every 10 s is what keeps them active (`ACTIVE_TIMEOUT_SECS`).
   How a page waits on a topic is in [UI building blocks](ui-building-blocks.md).
 
 ## Making something live

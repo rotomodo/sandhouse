@@ -7,7 +7,7 @@ use std::{collections::HashSet, time::Duration};
 use backend::{
     bus::{self, Bus, Notice},
     db::{boards, channels, diagrams, direct, pages, spaces, work_items},
-    gateway,
+    gateway, presence,
 };
 use models::{
     channel::ChannelKind,
@@ -272,4 +272,38 @@ async fn resubscribing_checks_only_whats_new(pool: PgPool) {
             .await;
     assert_eq!(more, [Topic::BoardNav(board), general, other]);
     assert!(sent > 0, "the new one is checked");
+}
+
+#[sqlx::test]
+async fn opening_a_board_and_leaving_it_are_each_said_once(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let theirs = boards::create(&pool, jonah.id, "Album").await.unwrap();
+    let (none, open) = (HashSet::new(), HashSet::from([board]));
+    let active = async || boards::active(&pool, board).await.unwrap().into_iter().map(|u| u.id).collect::<Vec<_>>();
+    let mut listener = listen(&pool).await;
+
+    // Two tabs: the first says she's here, the second and the refresh
+    // don't say it again.
+    presence::moved(&state, maya.id, &none, &open).await;
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+    presence::moved(&state, maya.id, &none, &open).await;
+    presence::still(&state, maya.id, &open).await;
+    assert!(heard(&mut listener).await.is_empty());
+    assert_eq!(active().await, [maya.id]);
+
+    // Closing one of them isn't leaving; closing both is, at once.
+    presence::moved(&state, maya.id, &open, &none).await;
+    assert!(heard(&mut listener).await.is_empty());
+    assert_eq!(active().await, [maya.id]);
+    presence::moved(&state, maya.id, &open, &none).await;
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+    assert!(active().await.is_empty());
+
+    // A board she's not on: nothing noted, nothing said.
+    presence::moved(&state, maya.id, &none, &HashSet::from([theirs])).await;
+    assert!(heard(&mut listener).await.is_empty());
+    assert!(boards::active(&pool, theirs).await.unwrap().is_empty());
 }

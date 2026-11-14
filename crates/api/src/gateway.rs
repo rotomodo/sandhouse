@@ -26,14 +26,29 @@ pub async fn connect(options: WebSocketOptions) -> Result<Websocket<ToGateway, F
     Ok(options.on_upgrade(move |socket| serve(state.0, me, socket)))
 }
 
-/// One client's connection, until it closes or stops pinging. Open
-/// documents' edits (`backend::doc_stream`) go out one message at a time
-/// between the rest, so a big paste holds nothing else up.
+/// One client's connection, until it closes or stops pinging. The boards
+/// whose side panel it hears count as open (`backend::presence`) until
+/// then.
 #[cfg(feature = "server")]
 async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, FromGateway>) {
+    let mut open = std::collections::HashSet::new();
+    talk(&state, me, &mut socket, &mut open).await;
+    backend::presence::moved(&state, me, &open, &Default::default()).await;
+}
+
+/// `serve`'s back and forth. Open documents' edits (`backend::doc_stream`)
+/// go out one message at a time between the rest, so a big paste holds
+/// nothing else up.
+#[cfg(feature = "server")]
+async fn talk(
+    state: &AppState,
+    me: Uuid,
+    socket: &mut TypedWebsocket<ToGateway, FromGateway>,
+    open: &mut std::collections::HashSet<Uuid>,
+) {
     use std::{collections::HashSet, time::Duration};
 
-    use backend::{bus::Notice, doc_stream::DocStream};
+    use backend::{bus::Notice, doc_stream::DocStream, presence};
     use tokio::{
         sync::broadcast::error::RecvError,
         time::{Instant, sleep_until},
@@ -44,6 +59,7 @@ async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, 
     let mut topics = HashSet::new();
     let timeout = Duration::from_secs(TIMEOUT_SECS);
     let mut deadline = Instant::now() + timeout;
+    let mut noted = Instant::now();
     loop {
         let waiting = docs.has_outgoing();
         // What follows the reply: newly heard topics' recent changes.
@@ -53,16 +69,25 @@ async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, 
                 deadline = Instant::now() + timeout;
                 match msg {
                     Ok(ToGateway::Subscribe { topics: wanted }) => {
-                        let allowed = backend::gateway::allowed(&state, me, wanted, &topics).await;
+                        let allowed = backend::gateway::allowed(state, me, wanted, &topics).await;
                         let new: Vec<_> = allowed.iter().filter(|topic| !topics.contains(*topic)).copied().collect();
                         // What the client fetched just before it heard
                         // these may have missed a change: says which did.
                         then = state.bus.changed_within(&new).into_iter().map(|topic| FromGateway::Changed { topic }).collect();
                         topics = allowed.iter().copied().collect();
+                        let boards = presence::boards_in(&topics);
+                        presence::moved(state, me, open, &boards).await;
+                        *open = boards;
                         FromGateway::Subscribed { topics: allowed }
                     }
-                    Ok(ToGateway::Docs { open }) => docs.set(open).await,
-                    Ok(ToGateway::Ping) => FromGateway::Pong,
+                    Ok(ToGateway::Docs { open: docs_open }) => docs.set(docs_open).await,
+                    Ok(ToGateway::Ping) => {
+                        if noted.elapsed() >= presence::REFRESH {
+                            presence::still(state, me, open).await;
+                            noted = Instant::now();
+                        }
+                        FromGateway::Pong
+                    }
                     Err(_) => return,
                 }
             }
