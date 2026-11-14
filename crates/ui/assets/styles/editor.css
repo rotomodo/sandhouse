@@ -37,6 +37,10 @@
 .le-code .cm-md-url { color: var(--muted); }
 .le-code .cm-md-quote { padding-left: 14px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
 .le-code .cm-md-listmark { color: var(--muted); }
+/* A list item's wrapped rows, under its text: --hang is what's before the
+   text, measured (editor.js, hangingIndents). Widgets inside keep their own. */
+.le-code .cm-md-hang { padding-left: var(--hang); text-indent: calc(-1 * var(--hang)); }
+.le-code .cm-md-hang * { text-indent: 0; }
 .le-code .cm-md-bullet { display: inline-block; width: 1ch; color: var(--muted); }
 .le-code .cm-md-codeblock {
   padding-inline: 14px;
