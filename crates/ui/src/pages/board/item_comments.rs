@@ -6,8 +6,8 @@
 //! @mentioning someone tells them in their inbox, as it does whoever's on
 //! the item. Comments are Markdown.
 //!
-//! Others' comments come in with the item's other changes
-//! (`CommentsState::fetch`, called from `work_item.rs`).
+//! They come with the item's page (`ItemPage`), and others' with the
+//! item's other changes after (`CommentsState::took`, from `work_item.rs`).
 
 use dioxus::{
     core::{Runtime, ScopeId, current_scope_id},
@@ -35,34 +35,41 @@ pub(super) struct CommentsState {
     /// The item page's, which saves run in: a comment's own buttons start
     /// them, and it may be gone before they're done.
     scope: ScopeId,
-    /// `None` until they're in.
-    list: Signal<Option<Vec<Comment>>>,
+    list: Signal<Vec<Comment>>,
     saving: Signal<u32>,
     error: Signal<Option<String>>,
 }
 
-pub(super) fn use_comments(board: Uuid, number: i32) -> CommentsState {
-    let state = CommentsState {
+/// `comments`: as they came with the item's page.
+pub(super) fn use_comments(board: Uuid, number: i32, comments: Vec<Comment>) -> CommentsState {
+    CommentsState {
         board,
         number,
         scope: current_scope_id(),
-        list: use_signal(|| None),
+        list: use_signal(|| comments),
         saving: use_signal(|| 0),
         error: use_signal(|| None),
-    };
-    use_future(move || async move { state.fetch().await });
-    state
+    }
 }
 
 impl CommentsState {
-    /// Fetches them again, unless a change of ours is on its way.
-    pub(super) async fn fetch(self) {
+    /// Fetches them again, after one of ours went wrong.
+    async fn fetch(self) {
+        if let Ok(fresh) = api::work_items::list_comments(self.board, self.number).await {
+            self.took(fresh);
+        }
+    }
+
+    /// As shown now (and re-run on changes).
+    pub(super) fn shown(self) -> Vec<Comment> {
+        self.list.read().clone()
+    }
+
+    /// Shows them as fetched, unless a change of ours is on its way.
+    pub(super) fn took(self, fresh: Vec<Comment>) {
         let mut list = self.list;
-        if let Ok(fresh) = api::work_items::list_comments(self.board, self.number).await
-            && *self.saving.peek() == 0
-            && list.peek().as_ref() != Some(&fresh)
-        {
-            list.set(Some(fresh));
+        if *self.saving.peek() == 0 && *list.peek() != fresh {
+            list.set(fresh);
         }
     }
 
@@ -76,7 +83,7 @@ impl CommentsState {
         saving -= 1;
         let added = added.map_err(|err| error_text(&err))?;
         let mut list = self.list;
-        list.write().get_or_insert_with(Vec::new).push(added);
+        list.write().push(added);
         Ok(())
     }
 
@@ -90,7 +97,7 @@ impl CommentsState {
         saving -= 1;
         let saved = saved.map_err(|err| error_text(&err))?;
         let mut list = self.list;
-        if let Some(slot) = list.write().iter_mut().flatten().find(|comment| comment.id == id) {
+        if let Some(slot) = list.write().iter_mut().find(|comment| comment.id == id) {
             *slot = saved;
         }
         Ok(())
@@ -99,9 +106,7 @@ impl CommentsState {
     /// Takes it away at once, and back if the delete fails.
     fn delete(self, id: Uuid) {
         let (mut list, mut saving, mut error) = (self.list, self.saving, self.error);
-        if let Some(comments) = list.write().as_mut() {
-            comments.retain(|comment| comment.id != id);
-        }
+        list.write().retain(|comment| comment.id != id);
         saving += 1;
         Runtime::current().in_scope(self.scope, || {
             spawn(async move {
@@ -126,9 +131,6 @@ pub(super) fn Comments(state: CommentsState, space: Uuid, editable: bool) -> Ele
     let mut error = state.error;
     // The comment last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
-    let Some(list) = list else {
-        return rsx! {};
-    };
     if list.is_empty() && !editable {
         return rsx! {};
     }

@@ -58,7 +58,7 @@ use models::{
     gateway::Topic,
     item::{ItemKind, ItemRef},
     user::PublicUser,
-    work_item::{Label, WORK_ITEM, WorkItem, WorkItemBody, WorkItemChange, WorkItemInput},
+    work_item::{ItemPage, Label, WORK_ITEM, WorkItem, WorkItemBody, WorkItemChange, WorkItemInput},
 };
 
 /// How often the row's fields, comments and cycles are fetched while the
@@ -74,14 +74,16 @@ const BARS: &[&str] = &["M4.5 15.5v-3", "M10 15.5v-6.5", "M15.5 15.5v-10"];
 pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
     // Rendered on the server, so a shared link arrives filled in; an item
     // seen before shows at once, from the cache, and `ItemView` fetches it
-    // again. `None` is a number with no item behind it, not kept.
+    // again. The item, its comments and its todo board's menus in one
+    // request (`ItemPage`). `None` is a number with no item behind it, not
+    // kept.
     let loaded = use_cached(
         (id, number),
         |(id, number)| CacheKey::WorkItem(*id, *number),
-        |found: &Option<WorkItem>| found.is_some(),
+        |found: &Option<ItemPage>| found.is_some(),
         |(id, number)| async move {
-            match api::work_items::get_work_item(id, number).await {
-                Ok(item) => Ok(Some(item)),
+            match api::work_items::open_work_item(id, number).await {
+                Ok(page) => Ok(Some(page)),
                 Err(err) if err.status == StatusCode::NOT_FOUND => Ok(None),
                 Err(err) => Err(error_text(&err)),
             }
@@ -109,8 +111,8 @@ pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
             div { class: "bw-scroll", LoadError { what: format!("load #{number}"), err } }
         },
         // Keyed, so moving to another item starts fresh.
-        Some(Ok(Some(item))) => keyed(rsx! {
-            ItemView { key: "{id}-{number}", item: item.clone(), stale }
+        Some(Ok(Some(page))) => keyed(rsx! {
+            ItemView { key: "{id}-{number}", page: page.clone(), stale }
         }),
     }
 }
@@ -226,12 +228,6 @@ impl Editor {
         }
     }
 
-    /// The item fetched again, after news of it.
-    async fn fetch(self) {
-        if let Ok(latest) = api::work_items::get_work_item(self.board, self.number).await {
-            self.took(latest);
-        }
-    }
 }
 
 /// `item`'s field that `change` changed, as it was in `before`.
@@ -247,9 +243,10 @@ fn put_back(item: &mut WorkItem, before: &WorkItem, change: &WorkItemChange) {
     }
 }
 
-/// `stale`: shown from the cache, so its fields are fetched again at once.
+/// `stale`: shown from the cache, so it's fetched again at once.
 #[component]
-fn ItemView(item: WorkItem, stale: bool) -> Element {
+fn ItemView(page: ItemPage, stale: bool) -> Element {
+    let item = &page.item;
     let ctx = use_board();
     let board = ctx.id();
     let number = item.number;
@@ -266,22 +263,25 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
     let body = use_doc::<WorkItemBody>(board, item.id, &WORK_ITEM).and_then(Result::ok).map(|(_, body)| body);
     let text = use_shared_text(board, Some(DocOf::WorkItem(item.id)), &item.description, Hooks::default());
     let subitems = use_subitems(board, number, item.id);
-    let comments = use_comments(board, number);
+    let comments = use_comments(board, number, page.comments.clone());
     // The todo board's cycles and labels, for their menus.
     let space = item.space_id;
-    let mut cycles = use_signal(Vec::new);
-    let mut labels = use_signal(Vec::<Label>::new);
-    let fetch_cycles = move || async move {
-        if let Ok(fresh) = api::work_items::list_cycles(board, space).await {
-            cycles.set(fresh);
-        }
-        if let Ok(fresh) = api::work_items::list_labels(board, space).await
-            && *labels.peek() != fresh
-        {
-            labels.set(fresh);
+    let mut cycles = use_signal(|| page.cycles.clone());
+    let mut labels = use_signal(|| page.labels.clone());
+    // All of it again, in one request: the item's fields (unless a change
+    // of ours is on its way), comments, cycles and labels.
+    let refresh = move || async move {
+        if let Ok(fresh) = api::work_items::open_work_item(board, number).await {
+            editor.took(fresh.item);
+            comments.took(fresh.comments);
+            if *cycles.peek() != fresh.cycles {
+                cycles.set(fresh.cycles);
+            }
+            if *labels.peek() != fresh.labels {
+                labels.set(fresh.labels);
+            }
         }
     };
-    use_future(fetch_cycles);
     // Linear's keys for the properties' menus, and the comment box.
     use_shortcuts(&["s", "p", "a", "l", "m"], move |key| {
         if !editor.can_edit || editor.item.peek().trashed_at.is_some() {
@@ -302,23 +302,26 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
     // seconds without it.
     let news = use_topic(Topic::WorkItem(item.id));
     use_future(move || async move {
-        // Shown from the cache: its fields straight away (the description
+        // Shown from the cache: the rest straight away (the description
         // opens from the server's document anyway).
         if stale {
-            editor.fetch().await;
+            refresh().await;
         }
         loop {
             news.changed(CHECK_MS).await;
-            editor.fetch().await;
-            comments.fetch().await;
-            fetch_cycles().await;
+            refresh().await;
         }
     });
     // What's shown is what's kept, so coming back shows the latest: the
     // fields as changed here or fetched (the body's on the device).
     let cache = use_cache();
     use_effect(move || {
-        let kept = editor.item.read().clone();
+        let kept = ItemPage {
+            item: editor.item.read().clone(),
+            comments: comments.shown(),
+            cycles: cycles.read().clone(),
+            labels: labels.read().clone(),
+        };
         cache.put(CacheKey::WorkItem(board, number), Some(kept));
     });
 

@@ -14,10 +14,25 @@ use models::{
     board::Permission,
     inbox::NoticeKind,
     work_item::{
-        Checklist, Comment, Cycle, CycleInput, Label, LabelInput, SubItem, SubItemChange, WorkItem, WorkItemChange,
-        WorkItemInput, WorkItemState,
+        Checklist, Comment, Cycle, CycleInput, ItemPage, Label, LabelInput, SubItem, SubItemChange, WorkItem,
+        WorkItemChange, WorkItemInput, WorkItemState,
     },
 };
+
+/// Item `number`'s page (`ItemPage`), for whoever may see the item. After
+/// the access checks, two rounds of queries at once each (the item and its
+/// comments, then its todo board's cycles and labels), not one request
+/// and its checks per part.
+pub async fn page(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResult<ItemPage> {
+    actor.within(board, Holder::WorkItem(number), Need::Read).await?;
+    let db = &actor.state.db;
+    let (item, comments) =
+        tokio::try_join!(db::work_items::find(db, board, number), db::item_comments::list(db, board, number))?;
+    let item = item.found("no such work item".into())?;
+    let (cycles, labels) =
+        tokio::try_join!(db::cycles::list(db, board, item.space_id), db::labels::list(db, board, item.space_id))?;
+    Ok(ItemPage { item, comments, cycles, labels })
+}
 
 /// Adds an item to todo board `space` with the board's next number, on top
 /// of its state's, tells the board's members, and returns it.

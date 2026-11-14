@@ -262,6 +262,18 @@ impl LabelInput {
     }
 }
 
+/// What an item's page shows, in one answer (`api::work_items::open_work_item`):
+/// the item, its comments, and its todo board's cycles and labels, for
+/// their menus. Its body (title, description, checklists) is a document,
+/// which comes with the board's (`sync`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ItemPage {
+    pub item: WorkItem,
+    pub comments: Vec<Comment>,
+    pub cycles: Vec<Cycle>,
+    pub labels: Vec<Label>,
+}
+
 /// A comment on a work item.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Comment {

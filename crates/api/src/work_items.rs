@@ -13,8 +13,8 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::work_item::{
-    Comment, Cycle, CycleInput, Label, LabelInput, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput,
-    WorkItemState,
+    Comment, Cycle, CycleInput, ItemPage, Label, LabelInput, TrashedWorkItem, WorkItem, WorkItemChange,
+    WorkItemInput, WorkItemState,
 };
 
 #[cfg(feature = "server")]
@@ -110,6 +110,13 @@ pub async fn move_subitem(board: Uuid, number: i32, id: Uuid, to: i32) -> Result
 #[post("/api/boards/{board}/items/{number}/subitems/{id}/promote", user: BoardUser, state: Extension<AppState>)]
 pub async fn promote_subitem(board: Uuid, number: i32, id: Uuid) -> Result<WorkItem, HttpError> {
     Ok(actions::work_items::promote_subitem(&Actor::app(&state, &user), board, number, id).await?)
+}
+
+/// Item `number`'s page in one answer: the item, its comments, and its
+/// todo board's cycles and labels (`ItemPage`).
+#[get("/api/boards/{board}/items/{number}/page", user: BoardUser, state: Extension<AppState>)]
+pub async fn open_work_item(board: Uuid, number: i32) -> Result<ItemPage, HttpError> {
+    Ok(actions::work_items::page(&Actor::app(&state, &user), board, number).await?)
 }
 
 /// Item `number`'s comments, oldest first.
