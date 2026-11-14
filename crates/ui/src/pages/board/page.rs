@@ -338,41 +338,39 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                     }
                 }
             },
-            SpaceCrumb { space: space_id }
-            // On narrow screens the pages between "Pages" and the parent
-            // fold into "…".
-            for (i, ancestor) in trail.iter().enumerate() {
-                span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
-                    if i == mid && mid > 0 {
-                        span { class: "wk-crumb-more", "aria-hidden": "true",
-                            span { class: "wk-sep", "›" }
-                            "…"
+            // On phones only the way back; "Parent", under the page, leads
+            // up (wiki.css).
+            span { class: "wk-path",
+                SpaceCrumb { space: space_id }
+                // On narrow screens the pages between "Pages" and the parent
+                // fold into "…".
+                for (i, ancestor) in trail.iter().enumerate() {
+                    span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
+                        if i == mid && mid > 0 {
+                            span { class: "wk-crumb-more", "aria-hidden": "true",
+                                span { class: "wk-sep", "›" }
+                                "…"
+                            }
+                        }
+                        span { class: "wk-sep", "aria-hidden": "true", "›" }
+                        Link { class: "wk-crumb", to: up_to(board, ancestor),
+                            if ancestor.folder {
+                                Icon { paths: icon::FOLDER, size: 14 }
+                            }
+                            if let Some(emoji) = &ancestor.emoji {
+                                span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
+                            }
+                            span { class: "wk-crumb-label", "{ancestor.display_title()}" }
                         }
                     }
-                    span { class: "wk-sep", "aria-hidden": "true", "›" }
-                    Link {
-                        class: "wk-crumb",
-                        to: if ancestor.folder {
-                            Route::SpacePage { id: board, space: space_id, folder: Some(ancestor.id), layout: String::new() }
-                        } else {
-                            Route::PageView { id: board, page: ancestor.id }
-                        },
-                        if ancestor.folder {
-                            Icon { paths: icon::FOLDER, size: 14 }
-                        }
-                        if let Some(emoji) = &ancestor.emoji {
-                            span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                        }
-                        span { class: "wk-crumb-label", "{ancestor.display_title()}" }
+                }
+                span { class: "wk-sep", "aria-hidden": "true", "›" }
+                span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                    if let Some(emoji) = &emoji {
+                        span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
                     }
+                    span { class: "wk-crumb-label", "{shown_title}" }
                 }
-            }
-            span { class: "wk-sep", "aria-hidden": "true", "›" }
-            span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
-                if let Some(emoji) = &emoji {
-                    span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                }
-                span { class: "wk-crumb-label", "{shown_title}" }
             }
         }
 
@@ -501,8 +499,33 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                         }
                     }
                 }
+                if let Some(parent) = trail.last() {
+                    section { class: "wk-children wk-parent", "aria-label": "Parent",
+                        h2 { "Parent" }
+                        Link { class: "wk-child", to: up_to(board, parent),
+                            if parent.folder {
+                                Icon { paths: icon::FOLDER, size: 16 }
+                            } else {
+                                PageIcon { emoji: parent.emoji.clone() }
+                            }
+                            span { class: if parent.title.is_empty() { "wk-child-title wk-untitled" } else { "wk-child-title" },
+                                "{parent.display_title()}"
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/// Where a page's breadcrumb or "Parent" goes for `up`, a page or folder
+/// above it: the page, or the folder in its space.
+fn up_to(board: Uuid, up: &PageSummary) -> Route {
+    if up.folder {
+        Route::SpacePage { id: board, space: up.space_id, folder: Some(up.id), layout: String::new() }
+    } else {
+        Route::PageView { id: board, page: up.id }
     }
 }
 

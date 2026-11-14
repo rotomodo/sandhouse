@@ -15,6 +15,8 @@
   line-height: 1.125rem;
 }
 
+/* A page's trail in its header: the crumbs, laid out as if loose. */
+.wk-path { display: contents; }
 .wk-crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .wk-crumb-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-crumb-here { color: var(--text); }
@@ -246,6 +248,8 @@
 .wk-child:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .wk-child-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-add-inside { color: var(--muted); }
+/* The page this one's in, under what's in it. */
+.wk-children + .wk-parent { margin-top: 16px; padding-top: 0; border-top: 0; }
 
 /* Phones: the window scrolls, under the sticky top bar. */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
@@ -259,6 +263,13 @@
   .wk-row-link { min-height: 48px; }
   .wk-row-when { display: none; }
   .wk-crumb-label { max-width: 96px; }
+  /* Just the way back: "Parent", under the page, leads up. */
+  .wk-path { display: none; }
+  /* Bigger to tap in the header. */
+  .bw-head .wk-icon-button { width: 40px; height: 40px; }
+  .bw-head .wk-icon-button .icon { width: 20px; height: 20px; }
+  .bw-head .wk-head-button { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .bw-head .wk-head-button .icon { width: 18px; height: 18px; }
 }
 
 /* ---- A page's icon (page.rs, and the wiki reader's title) ---- */

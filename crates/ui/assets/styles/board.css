@@ -554,9 +554,10 @@ button.bw-link { width: 100%; border: 0; background: none; font: inherit; font-s
   .bw-head-phone { display: flex; }
   .bw-full { display: none; }
   .bw-inbox { display: flex; align-items: center; gap: 2px; flex: none; }
-  .bw-back { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
+  .bw-back { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: none; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
   .bw-back:hover { background: var(--layer-hover); color: var(--text); }
   .bw-back-icon { display: flex; transform: rotate(180deg); }
+  .bw-back-icon .icon { width: 22px; height: 22px; }
   /* Messages' or the inbox's dot, in a space, which leaves them out. */
   .bw-back .nav-dot { top: 2px; right: 2px; }
   .bw-scroll { overflow: visible; }
