@@ -831,21 +831,24 @@ impl DeviceDocs {
     /// were last pulled here, one at a time, after asking where all of them
     /// stand in one small request (`api::sync::board_marks`). Each is let
     /// go of after, unless it's been opened meanwhile. Stops at the first
-    /// that can't be reached: the next check tries again.
+    /// that can't be reached: the next check tries again. Gives back those
+    /// it pulled, or `None` if the server couldn't be asked.
     #[cfg(feature = "native")]
-    async fn check_boards(self, boards: Vec<Uuid>) {
+    async fn check_boards(self, boards: Vec<Uuid>) -> Option<Vec<Uuid>> {
+        let mut pulled = Vec::new();
         if boards.is_empty() {
-            return;
+            return Some(pulled);
         }
-        let Ok(marks) = api::sync::board_marks(boards).await else { return };
+        let marks = api::sync::board_marks(boards).await.ok()?;
         for (board, mark) in marks {
             let had = self.with_marks(|marks| marks.get(&board).copied()).flatten();
             if had == Some(mark) {
                 continue;
             }
             if !self.pull(board).await {
-                return;
+                return Some(pulled);
             }
+            pulled.push(board);
             self.keep(board, None);
             self.with_marks(|marks| {
                 marks.insert(board, mark);
@@ -853,6 +856,7 @@ impl DeviceDocs {
             });
             self.release(board);
         }
+        Some(pulled)
     }
 
     #[cfg(feature = "native")]
@@ -1249,11 +1253,14 @@ const FIRST_CHECK_MS: u32 = 60_000;
 /// The apps' shell: keeps the boards you're on but don't have open close
 /// to the server's, as a file sync would, so switching to one offline
 /// shows it nearly as it is: a check every 5 to 10 minutes, and a pull of
-/// those that changed. No gateway, no list pulls in between.
+/// those that changed. No gateway, no list pulls in between. A board
+/// pulled, or never opened here, also gets its side panel kept
+/// (`Key::Board`, as `BoardLoader` keeps it), or it couldn't open offline.
 #[cfg(feature = "native")]
 #[component]
 pub(crate) fn BackgroundBoards(boards: Vec<Uuid>, open: Option<Uuid>) -> Element {
     let docs = use_device_docs();
+    let cache = crate::cache::use_cache();
     // The loop reads the latest, not what it started with.
     let mut latest = use_hook(|| CopyValue::new((Vec::<Uuid>::new(), None::<Uuid>)));
     latest.set((boards, open));
@@ -1266,7 +1273,17 @@ pub(crate) fn BackgroundBoards(boards: Vec<Uuid>, open: Option<Uuid>) -> Element
                 .filter(|board| Some(*board) != open && !docs.is_dropped(*board))
                 .take(models::sync::MAX_MARKS)
                 .collect();
-            docs.check_boards(kept).await;
+            if let Some(pulled) = docs.check_boards(kept.clone()).await {
+                for board in kept {
+                    let key = crate::cache::Key::Board(board);
+                    let kept_here = cache.get::<(models::board::Board, Option<models::board::BoardNav>)>(&key);
+                    if (pulled.contains(&board) || kept_here.is_none())
+                        && let Ok((found, nav)) = api::boards::kept_board(board).await
+                    {
+                        cache.put(key, (found, Some(nav)));
+                    }
+                }
+            }
             crate::sleep(CHECK_MS + spread(CHECK_MS)).await;
         }
     });

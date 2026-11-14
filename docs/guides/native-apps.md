@@ -593,7 +593,9 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   (`api::sync::board_marks`: how often its list changed, and its
   documents' edit numbers summed), and only those that moved since their
   mark in `marks.json` are pulled, one at a time, then let go of from
-  memory.
+  memory. Those, and any never opened here, also get the board and its
+  side panel cached (`api::boards::kept_board`, which unlike `/nav`
+  doesn't count you as active), so they open offline.
   Changes go up once there's a connection
   (see [Editing together](co-editing.md) and
   [the plan](../plans/document-store.md)). Preferences → "On this

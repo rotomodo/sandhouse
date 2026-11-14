@@ -458,13 +458,28 @@ pub async fn set_mcp_enabled(id: Uuid, enabled: bool) -> Result<(), HttpError> {
 pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     ensure_member(&state, id, user.0.id).await?;
     db::boards::seen(&state.db, id, user.0.id).await.or_internal()?;
+    nav_of(&state, id, user.0.id).await
+}
+
+/// A board and its side panel, for the apps to keep so it opens offline
+/// (`device_docs::BackgroundBoards`): `get_board` and `board_nav` in one,
+/// without counting as a visit or as having it open.
+#[get("/api/boards/{id}/kept", user: BoardUser, state: Extension<AppState>)]
+pub async fn kept_board(id: Uuid) -> Result<(Board, BoardNav), HttpError> {
+    ensure_member(&state, id, user.0.id).await?;
+    let board = db::boards::find(&state.db, Some(user.0.id), id).await.found_or("no such board")?;
+    Ok((board, nav_of(&state, id, user.0.id).await?))
+}
+
+#[cfg(feature = "server")]
+async fn nav_of(state: &AppState, id: Uuid, user: Uuid) -> Result<BoardNav, HttpError> {
     Ok(BoardNav {
-        channels: db::channels::list_for(&state.db, id, user.0.id).await.or_internal()?,
+        channels: db::channels::list_for(&state.db, id, user).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
-        spaces: db::spaces::list(&state.db, id, user.0.id).await.or_internal()?,
+        spaces: db::spaces::list(&state.db, id, user).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
         space_order: backend::space_order::order(&state.db, id).await.or_internal()?,
-        notify: db::notify::settings(&state.db, id, user.0.id).await.or_internal()?,
+        notify: db::notify::settings(&state.db, id, user).await.or_internal()?,
     })
 }
 
