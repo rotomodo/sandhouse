@@ -84,6 +84,19 @@ delete, list) and calls `trash_contract!(Diagrams in a space)` (just
 `diagrams::trash::*`. Its own tests then cover only what's particular to
 it, like what can't be changed while it's in the trash.
 
+### Round trips
+
+Every statement is a round trip to the database, which in production is
+across a network: a read that queries once per document (or per embed,
+per row) gets slower with every one. `statements(future)` (in
+`tests/db/main.rs`) gives what the future returned and how many statements
+it sent. Test a read path at a small size and a large one and assert the
+counts are equal, as `sync::a_pull_is_a_few_queries_however_many_documents_it_brings`
+and `items::embeds_are_a_few_queries_however_many` do. Call it once
+before counting: a connection's first use of a type looks the type up.
+Several documents' contents in one statement: `db::space_docs::states`
+and `values_of`.
+
 ### Writing one
 
 ```rust

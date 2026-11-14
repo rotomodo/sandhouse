@@ -11,6 +11,8 @@
 //! Also what anyone may read of a public space's diagrams, presentations
 //! and decks (`public_diagram` and the rest), for their public pages.
 
+use std::collections::HashMap;
+
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
@@ -170,20 +172,29 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
             out.push((ItemRef::new(ItemKind::WorkItem, row.id), preview));
         }
     }
+    // Every embedded document's contents in one go, not one by one.
+    let documents: Vec<Uuid> = [ItemKind::Diagram, ItemKind::Slides, ItemKind::Deck, ItemKind::Latex]
+        .into_iter()
+        .flat_map(&of)
+        .collect();
+    let values: HashMap<Uuid, serde_json::Value> = match documents.is_empty() {
+        true => HashMap::new(),
+        false => super::space_docs::values_of(db, &documents).await?.into_iter().collect(),
+    };
     for diagram in of(ItemKind::Diagram) {
-        if let Some(file) = file_of::<DiagramFile>(db, diagram).await? {
+        if let Some(file) = file_in::<DiagramFile>(&values, diagram) {
             out.push((ItemRef::new(ItemKind::Diagram, diagram), Preview::Diagram { doc: file.doc }));
         }
     }
     for presentation in of(ItemKind::Slides) {
-        if let Some(PresentationFile { doc, .. }) = file_of(db, presentation).await? {
+        if let Some(PresentationFile { doc, .. }) = file_in(&values, presentation) {
             let preview =
                 Preview::Slides { theme: doc.theme, slides: doc.slides.len(), first: doc.slides.into_iter().next() };
             out.push((ItemRef::new(ItemKind::Slides, presentation), preview));
         }
     }
     for deck in of(ItemKind::Deck) {
-        if let Some(file) = file_of::<DeckFile>(db, deck).await? {
+        if let Some(file) = file_in::<DeckFile>(&values, deck) {
             let cards = i64::try_from(file.cards.len()).unwrap_or(i64::MAX);
             out.push((ItemRef::new(ItemKind::Deck, deck), Preview::Deck { description: file.description, cards }));
         }
@@ -199,7 +210,7 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
         .fetch_all(db)
         .await?;
         for row in rows {
-            let Some(project) = file_of::<models::latex::LatexProject>(db, row.id).await? else { continue };
+            let Some(project) = file_in::<models::latex::LatexProject>(&values, row.id) else { continue };
             let main = project.text(&project.main).map_or("", |file| file.body.as_str());
             let excerpt = models::latex::excerpt(main, EXCERPT_CHARS);
             let preview = Preview::Latex { excerpt, files: row.files, compiled: row.compiled };
@@ -426,4 +437,9 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
 async fn file_of<T: serde::de::DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
     let value = super::space_docs::value_of(db, id).await?;
     Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+/// `file_of`, from documents' contents read already (`values_of`).
+fn file_in<T: serde::de::DeserializeOwned>(values: &HashMap<Uuid, serde_json::Value>, id: Uuid) -> Option<T> {
+    values.get(&id).and_then(|value| T::deserialize(value).ok())
 }

@@ -10,10 +10,23 @@ use uuid::Uuid;
 
 use crate::{collab::Bytes, space_doc::DocState};
 
-/// Most documents' contents in one answer; an app asks again for the rest.
-pub const MAX_STATES: usize = 50;
+/// About the most bytes of documents' contents in one answer (the first
+/// document comes whatever its size); an app asks again for the rest.
+/// Base64 on the wire makes it a third more.
+pub const PULL_BYTES: i64 = 2 * 1024 * 1024;
 /// Most documents in one push.
 pub const MAX_PUSH: usize = 50;
+/// Most documents opened at once (`OpenedDocs`).
+pub const MAX_OPEN: usize = 50;
+
+/// Documents opened on a device that it doesn't have yet
+/// (`api::sync::open_docs`): each one's `DocMeta` and contents, of those
+/// the reader may see, and nothing else of the board.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenedDocs {
+    pub docs: Vec<DocMeta>,
+    pub states: Vec<(Uuid, DocState)>,
+}
 
 /// What a list shows of a document, and where it is: kept beside its
 /// contents, which an app may not have yet.
@@ -53,8 +66,8 @@ pub struct Known {
 }
 
 /// A board's documents an app may see: every one's `DocMeta`, and the
-/// contents of those it asked for that it's behind on (at most
-/// `MAX_STATES`; `more` if there are others).
+/// contents of those it asked for that it's behind on (open ones first,
+/// about `PULL_BYTES` at most; `more` if there are others).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BoardDocs {
     pub docs: Vec<DocMeta>,

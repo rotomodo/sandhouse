@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH asked AS (\n               SELECT d.id, w.n, d.head, d.folded, octet_length(d.snapshot) AS snapshot_bytes,\n                      -- Caught up past the snapshot: only the edits after.\n                      CASE WHEN w.since BETWEEN d.folded AND d.head THEN w.since END AS caught_up\n               FROM unnest($2::uuid[], $3::int8[]) WITH ORDINALITY AS w (id, since, n)\n               JOIN space_docs d ON d.id = w.id AND d.board_id = $1\n           ),\n           sized AS (\n               SELECT a.*,\n                      CASE WHEN a.caught_up IS NULL THEN a.snapshot_bytes ELSE 0 END\n                      + (SELECT coalesce(sum(octet_length(e.edit)), 0) FROM space_doc_edits e\n                         WHERE e.doc_id = a.id AND e.seq > coalesce(a.caught_up, a.folded)) AS bytes\n               FROM asked a\n           ),\n           running AS (\n               -- What comes before each, by a frame that stops short of\n               -- it (`bytes` once, not twice: Postgres repeats it).\n               SELECT s.*,\n                      coalesce(sum(s.bytes) OVER (ORDER BY s.n ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)\n                          ::int8 AS before\n               FROM sized s\n           )\n           SELECT r.id AS \"id!\", r.head AS \"head!\", r.before < $4::int8 AS \"taken!\",\n                  CASE WHEN r.before < $4::int8 AND r.caught_up IS NULL THEN d.snapshot END AS \"snapshot?\",\n                  ARRAY(SELECT e.edit FROM space_doc_edits e\n                        WHERE r.before < $4::int8 AND e.doc_id = r.id AND e.seq > coalesce(r.caught_up, r.folded)\n                        ORDER BY e.seq) AS \"edits!\"\n           FROM running r JOIN space_docs d ON d.id = r.id\n           ORDER BY r.n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "head!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "taken!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "snapshot?",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 4,
+        "name": "edits!",
+        "type_info": "ByteaArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "eb93adf0c83d2f926647c44eac4a225ab6ef9c592200fe80055291d583f44905"
+}

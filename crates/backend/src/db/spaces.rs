@@ -46,6 +46,19 @@ macro_rules! space {
     }};
 }
 
+/// The ids of the spaces `list` gives, and nothing else of them: what a
+/// sync needs to know which documents `viewer` sees.
+pub async fn visible_ids(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        "SELECT s.id FROM spaces s
+         WHERE s.board_id = $1 AND s.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $2)",
+        board,
+        viewer,
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// The board's spaces `viewer` can see (shared ones, their own private
 /// ones and members-only ones they're on), but those in the trash, in their order, each with how much is in
 /// it.

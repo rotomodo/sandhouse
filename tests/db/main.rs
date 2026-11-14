@@ -92,6 +92,7 @@ use models::{
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
+use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// A signed-up user called `username`, with a matching email.
 pub async fn user(db: &PgPool, username: &str) -> User {
@@ -253,7 +254,7 @@ async fn change_page(
 /// app's side panel lists them from its documents.
 pub async fn page_list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<PageSummary>> {
     let spaces: Vec<Uuid> = db::spaces::list(db, board, viewer).await?.into_iter().map(|space| space.id).collect();
-    Ok(models::page::summaries(db::sync::metas(db, board, &spaces).await?))
+    Ok(models::page::summaries(db::sync::metas(db, board, &spaces, None).await?))
 }
 
 /// A new LaTeX document called `title` in `space`, as the app makes one
@@ -316,7 +317,28 @@ pub async fn restore_version(db: &PgPool, board: Uuid, doc: Uuid, version: Uuid,
 /// pulls of it (`actions::sync::pull`).
 pub async fn pull_doc(actor: &Actor<'_>, board: Uuid, id: Uuid, since: Option<i64>) -> ActionResult<DocState> {
     let known: Vec<Known> = since.map(|head| Known { id, head }).into_iter().collect();
-    let pulled = backend::actions::sync::pull(actor, board, &known, &[id]).await?;
+    let pulled = backend::actions::sync::pull(actor, board, &known, &[id], true).await?;
     let state = pulled.states.into_iter().find(|(doc, _)| *doc == id).map(|(_, state)| state);
     Ok(state.expect("pulled"))
+}
+
+/// What `run` gives, and how many SQL statements it sent: each is a round
+/// trip to the database, and a page waits on every one. sqlx logs each
+/// statement (`sqlx::query`); `#[sqlx::test]` runs on one thread, so a
+/// subscriber of this thread's alone counts this test's and no other's.
+pub async fn statements<T>(run: impl Future<Output = T>) -> (T, usize) {
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _counting = tracing_subscriber::registry().with(Statements(count.clone())).set_default();
+    let out = run.await;
+    (out, count.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+struct Statements(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl<S: tracing::Subscriber> Layer<S> for Statements {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().target() == "sqlx::query" {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }

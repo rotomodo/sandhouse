@@ -34,6 +34,9 @@
 
 use std::collections::HashMap;
 
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures_util::StreamExt;
+
 use dioxus::prelude::*;
 use loro::{ExportMode, LoroDoc, VersionVector};
 use serde::{Serialize, de::DeserializeOwned};
@@ -42,8 +45,8 @@ use uuid::Uuid;
 
 use models::{
     gateway::Topic,
-    space_doc::{self, Kind},
-    sync::{BoardDocs, DocMeta, Known, NewDoc, PushDoc, Pushed},
+    space_doc::{self, DocState, Kind},
+    sync::{BoardDocs, DocMeta, Known, MAX_OPEN, NewDoc, OpenedDocs, PushDoc, Pushed},
 };
 
 mod actions;
@@ -145,8 +148,15 @@ struct Board {
     open: HashMap<Uuid, usize>,
     /// Changed here since the loop last sent.
     dirty: bool,
-    /// A document was opened that isn't here yet: pull at once.
+    /// A document was opened that isn't here yet: fetch it (alone) at
+    /// once.
     wanted: bool,
+    /// Something changed on the server that lists show: pull the list at
+    /// once.
+    relist: bool,
+    /// Wakes the board's sync loop (`use_board_sync`) from its wait, to
+    /// pull what's `wanted` now rather than at its next turn.
+    wake: Option<UnboundedSender<()>>,
     /// What's in `metas` came from the server (now or before, kept on
     /// disk): a document not in it isn't on the board.
     listed: bool,
@@ -177,7 +187,27 @@ impl Board {
     fn open(&mut self, id: Uuid) {
         *self.open.entry(id).or_default() += 1;
         if !self.held.contains_key(&id) {
-            self.wanted = true;
+            self.want();
+        }
+    }
+
+    /// Fetches what's open and not here, at once: `wanted`, and the sync
+    /// loop woken for it.
+    fn want(&mut self) {
+        self.wanted = true;
+        self.wake();
+    }
+
+    /// Pulls the list at once: `relist`, and the sync loop woken for it.
+    fn relist(&mut self) {
+        self.relist = true;
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            // Gone with its loop: the next one pulls on its first turn.
+            let _ = wake.unbounded_send(());
         }
     }
 
@@ -303,7 +333,7 @@ impl Board {
                     // Not moved after all: the server's list says where it is.
                     if let Pushed::Unmoved { why, .. } = &outcome {
                         dioxus::logger::tracing::warn!(doc = %doc.id, why, "a document's move or trash wasn't taken");
-                        self.wanted = true;
+                        self.relist();
                     }
                     self.touch(None);
                 }
@@ -317,7 +347,7 @@ impl Board {
                     if doc.new.is_some() {
                         self.metas.retain(|meta| meta.id != doc.id);
                     }
-                    self.wanted = true;
+                    self.relist();
                 }
             }
         }
@@ -359,7 +389,37 @@ impl Board {
             self.touch(None);
             changed = true;
         }
-        for (id, state) in pulled.states {
+        self.take_states(pulled.states);
+        changed
+    }
+
+    /// Takes in documents opened here that weren't (`OpenedDocs`): their
+    /// list entries beside the others, and their contents. Whether
+    /// anything here changed.
+    fn take_opened(&mut self, opened: OpenedDocs) -> bool {
+        let changed = !opened.docs.is_empty();
+        for meta in opened.docs {
+            let id = meta.id;
+            match self.metas.iter_mut().find(|had| had.id == id) {
+                Some(had) => *had = meta,
+                None => self.metas.push(meta),
+            }
+            // Moved or trashed here: shows so until the server has it.
+            if let Some(pending) = self.pending.get(&id) {
+                pending.show(&mut self.metas, id);
+            }
+        }
+        if changed {
+            self.touch(None);
+        }
+        self.take_states(opened.states);
+        changed
+    }
+
+    /// Takes in documents' contents from the server, each by its list
+    /// entry's kind.
+    fn take_states(&mut self, states: Vec<(Uuid, DocState)>) {
+        for (id, state) in states {
             let Some(kind) = self.metas.iter().find(|meta| meta.id == id).and_then(|meta| space_doc::kind(&meta.kind))
             else {
                 continue;
@@ -382,7 +442,6 @@ impl Board {
             }
             self.touch(Some(id));
         }
-        changed
     }
 
     /// Moves document `id` or puts it in the trash or out (`change`), here
@@ -631,7 +690,7 @@ impl DeviceDocs {
     /// Pulls `board` at once: after something changed on the server that
     /// lists show (moved, trashed, copied into).
     pub fn refresh(self, board: Uuid) {
-        self.with(board, |board| board.wanted = true);
+        self.with(board, Board::relist);
     }
 
     /// Takes `board`'s documents off this device (the apps' settings): it
@@ -716,14 +775,17 @@ impl DeviceDocs {
     async fn pull(self, board: Uuid) -> bool {
         loop {
             let Some((known, open)) = self.with(board, |board| {
-                board.wanted = false;
+                board.relist = false;
                 let known: Vec<Known> =
                     board.held.iter().filter_map(|(id, held)| Some(Known { id: *id, head: held.head? })).collect();
                 (known, board.open.keys().copied().collect::<Vec<_>>())
             }) else {
                 return false;
             };
-            let Ok(pulled) = api::sync::pull_board(board, known, open).await else {
+            // The apps keep every document for offline; the website only
+            // those opened.
+            let all = cfg!(feature = "native");
+            let Ok(pulled) = api::sync::pull_board(board, known, open, Some(all)).await else {
                 self.reached(board, false);
                 return false;
             };
@@ -736,6 +798,30 @@ impl DeviceDocs {
                 return true;
             }
         }
+    }
+
+    /// Fetches the documents open on `board` that aren't here, those alone
+    /// (`api::sync::open_docs`), not the board's list: whether it heard
+    /// back (or there was nothing to fetch).
+    async fn fetch_open(self, board: Uuid) -> bool {
+        let Some(missing) = self.with(board, |board| {
+            board.wanted = false;
+            board.open.keys().filter(|id| !board.held.contains_key(id)).copied().take(MAX_OPEN).collect::<Vec<_>>()
+        }) else {
+            return false;
+        };
+        if missing.is_empty() {
+            return true;
+        }
+        let Ok(opened) = api::sync::open_docs(board, missing).await else {
+            self.reached(board, false);
+            return false;
+        };
+        self.reached(board, true);
+        if self.with(board, |board| board.take_opened(opened)) == Some(true) {
+            self.changed();
+        }
+        true
     }
 }
 
@@ -833,6 +919,8 @@ pub(crate) fn use_board_sync(board: Uuid) {
         {
             browser::take_in(docs, user, board, true).await;
         }
+        let (wake, mut woken) = unbounded();
+        docs.with(board, |board| board.wake = Some(wake));
         let mut since_pull = PULL_MS;
         loop {
             // Taken off this device meanwhile (the apps' settings).
@@ -840,18 +928,24 @@ pub(crate) fn use_board_sync(board: Uuid) {
             if docs.is_dropped(board) {
                 return;
             }
-            let (dirty, wanted) = docs
+            let (dirty, wanted, relist) = docs
                 .with(board, |board| {
                     let unsent = board.held.values().any(Held::unsent) || !board.pending.is_empty();
-                    (board.dirty || unsent, board.wanted)
+                    (board.dirty || unsent, board.wanted, board.relist)
                 })
                 .unwrap_or_default();
+            // A page opened: just its documents, before anything else.
+            if wanted {
+                docs.fetch_open(board).await;
+            }
             if dirty {
                 // Kept first, in case the app or tab closes meanwhile.
                 docs.keep(board, user);
                 docs.push(board).await;
             }
-            if (wanted || since_pull >= PULL_MS || watch.moved()) && docs.pull(board).await {
+            // The list: on the first turn, every `PULL_MS`, and when the
+            // server says it changed; never just for a page.
+            if (relist || since_pull >= PULL_MS || watch.moved()) && docs.pull(board).await {
                 since_pull = 0;
                 // What tabs closed since left.
                 #[cfg(not(feature = "native"))]
@@ -860,10 +954,18 @@ pub(crate) fn use_board_sync(board: Uuid) {
                 }
             }
             docs.keep(board, user);
-            crate::sleep(PUSH_MS).await;
+            nap(PUSH_MS, &mut woken).await;
             since_pull += PUSH_MS;
         }
     });
+}
+
+/// Waits `ms`, or less if woken (`Board::want`).
+async fn nap(ms: u32, woken: &mut UnboundedReceiver<()>) {
+    let sleep = std::pin::pin!(crate::sleep(ms));
+    futures_util::future::select(sleep, woken.next()).await;
+    // However many wakes came, one pull answers them.
+    while woken.try_recv().is_ok() {}
 }
 
 /// The apps' shell: keeps every board you're on in step on this device

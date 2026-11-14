@@ -7,7 +7,7 @@ use models::{
     collab::Bytes,
     space_doc::{self, DocState, Kind},
     study::DECK,
-    sync::{BoardDocs, DocMeta, DocPlace, NewDoc, Pushed},
+    sync::{BoardDocs, DocMeta, DocPlace, NewDoc, OpenedDocs, Pushed},
 };
 
 fn deck(title: &str, fronts: &[&str]) -> Value {
@@ -160,9 +160,28 @@ fn a_refused_document_is_dropped_and_loaded_again() {
     out.sort_by_key(|(doc, _, _)| doc.id != id);
     board.pushed(&out, vec![Pushed::Refused("no".into()), Pushed::Gone]);
     assert!(board.held.is_empty());
-    assert!(board.wanted, "pulled again at once");
+    assert!(board.relist, "the list pulled again at once");
     let listed: Vec<Uuid> = board.metas.iter().map(|meta| meta.id).collect();
     assert_eq!(listed, [id], "one made here and refused is gone from the list too");
+}
+
+#[test]
+fn a_document_opened_alone_joins_the_list_without_the_rest() {
+    let mut board = Board::default();
+    let space = Uuid::new_v4();
+    let (listed, opened) = (Uuid::new_v4(), Uuid::new_v4());
+    board.apply(BoardDocs { docs: vec![meta(listed, space, 0)], states: Vec::new(), more: false });
+    board.open(opened);
+
+    let (_, state) = on_server("Opened", &["a"], 1);
+    assert!(board.take_opened(OpenedDocs { docs: vec![meta(opened, space, 1)], states: vec![(opened, state)] }));
+    let ids: Vec<Uuid> = board.metas.iter().map(|meta| meta.id).collect();
+    assert_eq!(ids, [listed, opened], "beside what was listed, not in place of it");
+    assert_eq!(board.held[&opened].value["title"], "Opened");
+    assert_eq!(board.held[&opened].head, Some(1));
+    // The next list has it in its place; nothing's lost.
+    board.apply(BoardDocs { docs: vec![meta(opened, space, 1), meta(listed, space, 0)], states: Vec::new(), more: false });
+    assert!(board.held.contains_key(&opened));
 }
 
 #[test]
@@ -345,7 +364,7 @@ fn the_trash_goes_with_what_is_under_it_and_a_refused_one_comes_back() {
     let out = board.outgoing();
     assert_eq!(out[0].0.trash, Some(true));
     board.pushed(&out, vec![Pushed::Unmoved { head: 0, why: "no".into() }]);
-    assert!(board.pending.is_empty() && board.wanted);
+    assert!(board.pending.is_empty() && board.relist);
     board.apply(BoardDocs { docs: listed, states: Vec::new(), more: false });
     assert!(board.metas.iter().all(|meta| meta.trashed_at.is_none()), "as the server has it");
 }

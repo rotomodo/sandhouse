@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::sync::{BoardDocs, Known, PushDoc, Pushed};
+use models::sync::{BoardDocs, Known, OpenedDocs, PushDoc, Pushed};
 
 #[cfg(feature = "server")]
 use axum::Extension;
@@ -17,11 +17,26 @@ use backend::{
 };
 
 /// Every document on the board you see, with the contents of those `known`
-/// is behind on: of those out of the trash, and those in `wanted` (open,
-/// maybe in the trash). `more`: ask again for the rest.
+/// is behind on: of those in `wanted` (open, maybe in the trash), those
+/// `known` has, and with `all` every one out of the trash (the apps' copy
+/// for offline; apps from before it was asked get it). `more`: ask again
+/// for the rest.
 #[post("/api/boards/{board}/sync/pull", user: BoardUser, state: Extension<AppState>)]
-pub async fn pull_board(board: Uuid, known: Vec<Known>, wanted: Vec<Uuid>) -> Result<BoardDocs, HttpError> {
-    Ok(actions::sync::pull(&Actor::app(&state, &user), board, &known, &wanted).await?)
+pub async fn pull_board(
+    board: Uuid,
+    known: Vec<Known>,
+    wanted: Vec<Uuid>,
+    all: Option<bool>,
+) -> Result<BoardDocs, HttpError> {
+    let all = all.unwrap_or(true);
+    Ok(actions::sync::pull(&Actor::app(&state, &user), board, &known, &wanted, all).await?)
+}
+
+/// Documents `ids`, opened on a device that has none of them yet: those
+/// you see, with their contents, and nothing else of the board.
+#[post("/api/boards/{board}/sync/open", user: BoardUser, state: Extension<AppState>)]
+pub async fn open_docs(board: Uuid, ids: Vec<Uuid>) -> Result<OpenedDocs, HttpError> {
+    Ok(actions::sync::open(&Actor::app(&state, &user), board, &ids).await?)
 }
 
 /// Edits to the board's documents (new ones with where they go), in one

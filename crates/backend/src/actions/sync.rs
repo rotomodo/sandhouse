@@ -14,20 +14,53 @@ use crate::db::{self, spaces::Holder};
 use models::{
     board::Permission,
     space_doc,
-    sync::{BoardDocs, Known, MAX_PUSH, PushDoc, Pushed},
+    sync::{BoardDocs, DocMeta, Known, MAX_OPEN, MAX_PUSH, OpenedDocs, PushDoc, Pushed},
 };
 
 /// Every document on `board` the actor sees, and the contents of those
-/// `known` is behind on: of every one out of the trash, and of those in
-/// `wanted` (the ones open, which may be in the trash).
-pub async fn pull(actor: &Actor<'_>, board: Uuid, known: &[Known], wanted: &[Uuid]) -> ActionResult<BoardDocs> {
+/// `known` is behind on: of those in `wanted` (the ones open, which may be
+/// in the trash, and come first), of those `known` has, and with `all`, of
+/// every one out of the trash (the apps' copy for offline). A few queries
+/// however many documents there are.
+pub async fn pull(
+    actor: &Actor<'_>,
+    board: Uuid,
+    known: &[Known],
+    wanted: &[Uuid],
+    all: bool,
+) -> ActionResult<BoardDocs> {
     actor.board(board, Need::Read).await?;
     let db = &actor.state.db;
-    let spaces: Vec<Uuid> = db::spaces::list(db, board, actor.user).await?.into_iter().map(|space| space.id).collect();
-    let docs = db::sync::metas(db, board, &spaces).await?;
-    let (states, more) =
-        db::sync::states(db, board, &docs, known, |doc| doc.trashed_at.is_none() || wanted.contains(&doc.id)).await?;
+    let spaces = db::spaces::visible_ids(db, board, actor.user).await?;
+    let docs = db::sync::metas(db, board, &spaces, None).await?;
+    let kept = |doc: &DocMeta| all || known.iter().any(|known| known.id == doc.id);
+    let (states, more) = db::sync::states(
+        db,
+        board,
+        &docs,
+        known,
+        |doc| (doc.trashed_at.is_none() && kept(doc)) || wanted.contains(&doc.id),
+        wanted,
+    )
+    .await?;
     Ok(BoardDocs { docs, states, more })
+}
+
+/// Documents `ids` on `board`, as a device opening them gets them when it
+/// has none of them yet: those the actor sees, with their contents, and
+/// nothing else of the board. A few queries however many.
+pub async fn open(actor: &Actor<'_>, board: Uuid, ids: &[Uuid]) -> ActionResult<OpenedDocs> {
+    if ids.len() > MAX_OPEN {
+        return Err(invalid(format!("at most {MAX_OPEN} documents at once")));
+    }
+    actor.board(board, Need::Read).await?;
+    let db = &actor.state.db;
+    let spaces = db::spaces::visible_ids(db, board, actor.user).await?;
+    let docs = db::sync::metas(db, board, &spaces, Some(ids)).await?;
+    let asked: Vec<(Uuid, Option<i64>)> = docs.iter().map(|doc| (doc.id, None)).collect();
+    // At most `MAX_OPEN`, each sent whole: no budget.
+    let (states, _) = db::space_docs::states(db, board, &asked, i64::MAX).await?;
+    Ok(OpenedDocs { docs, states })
 }
 
 /// Takes in an app's changes to `board`'s documents (edits, new ones,

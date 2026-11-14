@@ -345,3 +345,26 @@ mod actions {
         space_docs::read(pool, board, deck).await.unwrap().unwrap().value
     }
 }
+
+#[sqlx::test]
+async fn states_stop_at_their_budget_but_always_send_one(pool: PgPool) {
+    let f = fixture(&pool).await;
+    let other = Uuid::new_v4();
+    let mut tx = pool.begin().await.unwrap();
+    let place = Place { board: f.board, space: f.space, parent: None };
+    space_docs::create(&mut tx, place, other, &DECK, &DECK.parse(cells()).unwrap(), f.by).await.unwrap();
+    tx.commit().await.unwrap();
+    let elsewhere = boards::create(&pool, f.by, "Elsewhere").await.unwrap();
+
+    // In the order asked.
+    let asked = [(other, None), (f.deck, None)];
+    let (states, more) = space_docs::states(&pool, f.board, &asked, i64::MAX).await.unwrap();
+    assert_eq!(states.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [other, f.deck]);
+    assert!(!more && states.iter().all(|(_, state)| state.snapshot.is_some()));
+    // Over the budget: the first, and word of the rest.
+    let (states, more) = space_docs::states(&pool, f.board, &asked, 1).await.unwrap();
+    assert_eq!((states.len(), states[0].0, more), (1, other, true));
+    // Not on the board asked about: not there.
+    let (states, more) = space_docs::states(&pool, elsewhere, &asked, i64::MAX).await.unwrap();
+    assert!(states.is_empty() && !more);
+}

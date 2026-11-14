@@ -20,6 +20,7 @@ use crate::{
     actions::{signed_in, state as actions_state},
     presentations::new_presentation,
     study::new_deck,
+    statements,
     trash::new_space,
     user,
 };
@@ -442,4 +443,27 @@ async fn pictures_in_public_things_show_to_anyone(pool: PgPool) {
     assert!(study::card_image(&pool, shown, None).await.unwrap().is_some());
     assert!(study::card_image(&pool, shown, Some(ray.id)).await.unwrap().is_some());
     assert!(study::card_image(&pool, unused, None).await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn embeds_are_a_few_queries_however_many(pool: PgPool) {
+    let fred = user(&pool, "fred").await;
+    let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
+    let team = new_space(&pool, board, SpaceKind::Pages, fred.id, false).await;
+    let drawings = new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await;
+    let plan = new_page(&pool, board, team, fred.id, "Plan").await;
+    let mut maps = Vec::new();
+    for n in 0..20 {
+        maps.push(new_diagram(&pool, board, drawings, fred.id, &format!("Map {n}")).await);
+    }
+    let source = items::find(&pool, page(plan)).await.unwrap().unwrap();
+    // The first look at a type looks it up; not a page's round trip.
+    items::resolve(&pool, &source, &maps[..2], &maps[..2]).await.unwrap();
+
+    let (two, few) = statements(items::resolve(&pool, &source, &maps[..2], &maps[..2])).await;
+    let (twenty, many) = statements(items::resolve(&pool, &source, &maps, &maps)).await;
+    assert!(two.unwrap().iter().all(|linked| matches!(linked.preview, Some(Preview::Diagram { .. }))));
+    assert!(twenty.unwrap().iter().all(|linked| matches!(linked.preview, Some(Preview::Diagram { .. }))));
+    assert!(few > 0, "counted");
+    assert_eq!(many, few, "previews' queries don't grow with the embeds");
 }

@@ -8,22 +8,23 @@ use uuid::Uuid;
 
 use models::{
     space_doc::{self, Kind},
-    sync::{DocMeta, DocPlace, Known, MAX_STATES, Pushed},
+    sync::{DocMeta, DocPlace, Known, PULL_BYTES, Pushed},
 };
 
 use super::space_docs::{self, Place};
 
 /// Every document in `spaces` (all on `board`), trashed ones too, so an
-/// app drops or greys them.
-pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<DocMeta>> {
+/// app drops or greys them; or with `only`, just those of them.
+pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid], only: Option<&[Uuid]>) -> sqlx::Result<Vec<DocMeta>> {
     let rows = sqlx::query!(
         r#"SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.summary, d.size, d.position, d.head, d.updated_at,
                   d.trashed_at, d.trashed_by, d.created_by, d.updated_by
            FROM space_docs d
-           WHERE d.board_id = $1 AND d.space_id = ANY($2)
+           WHERE d.board_id = $1 AND d.space_id = ANY($2) AND ($3::uuid[] IS NULL OR d.id = ANY($3))
            ORDER BY d.space_id, d.position, d.created_at, d.id"#,
         board,
         spaces,
+        only,
     )
     .fetch_all(db)
     .await?;
@@ -49,15 +50,18 @@ pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Ve
 }
 
 /// The contents of the documents in `docs` that `known` is behind on (or
-/// lacks), at most `MAX_STATES`: whether there are more.
+/// lacks), those in `first` (the ones open) before the rest, about
+/// `PULL_BYTES` of them: whether there are more. One statement however
+/// many (`space_docs::states`).
 pub async fn states(
     db: &PgPool,
     board: Uuid,
     docs: &[DocMeta],
     known: &[Known],
     wanted: impl Fn(&DocMeta) -> bool,
+    first: &[Uuid],
 ) -> sqlx::Result<(Vec<(Uuid, space_doc::DocState)>, bool)> {
-    let behind: Vec<(Uuid, Option<i64>)> = docs
+    let mut behind: Vec<(Uuid, Option<i64>)> = docs
         .iter()
         .filter(|doc| wanted(doc))
         .filter_map(|doc| match known.iter().find(|known| known.id == doc.id) {
@@ -66,14 +70,12 @@ pub async fn states(
             None => Some((doc.id, None)),
         })
         .collect();
-    let more = behind.len() > MAX_STATES;
-    let mut states = Vec::new();
-    for (id, since) in behind.into_iter().take(MAX_STATES) {
-        if let Some(state) = space_docs::state(db, board, id, since).await? {
-            states.push((id, state));
-        }
+    if behind.is_empty() {
+        return Ok((Vec::new(), false));
     }
-    Ok((states, more))
+    // Stable: the rest keep their order.
+    behind.sort_by_key(|(id, _)| !first.contains(id));
+    space_docs::states(db, board, &behind, PULL_BYTES).await
 }
 
 /// One document's edits, as `push` takes them.

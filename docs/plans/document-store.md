@@ -119,13 +119,18 @@ of file tools for MCP in place of a tool per kind and action.
   checks the parent). Each board syncs in a loop
   (`use_board_sync`): push what's unsent, then pull what's new
   (`api::sync::{push_board, pull_board}`), when something changes here,
-  when a document not on the device yet is opened, when the gateway says
-  the board's documents changed (`Topic::BoardDocs`), and every 30 s.
+  when the gateway says the board's documents changed
+  (`Topic::BoardDocs`), and every 30 s. A document opened that isn't on
+  the device yet comes alone, at once (`api::sync::open_docs`), never by
+  pulling the board. A pull's statements don't grow with the documents
+  it brings (`db::space_docs::states`), and it brings about 2 MiB at most,
+  open ones first.
   An editor's quiet status line says "Not sent yet" while its changes
   wait for the server. The apps keep every board's documents, on disk
   (`docs/<server>/<board>/`, gone on sign-out), each board synced from
-  the shell (`BoardSyncs`); the website keeps the open board's, all of
-  them, in memory, and what's unsent in the browser's storage too
+  the shell (`BoardSyncs`); the website keeps the open board's list and
+  the documents opened there (its pulls ask for no others' contents), in
+  memory, and what's unsent in the browser's storage too
   (`device_docs::browser`, only until it's sent, and gone on sign-out),
   so a tab closed before its push sends it the next time. Both keep a
   board in one format (`device_docs::index`). On the website each tab

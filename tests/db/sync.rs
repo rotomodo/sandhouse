@@ -18,7 +18,7 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{
     actions::{board_with, signed_in, state},
-    space_of, user,
+    space_of, statements, user,
 };
 
 /// A deck made on a device: its document, as the app keeps it.
@@ -81,14 +81,14 @@ async fn a_document_made_on_a_device_is_taken_with_its_id_and_edits(pool: PgPool
     assert_eq!(value, space_doc::read(&doc));
 
     // A pull lists it, and has its contents for an app that has none.
-    let pulled = actions::sync::pull(&app, board, &[], &[]).await.unwrap();
+    let pulled = actions::sync::pull(&app, board, &[], &[], true).await.unwrap();
     let meta = pulled.docs.iter().find(|meta| meta.id == id).expect("listed");
     assert_eq!((meta.title.as_str(), meta.kind.as_str(), meta.size), ("Verbs", "deck", 3));
     // Who made it, and changed it last.
     assert_eq!((meta.created_by, meta.updated_by), (Some(app.user), Some(app.user)));
     assert!(pulled.states.iter().any(|(state, _)| *state == id));
     // Not for one that's caught up.
-    let caught_up = actions::sync::pull(&app, board, &[Known { id, head: meta.head }], &[]).await.unwrap();
+    let caught_up = actions::sync::pull(&app, board, &[Known { id, head: meta.head }], &[], true).await.unwrap();
     assert!(!caught_up.states.iter().any(|(state, _)| *state == id));
 }
 
@@ -251,7 +251,7 @@ async fn moves_and_the_trash_go_with_a_push(pool: PgPool) {
         let pushed = push_one(&owner, board, shelf, Bytes::default(), None, Some(true)).await;
         assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
     }
-    let metas = backend::db::sync::metas(&pool, board, &[study]).await.unwrap();
+    let metas = backend::db::sync::metas(&pool, board, &[study], None).await.unwrap();
     let trashed: Vec<_> = metas.iter().map(|meta| (meta.id, meta.trashed_at.is_some(), meta.trashed_by)).collect();
     assert!(trashed.contains(&(shelf, true, Some(maya.id))));
     assert!(trashed.contains(&(deck, true, Some(maya.id))), "with what's in it");
@@ -270,4 +270,108 @@ async fn moves_and_the_trash_go_with_a_push(pool: PgPool) {
     assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
     assert!(read(deck).await.live);
     assert_eq!(fronts(deck).await, 4);
+}
+
+/// `n` decks made in `space`; every third with a card added after, so
+/// it has edits past its snapshot as well.
+async fn decks(pool: &PgPool, actor: &Actor<'_>, board: Uuid, space: Uuid, n: usize) -> Vec<Uuid> {
+    let mut made = Vec::with_capacity(n);
+    for at in 0..n {
+        let id = Uuid::new_v4();
+        let value = DECK.parse(json!({ "title": format!("Deck {at}"), "cards": [] })).unwrap();
+        let place = backend::db::space_docs::Place { board, space, parent: None };
+        let mut tx = pool.begin().await.unwrap();
+        backend::db::space_docs::create(&mut tx, place, id, &DECK, &value, actor.user).await.unwrap();
+        tx.commit().await.unwrap();
+        if at % 3 == 0 {
+            let edit = card_added(actor, board, id, "a").await;
+            assert!(matches!(push_one(actor, board, id, edit, None, None).await, Pushed::Kept { .. }));
+        }
+        made.push(id);
+    }
+    made
+}
+
+#[sqlx::test]
+async fn a_pull_is_a_few_queries_however_many_documents_it_brings(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let setup = Actor::app(&state, &signed_in(maya.clone()));
+    let mut made = decks(&pool, &setup, board, study, 3).await;
+    // A fresh actor each time, as each request has; the first pull also
+    // warms the connection (its first use of a type looks the type up).
+    let app = || Actor::app(&state, &signed_in(maya.clone()));
+    actions::sync::pull(&app(), board, &[], &[], true).await.unwrap();
+    let (few, small) = statements(async { actions::sync::pull(&app(), board, &[], &[], true).await.unwrap() }).await;
+    assert_eq!((few.states.len(), few.more), (3, false));
+
+    // More than a pull used to bring (50), each read one by one.
+    made.extend(decks(&pool, &setup, board, study, 70).await);
+    let open = *made.last().unwrap();
+    let (many, large) =
+        statements(async { actions::sync::pull(&app(), board, &[], &[open], true).await.unwrap() }).await;
+    assert_eq!((many.states.len(), many.more), (73, false));
+    assert_eq!(many.states[0].0, open, "what's open comes first");
+    let edited = many.states.iter().filter(|(_, state)| !state.edits.is_empty()).count();
+    assert_eq!(edited, 25, "edits past the snapshot come with it");
+    assert_eq!(large, small, "a pull's queries don't grow with its documents");
+    assert!((1..=4).contains(&small), "a pull sent {small} statements");
+}
+
+#[sqlx::test]
+async fn opening_documents_brings_those_alone_in_a_few_queries(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let setup = Actor::app(&state, &signed_in(maya.clone()));
+    let mut made = decks(&pool, &setup, board, study, 3).await;
+    // Maya's own private space: not jonah's to open.
+    let hers = crate::trash::new_space(&pool, board, SpaceKind::Study, maya.id, true).await;
+    let private = decks(&pool, &setup, board, hers, 1).await[0];
+    let app = || Actor::app(&state, &signed_in(jonah.clone()));
+    actions::sync::open(&app(), board, &[made[0]]).await.unwrap();
+
+    let (one, small) = statements(async { actions::sync::open(&app(), board, &[made[1]]).await.unwrap() }).await;
+    assert_eq!(one.docs.iter().map(|meta| meta.id).collect::<Vec<_>>(), [made[1]], "that one, not the board");
+    assert_eq!(one.states.len(), 1);
+    assert!(one.states[0].1.snapshot.is_some(), "whole, as the device has none of it");
+
+    made.extend(decks(&pool, &setup, board, study, 40).await);
+    let asked = [made[2], made[42], private];
+    let (some, large) = statements(async { actions::sync::open(&app(), board, &asked).await.unwrap() }).await;
+    let mut ids: Vec<Uuid> = some.docs.iter().map(|meta| meta.id).collect();
+    ids.sort();
+    let mut seen = vec![made[2], made[42]];
+    seen.sort();
+    assert_eq!(ids, seen, "what they see of what they asked for, and nothing else");
+    assert_eq!(some.states.len(), 2);
+    assert_eq!(large, small, "opening's queries don't grow with the board");
+    assert!((1..=4).contains(&small), "opening sent {small} statements");
+}
+
+#[sqlx::test]
+async fn a_websites_pull_brings_contents_only_of_what_it_has_or_opened(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let app = Actor::app(&state, &signed_in(maya.clone()));
+    let made = decks(&pool, &app, board, study, 6).await;
+    // Deck 0 has a card added after its snapshot (`decks`): head 1.
+    let had = Known { id: made[0], head: 0 };
+
+    let pulled = actions::sync::pull(&app, board, &[had], &[made[1]], false).await.unwrap();
+    assert_eq!(pulled.docs.len(), 6, "the whole list");
+    let mut sent: Vec<Uuid> = pulled.states.iter().map(|(id, _)| *id).collect();
+    sent.sort();
+    let mut expected = vec![made[0], made[1]];
+    expected.sort();
+    assert_eq!(sent, expected, "what it has that changed, and what's open; not the rest");
+    // The apps' pull brings the rest too.
+    let everything = actions::sync::pull(&app, board, &[had], &[], true).await.unwrap();
+    assert_eq!(everything.states.len(), 6);
 }

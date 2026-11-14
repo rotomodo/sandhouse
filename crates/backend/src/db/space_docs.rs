@@ -78,13 +78,18 @@ pub struct Open {
 
 /// Its snapshot with the edits after `folded` taken in.
 pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i64) -> sqlx::Result<LoroDoc> {
-    let doc = space_doc::load(snapshot).map_err(corrupt)?;
     let edits =
         sqlx::query_scalar!("SELECT edit FROM space_doc_edits WHERE doc_id = $1 AND seq > $2 ORDER BY seq", id, folded)
             .fetch_all(&mut *conn)
             .await?;
+    assemble(snapshot, &edits)
+}
+
+/// A snapshot with `edits` (those after it, in order) taken in.
+fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
+    let doc = space_doc::load(snapshot).map_err(corrupt)?;
     if !edits.is_empty() {
-        doc.import_batch(&edits).map_err(corrupt)?;
+        doc.import_batch(edits).map_err(corrupt)?;
     }
     Ok(doc)
 }
@@ -475,12 +480,13 @@ pub struct Read {
 }
 
 /// Document `id` on `board` as JSON, without locking it. `None` if there's
-/// no such document there.
+/// no such document there. One statement, so its snapshot and edits are
+/// of one moment however `fold` moves them (as in `states`).
 pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Read>> {
-    let mut tx = db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
     let Some(row) = sqlx::query!(
-        r#"SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.folded, d.trashed_at, d.created_at, d.updated_at,
+        r#"SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.trashed_at, d.created_at, d.updated_at,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!",
                   (d.trashed_at IS NULL AND s.trashed_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))
                   AS "live!",
@@ -493,13 +499,12 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
         board,
         id,
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(db)
     .await?
     else {
         return Ok(None);
     };
-    let doc = load(&mut tx, id, &row.snapshot, row.folded).await?;
-    tx.commit().await?;
+    let doc = assemble(&row.snapshot, &row.edits)?;
     Ok(Some(Read {
         kind: kind_named(&row.kind)?,
         space: row.space_id,
@@ -520,33 +525,78 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
 /// it has nothing yet or those were folded away. `None` if there's no such
 /// document there. Read as stored, so the server does no Loro work for it.
 pub async fn state(db: &PgPool, board: Uuid, id: Uuid, since: Option<i64>) -> sqlx::Result<Option<DocState>> {
-    let mut tx = db.begin().await?;
-    // `fold` swaps the snapshot and deletes edits in one go: read both as
-    // of one moment.
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
-    let Some(row) = sqlx::query!("SELECT folded, head FROM space_docs WHERE board_id = $1 AND id = $2", board, id)
-        .fetch_optional(&mut *tx)
-        .await?
-    else {
-        return Ok(None);
-    };
-    let caught_up = since.filter(|since| (row.folded..=row.head).contains(since));
-    let snapshot = match caught_up {
-        Some(_) => None,
-        None => Some(Bytes(
-            sqlx::query_scalar!("SELECT snapshot FROM space_docs WHERE id = $1", id).fetch_one(&mut *tx).await?,
-        )),
-    };
-    let after = caught_up.unwrap_or(row.folded);
-    let edits =
-        sqlx::query_scalar!("SELECT edit FROM space_doc_edits WHERE doc_id = $1 AND seq > $2 ORDER BY seq", id, after)
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .map(Bytes)
-            .collect();
-    tx.commit().await?;
-    Ok(Some(DocState { snapshot, edits, head: row.head }))
+    let (mut states, _) = states(db, board, &[(id, since)], i64::MAX).await?;
+    Ok(states.pop().map(|(_, state)| state))
+}
+
+/// `state` for each of `asked` on `board`, in that order, in one statement
+/// however many there are: those that come to at most `budget` bytes
+/// (the first whatever its size), and whether any were left for next time.
+/// Those not on `board` are skipped.
+///
+/// One statement sees the database as of one moment, so each snapshot
+/// goes with its edits even if `fold` swaps the one and deletes the others
+/// meanwhile; no transaction (and its round trips) needed.
+pub async fn states(
+    db: &PgPool,
+    board: Uuid,
+    asked: &[(Uuid, Option<i64>)],
+    budget: i64,
+) -> sqlx::Result<(Vec<(Uuid, DocState)>, bool)> {
+    let ids: Vec<Uuid> = asked.iter().map(|(id, _)| *id).collect();
+    // -1 for nothing yet: below every `folded`, so never caught up.
+    let since: Vec<i64> = asked.iter().map(|(_, since)| since.unwrap_or(-1)).collect();
+    let rows = sqlx::query!(
+        r#"WITH asked AS (
+               SELECT d.id, w.n, d.head, d.folded, octet_length(d.snapshot) AS snapshot_bytes,
+                      -- Caught up past the snapshot: only the edits after.
+                      CASE WHEN w.since BETWEEN d.folded AND d.head THEN w.since END AS caught_up
+               FROM unnest($2::uuid[], $3::int8[]) WITH ORDINALITY AS w (id, since, n)
+               JOIN space_docs d ON d.id = w.id AND d.board_id = $1
+           ),
+           sized AS (
+               SELECT a.*,
+                      CASE WHEN a.caught_up IS NULL THEN a.snapshot_bytes ELSE 0 END
+                      + (SELECT coalesce(sum(octet_length(e.edit)), 0) FROM space_doc_edits e
+                         WHERE e.doc_id = a.id AND e.seq > coalesce(a.caught_up, a.folded)) AS bytes
+               FROM asked a
+           ),
+           running AS (
+               -- What comes before each, by a frame that stops short of
+               -- it (`bytes` once, not twice: Postgres repeats it).
+               SELECT s.*,
+                      coalesce(sum(s.bytes) OVER (ORDER BY s.n ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
+                          ::int8 AS before
+               FROM sized s
+           )
+           SELECT r.id AS "id!", r.head AS "head!", r.before < $4::int8 AS "taken!",
+                  CASE WHEN r.before < $4::int8 AND r.caught_up IS NULL THEN d.snapshot END AS "snapshot?",
+                  ARRAY(SELECT e.edit FROM space_doc_edits e
+                        WHERE r.before < $4::int8 AND e.doc_id = r.id AND e.seq > coalesce(r.caught_up, r.folded)
+                        ORDER BY e.seq) AS "edits!"
+           FROM running r JOIN space_docs d ON d.id = r.id
+           ORDER BY r.n"#,
+        board,
+        &ids,
+        &since,
+        budget,
+    )
+    .fetch_all(db)
+    .await?;
+    let more = rows.iter().any(|row| !row.taken);
+    let states = rows
+        .into_iter()
+        .filter(|row| row.taken)
+        .map(|row| {
+            let state = DocState {
+                snapshot: row.snapshot.map(Bytes),
+                edits: row.edits.into_iter().map(Bytes).collect(),
+                head: row.head,
+            };
+            (row.id, state)
+        })
+        .collect();
+    Ok((states, more))
 }
 
 /// Puts each long log of edits into its document's snapshot, at most
@@ -760,16 +810,22 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 /// worked out who may see it (a public deck, a link's preview). `None` if
 /// there's no such document.
 pub async fn value_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Value>> {
-    let mut tx = db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
-    let Some(row) =
-        sqlx::query!("SELECT snapshot, folded FROM space_docs WHERE id = $1", id).fetch_optional(&mut *tx).await?
-    else {
-        return Ok(None);
-    };
-    let doc = load(&mut tx, id, &row.snapshot, row.folded).await?;
-    tx.commit().await?;
-    Ok(Some(space_doc::read(&doc)))
+    Ok(values_of(db, &[id]).await?.pop().map(|(_, value)| value))
+}
+
+/// `value_of` for each of `ids` there is, in one statement (each
+/// snapshot with its edits, as in `states`), in no particular order.
+pub async fn values_of(db: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<(Uuid, Value)>> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.snapshot,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!"
+           FROM space_docs d WHERE d.id = ANY($1)"#,
+        ids,
+    )
+    .fetch_all(db)
+    .await?;
+    rows.into_iter().map(|row| Ok((row.id, space_doc::read(&assemble(&row.snapshot, &row.edits)?)))).collect()
 }
 
 /// A document as a board history snapshot keeps it (`history::scope`): its
