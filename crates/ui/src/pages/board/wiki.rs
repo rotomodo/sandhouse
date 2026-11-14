@@ -214,30 +214,33 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                     Icon { paths: icon::HISTORY, size: 16 }
                 }
             },
-            SpaceCrumb { space: space_id }
-            for (i, ancestor) in trail.iter().enumerate() {
-                span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
-                    if i == mid && mid > 0 {
-                        span { class: "wk-crumb-more", "aria-hidden": "true",
-                            span { class: "wk-sep", "›" }
-                            "…"
+            // On phones only the way back, as in the editor (wiki.css).
+            span { class: "wk-path",
+                SpaceCrumb { space: space_id }
+                for (i, ancestor) in trail.iter().enumerate() {
+                    span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
+                        if i == mid && mid > 0 {
+                            span { class: "wk-crumb-more", "aria-hidden": "true",
+                                span { class: "wk-sep", "›" }
+                                "…"
+                            }
+                        }
+                        span { class: "wk-sep", "aria-hidden": "true", "›" }
+                        Link { class: "wk-crumb", to: Route::WikiReader { id: board, page: ancestor.id },
+                            if let Some(emoji) = &ancestor.emoji {
+                                span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
+                            }
+                            span { class: "wk-crumb-label", "{ancestor.display_title()}" }
                         }
                     }
-                    span { class: "wk-sep", "aria-hidden": "true", "›" }
-                    Link { class: "wk-crumb", to: Route::WikiReader { id: board, page: ancestor.id },
-                        if let Some(emoji) = &ancestor.emoji {
-                            span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                        }
-                        span { class: "wk-crumb-label", "{ancestor.display_title()}" }
+                }
+                span { class: "wk-sep", "aria-hidden": "true", "›" }
+                span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                    if let Some(emoji) = &page.emoji {
+                        span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
                     }
+                    span { class: "wk-crumb-label", "{title}" }
                 }
-            }
-            span { class: "wk-sep", "aria-hidden": "true", "›" }
-            span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
-                if let Some(emoji) = &page.emoji {
-                    span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                }
-                span { class: "wk-crumb-label", "{title}" }
             }
         }
         div { class: "bw-scroll",

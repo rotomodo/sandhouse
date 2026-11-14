@@ -527,6 +527,8 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   .st-new-deck { margin: 16px 16px 0; }
   .st-page { padding: 24px 16px 72px; }
   .st-head-meta { display: none; }
+  /* A deck's Quizzes, Progress and trash: in its "⋯" (deck.rs). */
+  .bw-actions .st-wide { display: none; }
   .st-card-row { min-height: 0; }
   .st-card-tail .wk-icon-button { opacity: 1; }
   .st-boxes { grid-template-columns: repeat(3, 1fr); }

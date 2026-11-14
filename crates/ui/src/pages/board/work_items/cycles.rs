@@ -105,7 +105,7 @@ pub(super) fn CycleMenu() -> Element {
             trigger: rsx! {
                 Icon { paths: icon::FLIP, size: 14 }
                 span { class: "wi-cycle-filter-text", "{name}" }
-                Icon { paths: icon::CHEVRON_DOWN, size: 12 }
+                span { class: "wi-cycle-arrow", Icon { paths: icon::CHEVRON_DOWN, size: 12 } }
             },
             DropdownItem { selected: shown == CycleFilter::All, onclick: move |_| filter.set(CycleFilter::All),
                 span { class: "dropdown-item-text", "All items" }

@@ -27,7 +27,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        ConfirmAction, ErrorLine, TrashedBanner, ago, fit_to_text,
+        ConfirmAction, Dropdown, DropdownAction, DropdownLink, ErrorLine, TrashedBanner, ago, fit_to_text,
         icon::{self, Icon},
         item_links::use_deck_links,
         use_mutation,
@@ -167,13 +167,36 @@ fn DeckView(deck: Deck) -> Element {
                         if due > 0 { "Study all" } else { "Study" }
                     }
                 }
+                // Quizzes, Progress and trash, folded into "⋯" on phones
+                // (`st-wide`, `wk-narrow`).
                 if !trashed {
-                    Link { class: "button button-ghost button-small", to: Route::DeckQuizzes { id: board, deck: id }, "Quizzes" }
-                    Link { class: "button button-ghost button-small", to: Route::DeckProgress { id: board, deck: id }, "Progress" }
+                    Link { class: "button button-ghost button-small st-wide", to: Route::DeckQuizzes { id: board, deck: id }, "Quizzes" }
+                    Link { class: "button button-ghost button-small st-wide", to: Route::DeckProgress { id: board, deck: id }, "Progress" }
+                    Dropdown {
+                        id: "deck-more-{id}",
+                        class: "wk-icon-button wk-narrow",
+                        label: "More",
+                        align_end: true,
+                        trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+                        DropdownLink { to: Route::DeckQuizzes { id: board, deck: id },
+                            Icon { paths: icon::LIST, size: 16 }
+                            "Quizzes"
+                        }
+                        DropdownLink { to: Route::DeckProgress { id: board, deck: id },
+                            Icon { paths: icon::FLAG, size: 16 }
+                            "Progress"
+                        }
+                        if can_delete {
+                            DropdownAction { danger: true, onclick: move |_| confirming.set(true),
+                                Icon { paths: icon::TRASH, size: 16 }
+                                "Move to trash"
+                            }
+                        }
+                    }
                 }
                 if !trashed && can_delete {
                     button {
-                        class: "wk-icon-button",
+                        class: "wk-icon-button st-wide",
                         r#type: "button",
                         title: "Move to trash",
                         "aria-label": "Move {saved().0} to the trash",

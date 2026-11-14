@@ -1,0 +1,1 @@
+var o=".md-math:not([data-md-math])",h='.md-math[data-md-math=""]',s=null,m=()=>s||=import("./math-W64WHD44.js");function d(e,n){let a=[...e.querySelectorAll(o)];if(a.length){for(let t of a)t.setAttribute("data-md-math","");m().then(t=>t.typeset(a)).then(()=>n?.()).catch(()=>{}).finally(()=>{for(let t of a)t.setAttribute("data-md-math","set")})}}export{h as a,d as b};

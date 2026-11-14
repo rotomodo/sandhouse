@@ -23,7 +23,16 @@ import {
   StateField,
   Transaction,
 } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder, showTooltip } from "@codemirror/view";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  drawSelection,
+  keymap,
+  placeholder,
+  showTooltip,
+} from "@codemirror/view";
 import { Language, ParseContext, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { parseCode } from "@lezer/markdown";
 import { classHighlighter } from "@lezer/highlight";
@@ -931,6 +940,99 @@ export function codeExit(view) {
   return true;
 }
 
+// --------------------------------------------------------- hanging indents
+
+// A list item that wraps carries on under its text, not under its marker,
+// as on the page being read. Each list line gets a hanging indent as wide as
+// what's before its text (indent, marker, checkbox), measured on screen: the
+// font isn't monospaced, and the bullet and checkbox are widgets. The
+// indent leaves the line's first row where it was, so measuring again finds
+// the same widths.
+const LIST_LEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?(?:[ \t]+|$))?/;
+
+const setHangs = StateEffect.define();
+
+// The visible lines in a list, each with where its text starts.
+function listLines(view) {
+  const { state } = view;
+  const tree = syntaxTree(state);
+  const lines = [];
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = state.doc.lineAt(pos);
+      pos = line.to + 1;
+      const lead = LIST_LEAD.exec(line.text)[0].length;
+      if (lead > 0 && lead < line.length && inListText(tree, line.from + lead)) {
+        lines.push({ from: line.from, text: line.from + lead });
+      }
+    }
+  }
+  return lines;
+}
+
+function inListText(tree, pos) {
+  for (let node = tree.resolveInner(pos, 1); node; node = node.parent) {
+    if (node.name === "ListItem") return true;
+    if (node.name === "FencedCode" || node.name === "CodeBlock" || node.name === "Table") return false;
+  }
+  return false;
+}
+
+const hangingIndents = ViewPlugin.fromClass(
+  class {
+    constructor(view) {
+      this.decorations = Decoration.none;
+      this.shown = "";
+      this.gone = false;
+      this.measure(view);
+    }
+    update(update) {
+      for (const tr of update.transactions) {
+        for (const effect of tr.effects) if (effect.is(setHangs)) this.decorations = effect.value;
+      }
+      if (update.docChanged) this.decorations = this.decorations.map(update.changes);
+      // The cursor shows or hides markers, which changes their widths.
+      if (update.docChanged || update.viewportChanged || update.selectionSet || update.geometryChanged) {
+        this.measure(update.view);
+      }
+    }
+    measure(view) {
+      view.requestMeasure({
+        key: this,
+        read: (v) => {
+          const hangs = [];
+          for (const { from, text } of listLines(v)) {
+            const start = v.coordsAtPos(from, 1);
+            const end = v.coordsAtPos(text, 1);
+            const px = start && end ? Math.round(end.left - start.left) : 0;
+            if (px > 0) hangs.push({ from, px });
+          }
+          return hangs;
+        },
+        // Decorations can't change while the view's being measured: they
+        // go in with a transaction of their own, once it's done.
+        write: (hangs, v) => {
+          const shown = hangs.map(({ from, px }) => `${from}:${px}`).join(",");
+          if (shown === this.shown) return;
+          this.shown = shown;
+          const set = Decoration.set(
+            hangs.map(({ from, px }) =>
+              Decoration.line({ class: "cm-md-hang", attributes: { style: `--hang: ${px}px` } }).range(from),
+            ),
+          );
+          queueMicrotask(() => {
+            if (!this.gone) v.dispatch({ effects: setHangs.of(set) });
+          });
+        },
+      });
+    }
+    destroy() {
+      this.gone = true;
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
 // ------------------------------------------------------------------- theme
 
 const theme = EditorView.theme({
@@ -941,9 +1043,14 @@ const theme = EditorView.theme({
   ".cm-content": { padding: "0", caretColor: "var(--text)", minHeight: "160px" },
   ".cm-line": { padding: "0" },
   ".cm-cursor": { borderLeftColor: "var(--text)" },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)",
+  // See-through: it's drawn over the text (editor.css). CodeMirror's own,
+  // opaque, picks light or dark and is more specific than this, hence
+  // `!important`.
+  ".cm-selectionLayer .cm-selectionBackground": {
+    background: "color-mix(in srgb, var(--accent) 28%, transparent) !important",
   },
+  // In widgets (tables, rendered pieces), which have the browser's.
+  "::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)" },
   ".cm-placeholder": { color: "var(--placeholder)" },
 });
 
@@ -1168,6 +1275,7 @@ export function mountMarkdown(parent, options = {}) {
       ),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       renumberLists,
+      hangingIndents,
       tableGap,
       theme,
       EditorView.updateListener.of((update) => {

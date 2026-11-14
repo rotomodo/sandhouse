@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use crate::{
     Route,
     components::{Brand, PostForm},
+    stored,
 };
 use models::auth::{AuthError, EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS};
 
@@ -20,9 +21,9 @@ use models::auth::{AuthError, EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_
 pub fn SignIn(error: String) -> Element {
     rsx! {
         document::Title { "Sign in · SandHouse" }
-        AuthPage { title: "Sign in to SandHouse", error,
+        AuthPage { title: "Sign in to SandHouse", error: error.clone(),
             PostForm { class: "form", action: "/api/auth/login",
-                EmailField { id: "signin-email" }
+                EmailField { id: "signin-email", refill: AuthError::from_slug(&error).is_some() }
                 label { r#for: "signin-password", "Password" }
                 input {
                     id: "signin-password",
@@ -47,9 +48,9 @@ pub fn SignIn(error: String) -> Element {
 pub fn SignUp(error: String) -> Element {
     rsx! {
         document::Title { "Create an account · SandHouse" }
-        AuthPage { title: "Create your SandHouse account", error,
+        AuthPage { title: "Create your SandHouse account", error: error.clone(),
             PostForm { class: "form", action: "/api/auth/register",
-                EmailField { id: "signup-email" }
+                EmailField { id: "signup-email", refill: AuthError::from_slug(&error).is_some() }
                 label { r#for: "signup-password", "Password" }
                 input {
                     id: "signup-password",
@@ -262,8 +263,29 @@ fn AppleButton() -> Element {
     rsx! {}
 }
 
+/// Where the email typed into either page waits out the trip to the server:
+/// a failed try comes back to a fresh page (a page load, on the web), its
+/// form empty.
+const TYPED_EMAIL: &str = "sandhouse.auth-email";
+
+/// The email field. With `refill` (the page is back with an error), the
+/// email typed before goes back in; the password doesn't.
 #[component]
-fn EmailField(id: &'static str) -> Element {
+fn EmailField(id: &'static str, refill: bool) -> Element {
+    // `None` leaves the field as it is, so hydrating doesn't empty what was
+    // typed before the wasm loaded.
+    let mut email = use_signal(|| None::<String>);
+    use_effect(use_reactive!(|refill| {
+        if refill {
+            spawn(async move {
+                if let Some(typed) = stored::load(TYPED_EMAIL).await {
+                    email.set(Some(typed));
+                }
+            });
+        } else {
+            stored::save(TYPED_EMAIL, None);
+        }
+    }));
     rsx! {
         label { r#for: id, "Email" }
         input {
@@ -273,6 +295,12 @@ fn EmailField(id: &'static str) -> Element {
             autocomplete: "email",
             maxlength: "{EMAIL_MAX_CHARS}",
             required: true,
+            value: email(),
+            oninput: move |evt| {
+                let typed = evt.value();
+                stored::save(TYPED_EMAIL, Some(&typed));
+                email.set(Some(typed));
+            },
         }
     }
 }

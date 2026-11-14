@@ -18,9 +18,10 @@
 .markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .markdown ul, .markdown ol { padding-left: 24px; }
 .markdown li + li { margin-top: 2px; }
-/* Task lists: the checkbox stands in for the bullet. */
-.markdown li:has(> input[type="checkbox"]) { list-style: none; margin-left: -22px; }
-.markdown li > input[type="checkbox"] { margin: 0 8px 0 0; vertical-align: -1px; accent-color: var(--accent); }
+/* Task lists: the checkbox stands in for the bullet, out where the bullet
+   goes, so wrapped text lines up under the text. */
+.markdown li:has(> input[type="checkbox"]) { position: relative; list-style: none; }
+.markdown li > input[type="checkbox"] { position: absolute; top: calc(0.8em - 7px); left: -22px; margin: 0; accent-color: var(--accent); }
 .markdown blockquote { padding: 2px 0 2px 14px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
 .markdown code {
   padding: 1px 5px;

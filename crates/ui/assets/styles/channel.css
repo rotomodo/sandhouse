@@ -3,8 +3,9 @@
    channels (ui::pages::board::voice).
    ch-: a text channel, Discord style: messages in runs by author, a line
    between days, and the box pinned along the bottom. vc-: a voice channel's
-   stage. On wide screens the messages scroll on their own inside .bw-main;
-   on phones the page scrolls and the box sticks above the bottom bar. */
+   stage. The messages scroll on their own, phones too: a phone's board
+   pane is the window's height while a chat is in it, so the box stays at
+   the bottom however the list is scrolled. */
 
 /* ---- The header (ChannelHead, and its ⋯ menu: channel_menu) ---- */
 .ch-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
@@ -571,16 +572,14 @@
   .ch-tool { width: 36px; height: 34px; }
 }
 
-/* Phones: the page scrolls, so the box sticks above the bottom bar. */
+/* Phones: the pane holds the chat at the window's height (other panes
+   scroll the window), so only the messages move: a box stuck to the
+   window's bottom rode along with the page's bounce. */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
-  .ch-messages { overflow: visible; }
-  .ch-composer {
-    position: sticky;
-    bottom: var(--bottom-h);
-    z-index: 5;
-    padding: 8px 12px 10px;
-    border-top: 1px solid var(--border);
-  }
+  .bw-main:has(.ch-wrap) { height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
+  .ch-messages, .ch-thread-scroll { overscroll-behavior: contain; }
+  .ch-composer { padding: 8px 12px 10px; border-top: 1px solid var(--border); }
+  .ch-members-word { display: none; }
   .ch-start, .ch-day { margin-left: 12px; margin-right: 12px; }
   .ch-start { padding-left: 12px; padding-right: 12px; }
   .ch-msg { padding-right: 12px; }
@@ -588,8 +587,7 @@
   /* An open thread takes the channel's place. */
   .ch-wrap-thread > .ch { display: none; }
   .ch-thread { width: 100%; border-left: 0; }
-  .ch-thread-scroll { overflow: visible; }
-  .ch-thread-head { position: sticky; top: 0; z-index: 5; padding-left: 12px; }
+  .ch-thread-head { padding-left: 12px; }
   .ch-thread-count-line, .ch-thread-gone { margin-left: 12px; margin-right: 12px; }
   .vc-stage { padding: 24px 12px 32px; }
   .vc-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
