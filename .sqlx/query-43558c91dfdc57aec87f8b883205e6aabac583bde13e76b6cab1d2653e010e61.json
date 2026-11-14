@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.kind, d.space_id, d.snapshot, d.folded, d.head,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL\n                   AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))\n                  AS \"live!\"\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           WHERE d.board_id = $1 AND d.id = $2\n           FOR UPDATE OF d",
+  "query": "SELECT d.kind, d.space_id, d.snapshot, d.folded, d.head,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL\n                   AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))\n                  AS \"live!\",\n                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded ORDER BY e.seq)\n                  AS \"edits!\"\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           WHERE d.board_id = $1 AND d.id = $2\n           FOR UPDATE OF d",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,11 @@
         "ordinal": 5,
         "name": "live!",
         "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "edits!",
+        "type_info": "ByteaArray"
       }
     ],
     "parameters": {
@@ -46,8 +51,9 @@
       false,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "556f8efe036390138e04f8adf15475f6c709c454b6feda3936aed9ddc7e82ba8"
+  "hash": "43558c91dfdc57aec87f8b883205e6aabac583bde13e76b6cab1d2653e010e61"
 }

@@ -418,3 +418,70 @@ async fn a_boards_mark_moves_with_its_list_and_its_edits_in_one_query(pool: PgPo
     assert!(matches!(push_one(&app, board, id, Bytes(Vec::new()), None, Some(true)).await, Pushed::Kept { .. }));
     assert!(mark().await.list > typed.list);
 }
+
+#[sqlx::test]
+async fn a_push_that_waited_on_another_keeps_what_that_one_saved(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let app = Actor::app(&state, &signed_in(maya.clone()));
+    let id = decks(&pool, &app, board, study, 1).await[0];
+    let card = card_added(&app, board, id, "A new card").await;
+
+    // A rename holds the document's row...
+    let mut tx = pool.begin().await.unwrap();
+    let mut open = backend::db::space_docs::open(&mut tx, board, id).await.unwrap().unwrap();
+    let fronts: Vec<String> = space_doc::read(&open.doc)["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| card["front"].as_str().unwrap().to_owned())
+        .collect();
+    write(&open.doc, "Renamed", &fronts.iter().map(String::as_str).collect::<Vec<_>>());
+    // ...while a card's push waits for it.
+    let pushing = tokio::spawn({
+        let (state, maya) = (state.clone(), maya.clone());
+        async move { push_one(&Actor::app(&state, &signed_in(maya)), board, id, card, None, None).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    backend::db::space_docs::save(&mut tx, &mut open, maya.id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(matches!(pushing.await.unwrap(), Pushed::Kept { .. }));
+
+    // The card's push took the rename in before saving: the title it
+    // wrote is the new one, and the document has both.
+    let title: String =
+        sqlx::query_scalar("SELECT title FROM space_docs WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(title, "Renamed");
+    let doc = crate::pull_doc(&app, board, id, None).await.unwrap();
+    let value = space_doc::read(&space_doc::load(&space_doc::whole(&doc).unwrap()).unwrap());
+    assert_eq!(value["title"], "Renamed");
+    assert!(value["cards"].as_array().unwrap().iter().any(|card| card["front"] == "A new card"));
+}
+
+#[sqlx::test]
+async fn an_edit_is_pushed_in_a_few_queries(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let app = || Actor::app(&state, &signed_in(maya.clone()));
+    let ids = decks(&pool, &app(), board, study, 3).await;
+    let push = async |ids: &[Uuid], front: &str| {
+        let mut docs = Vec::new();
+        for id in ids {
+            let edit = card_added(&app(), board, *id, front).await;
+            docs.push(PushDoc { id: *id, new: None, edit, place: None, trash: None });
+        }
+        let (pushed, sent) = statements(actions::sync::push(&app(), board, &docs)).await;
+        assert!(pushed.unwrap().iter().all(|pushed| matches!(pushed, Pushed::Kept { .. })));
+        sent
+    };
+    // Every device typing sends one of these every few hundred
+    // milliseconds: who it is, may they, the document, the write.
+    push(&ids[..1], "warm").await;
+    assert!(push(&ids[..1], "one").await <= 5);
+    // Each more document: may they, it, its write.
+    assert!(push(&ids, "three").await <= 5 + 2 * 3);
+}

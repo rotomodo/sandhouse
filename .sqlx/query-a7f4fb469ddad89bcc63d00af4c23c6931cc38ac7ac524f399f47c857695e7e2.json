@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT private_to, members_only,\n                  EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = $5) AS \"listed!\"\n           FROM spaces s\n           WHERE s.board_id = $1 AND s.id = CASE $2::text\n               WHEN 'space' THEN $3\n               WHEN 'work_item' THEN (SELECT w.space_id FROM work_items w WHERE w.board_id = $1 AND w.number = $4)\n               ELSE (SELECT d.space_id FROM space_docs d\n                     WHERE d.board_id = $1 AND d.id = $3 AND ($2 = 'any' OR d.kind = $2))\n           END",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "members_only",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "listed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "a7f4fb469ddad89bcc63d00af4c23c6931cc38ac7ac524f399f47c857695e7e2"
+}

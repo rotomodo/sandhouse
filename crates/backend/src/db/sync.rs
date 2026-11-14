@@ -141,25 +141,31 @@ async fn push_one(
     incoming: &Incoming<'_>,
     by: Uuid,
 ) -> sqlx::Result<Pushed> {
-    let exists =
-        sqlx::query_scalar!("SELECT kind FROM space_docs WHERE id = $1", incoming.id).fetch_optional(&mut **tx).await?;
-    if let (Some((place, kind)), None) = (incoming.new, &exists) {
-        let doc = space_doc::new_doc();
-        if let Err(err) = space_doc::accept(&doc, kind, incoming.edit) {
-            return Ok(Pushed::Refused(err.0));
+    // Whether it's here yet, and its kind: only a new one, or one coming
+    // out of the trash, needs to know before it's opened (an edit alone
+    // finds out by opening it).
+    if incoming.new.is_some() || incoming.trash == Some(false) {
+        let exists = sqlx::query_scalar!("SELECT kind FROM space_docs WHERE id = $1", incoming.id)
+            .fetch_optional(&mut **tx)
+            .await?;
+        if let (Some((place, kind)), None) = (incoming.new, &exists) {
+            let doc = space_doc::new_doc();
+            if let Err(err) = space_doc::accept(&doc, kind, incoming.edit) {
+                return Ok(Pushed::Refused(err.0));
+            }
+            if let Err(err) = kind.parse(space_doc::read(&doc)) {
+                return Ok(Pushed::Refused(err.0));
+            }
+            space_docs::create_from(tx, place, incoming.id, kind, &doc, by).await?;
+            return Ok(Pushed::Kept { head: 0 });
         }
-        if let Err(err) = kind.parse(space_doc::read(&doc)) {
-            return Ok(Pushed::Refused(err.0));
+        let Some(kind) = exists.as_deref().and_then(space_doc::kind) else {
+            return Ok(Pushed::Gone);
+        };
+        // Out of the trash (or already), so its edits can follow.
+        if incoming.trash == Some(false) {
+            space_docs::restore(&mut **tx, board, incoming.id, kind).await?;
         }
-        space_docs::create_from(tx, place, incoming.id, kind, &doc, by).await?;
-        return Ok(Pushed::Kept { head: 0 });
-    }
-    let Some(kind) = exists.as_deref().and_then(space_doc::kind) else {
-        return Ok(Pushed::Gone);
-    };
-    // Out of the trash (or already), so its edits can follow.
-    if incoming.trash == Some(false) {
-        space_docs::restore(&mut **tx, board, incoming.id, kind).await?;
     }
     let Some(mut open) = space_docs::open(tx, board, incoming.id).await? else {
         return Ok(Pushed::Gone);

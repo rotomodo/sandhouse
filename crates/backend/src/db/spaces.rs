@@ -335,20 +335,44 @@ pub enum Sight {
     Hidden,
 }
 
-/// How `viewer` sees the space holding `thing` on `board`.
+/// How `viewer` sees the space holding `thing` on `board`. One query:
+/// finding the space and reading its rule go together, since this is
+/// checked before nearly everything done inside a board.
 pub async fn sight(db: &PgPool, board: Uuid, thing: Holder, viewer: Uuid) -> sqlx::Result<Sight> {
-    let Some(space) = space_of(db, board, thing).await? else {
-        return Ok(Sight::Shared);
+    // Which table `thing` is in, and its id there (`any` kind of space
+    // document, or the one named).
+    let (what, id, number) = match thing {
+        Holder::Space(id) => ("space", Some(id), None),
+        Holder::WorkItem(number) => ("work_item", None, Some(number)),
+        Holder::Page(id) => ("page", Some(id), None),
+        Holder::Deck(id) => ("deck", Some(id), None),
+        Holder::Quiz(id) => ("quiz", Some(id), None),
+        Holder::Diagram(id) => ("diagram", Some(id), None),
+        Holder::Presentation(id) => ("slides", Some(id), None),
+        Holder::LatexDoc(id) => ("latex", Some(id), None),
+        Holder::SpaceDoc(id) => ("any", Some(id), None),
     };
     let row = sqlx::query!(
         r#"SELECT private_to, members_only,
-                  EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = $2) AS "listed!"
-           FROM spaces s WHERE s.id = $1"#,
-        space,
+                  EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = $5) AS "listed!"
+           FROM spaces s
+           WHERE s.board_id = $1 AND s.id = CASE $2::text
+               WHEN 'space' THEN $3
+               WHEN 'work_item' THEN (SELECT w.space_id FROM work_items w WHERE w.board_id = $1 AND w.number = $4)
+               ELSE (SELECT d.space_id FROM space_docs d
+                     WHERE d.board_id = $1 AND d.id = $3 AND ($2 = 'any' OR d.kind = $2))
+           END"#,
+        board,
+        what,
+        id,
+        number,
         viewer,
     )
-    .fetch_one(db)
+    .fetch_optional(db)
     .await?;
+    let Some(row) = row else {
+        return Ok(Sight::Shared);
+    };
     let sight = match (row.private_to, row.members_only) {
         (Some(owner), _) if owner == viewer => Sight::Own,
         (Some(_), _) => Sight::Hidden,
@@ -357,39 +381,6 @@ pub async fn sight(db: &PgPool, board: Uuid, thing: Holder, viewer: Uuid) -> sql
         (None, false) => Sight::Shared,
     };
     Ok(sight)
-}
-
-/// The space holding `thing`, if there's such a thing on the board.
-async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Option<Uuid>> {
-    let space = match thing {
-        Holder::Space(id) => {
-            sqlx::query_scalar!("SELECT id FROM spaces WHERE board_id = $1 AND id = $2", board, id)
-                .fetch_optional(db)
-                .await?
-        }
-        Holder::Page(id) => doc_space(db, board, id, "page").await?,
-        Holder::WorkItem(number) => {
-            sqlx::query_scalar!(
-                "SELECT s.id FROM work_items w JOIN spaces s ON s.id = w.space_id
-                 WHERE w.board_id = $1 AND w.number = $2",
-                board,
-                number,
-            )
-            .fetch_optional(db)
-            .await?
-        }
-        Holder::SpaceDoc(id) => {
-            sqlx::query_scalar!("SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2", board, id)
-                .fetch_optional(db)
-                .await?
-        }
-        Holder::Deck(id) => doc_space(db, board, id, "deck").await?,
-        Holder::Quiz(id) => doc_space(db, board, id, "quiz").await?,
-        Holder::Diagram(id) => doc_space(db, board, id, "diagram").await?,
-        Holder::Presentation(id) => doc_space(db, board, id, "slides").await?,
-        Holder::LatexDoc(id) => doc_space(db, board, id, "latex").await?,
-    };
-    Ok(space)
 }
 
 /// Moves a space just before space `before`, or last if that's `None` (or
@@ -497,16 +488,4 @@ pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWik
     let items = super::items::in_space(db, &space).await?;
     space.count = (pages.len() + items.len()) as i64;
     Ok(Some(PublicWiki { space, board_name, pages, items }))
-}
-
-/// The space document `id` of `kind` on `board` is in.
-async fn doc_space(db: &PgPool, board: Uuid, id: Uuid, kind: &str) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar!(
-        "SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3",
-        board,
-        id,
-        kind
-    )
-    .fetch_optional(db)
-    .await
 }

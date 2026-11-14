@@ -95,13 +95,16 @@ fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
 }
 
 /// Opens document `id` on `board` in `tx`, locking its row. `None` if
-/// there's no such document there.
+/// there's no such document there. One query, its edits past the
+/// snapshot and all: every push waits on it.
 pub async fn open(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx::Result<Option<Open>> {
     let Some(row) = sqlx::query!(
         r#"SELECT d.kind, d.space_id, d.snapshot, d.folded, d.head,
                   (d.trashed_at IS NULL AND s.trashed_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))
-                  AS "live!"
+                  AS "live!",
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded ORDER BY e.seq)
+                  AS "edits!"
            FROM space_docs d JOIN spaces s ON s.id = d.space_id
            WHERE d.board_id = $1 AND d.id = $2
            FOR UPDATE OF d"#,
@@ -113,7 +116,14 @@ pub async fn open(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> 
     else {
         return Ok(None);
     };
-    let doc = load(tx, id, &row.snapshot, row.folded).await?;
+    // Its edits are numbered from the snapshot to `head` without a gap. A
+    // push that waited on the row reads the row as it is now but the edits
+    // as they were when it started, so one saved meanwhile is missing:
+    // then they're read again.
+    let doc = match i64::try_from(row.edits.len()) == Ok(row.head - row.folded) {
+        true => assemble(&row.snapshot, &row.edits)?,
+        false => load(tx, id, &row.snapshot, row.folded).await?,
+    };
     let opened_at = doc.oplog_vv();
     Ok(Some(Open {
         id,
@@ -202,24 +212,47 @@ async fn record_version(
     by: Uuid,
     apart: bool,
 ) -> sqlx::Result<()> {
-    let extended = !apart
-        && sqlx::query!(
-            "UPDATE space_doc_versions v SET version = $2, title = $3, updated_at = clock_timestamp()
-         WHERE v.id = (SELECT id FROM space_doc_versions WHERE doc_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)
-           AND v.edited_by = $4 AND v.updated_at > now() - make_interval(mins => $5)",
-            id,
-            version,
-            title,
-            by,
-            VERSION_WINDOW_MINUTES,
-        )
-        .execute(&mut **tx)
-        .await?
-        .rows_affected()
-            == 1;
-    if extended {
+    if !apart && extend_version(tx, id, version, title, by).await? {
         return Ok(());
     }
+    new_version(tx, id, version, title, by).await
+}
+
+/// `record_version`'s first half: their latest version, moved up to
+/// `version`, if it's theirs and recent. (`save_as` does this in its own
+/// statement.)
+async fn extend_version(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    version: &str,
+    title: &str,
+    by: Uuid,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query!(
+        "UPDATE space_doc_versions v SET version = $2, title = $3, updated_at = clock_timestamp()
+         WHERE v.id = (SELECT id FROM space_doc_versions WHERE doc_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)
+           AND v.edited_by = $4 AND v.updated_at > now() - make_interval(mins => $5)",
+        id,
+        version,
+        title,
+        by,
+        VERSION_WINDOW_MINUTES,
+    )
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+/// `record_version`'s second half: a new version (dropping the oldest past
+/// `MAX_VERSIONS`).
+async fn new_version(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    version: &str,
+    title: &str,
+    by: Uuid,
+) -> sqlx::Result<()> {
     // `clock_timestamp`, so a version made in the same transaction as
     // another (a restore after a save) still comes after it.
     sqlx::query!(
@@ -262,37 +295,49 @@ pub(crate) async fn save_as(
     }
     let edit = open.doc.export(ExportMode::updates(&open.opened_at)).map_err(corrupt)?;
     open.head += 1;
-    sqlx::query!(
-        "INSERT INTO space_doc_edits (doc_id, seq, edit, by_user) VALUES ($1, $2, $3, $4)",
+    let value = space_doc::read(&open.doc);
+    let kind = open.kind;
+    let title = kind.title(&value);
+    let version = space_doc::version(&open.doc);
+    // The edit, the row and its latest version (`extend_version`) in one
+    // statement: every push waits on it.
+    let extended = sqlx::query!(
+        r#"WITH edit AS (
+               INSERT INTO space_doc_edits (doc_id, seq, edit, by_user) VALUES ($1, $2, $3, $7)
+           ), doc AS (
+               UPDATE space_docs SET head = $2, title = $4, plain_text = $5, item_ids = $6, size = $8,
+                                     summary = $9, updated_by = $7, updated_at = now()
+               WHERE id = $1
+           )
+           UPDATE space_doc_versions v SET version = $10, title = $4, updated_at = clock_timestamp()
+           WHERE NOT $11 AND v.id = (SELECT id FROM space_doc_versions WHERE doc_id = $1
+                                     ORDER BY created_at DESC, id DESC LIMIT 1)
+             AND v.edited_by = $7 AND v.updated_at > now() - make_interval(mins => $12)"#,
         open.id,
         open.head,
         edit,
-        by,
-    )
-    .execute(&mut **tx)
-    .await?;
-    let value = space_doc::read(&open.doc);
-    let kind = open.kind;
-    sqlx::query!(
-        "UPDATE space_docs SET head = $2, title = $3, plain_text = $4, item_ids = $5, size = $6, summary = $8,
-                               updated_by = $7, updated_at = now()
-         WHERE id = $1",
-        open.id,
-        open.head,
-        kind.title(&value),
+        title,
         kind.plain_text(&value),
         &kind.item_ids(&value),
-        kind.size(&value),
         by,
+        kind.size(&value),
         kind.summary(&value),
+        version,
+        apart,
+        VERSION_WINDOW_MINUTES,
     )
     .execute(&mut **tx)
-    .await?;
+    .await?
+    .rows_affected()
+        == 1;
     open.opened_at = open.doc.oplog_vv();
     if kind.record() {
         mirror(tx, open.id, kind, &value).await?;
     }
-    record_version(tx, open.id, &space_doc::version(&open.doc), &kind.title(&value), by, apart).await
+    if extended {
+        return Ok(());
+    }
+    new_version(tx, open.id, &version, &title, by).await
 }
 
 /// Writes what a record's row keeps of its document (`Kind::record`): a
