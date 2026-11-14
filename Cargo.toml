@@ -93,7 +93,7 @@ members = ["crates/*"]
 # to release (docs/guides/native-apps.md). The server reports it to the apps
 # as the newest (api::app_version), so bump it only in the commit you tag.
 [workspace.package]
-version = "0.5.2"
+version = "0.5.3"
 
 # One version of each dependency for every crate; each crate says which it
 # uses (`dep.workspace = true`) and with which extra features.

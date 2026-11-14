@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "ant"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-api",
  "ant-backend",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "ant-api"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-backend",
  "ant-models",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "ant-backend"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-models",
  "anyhow",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "ant-latex"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-models",
  "anyhow",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "ant-models"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "ant-pdf"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-models",
  "anyhow",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "ant-ui"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-api",
  "ant-models",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "ant-worker"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "ant-backend",
  "anyhow",
