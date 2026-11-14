@@ -525,6 +525,10 @@ struct Store {
     /// read the first time.
     #[cfg(feature = "native")]
     unsent: Option<std::collections::HashSet<Uuid>>,
+    /// Where each board kept here stood when last pulled in the background
+    /// (`disk::marks`), read the first time.
+    #[cfg(feature = "native")]
+    marks: Option<HashMap<Uuid, models::sync::BoardMark>>,
 }
 
 /// The session's documents. `Copy`; without a shell (server rendering)
@@ -820,6 +824,58 @@ impl DeviceDocs {
         };
         if flipped {
             self.changed();
+        }
+    }
+
+    /// Pulls those of `boards` (kept here, not open) that changed since they
+    /// were last pulled here, one at a time, after asking where all of them
+    /// stand in one small request (`api::sync::board_marks`). Each is let
+    /// go of after, unless it's been opened meanwhile. Stops at the first
+    /// that can't be reached: the next check tries again.
+    #[cfg(feature = "native")]
+    async fn check_boards(self, boards: Vec<Uuid>) {
+        if boards.is_empty() {
+            return;
+        }
+        let Ok(marks) = api::sync::board_marks(boards).await else { return };
+        for (board, mark) in marks {
+            let had = self.with_marks(|marks| marks.get(&board).copied()).flatten();
+            if had == Some(mark) {
+                continue;
+            }
+            if !self.pull(board).await {
+                return;
+            }
+            self.keep(board, None);
+            self.with_marks(|marks| {
+                marks.insert(board, mark);
+                disk::save_marks(marks);
+            });
+            self.release(board);
+        }
+    }
+
+    #[cfg(feature = "native")]
+    fn with_marks<R>(self, f: impl FnOnce(&mut HashMap<Uuid, models::sync::BoardMark>) -> R) -> Option<R> {
+        let mut store = self.store?;
+        let mut store = store.try_write().ok()?;
+        Some(f(store.marks.get_or_insert_with(disk::marks)))
+    }
+
+    /// Takes `board` out of memory (it stays on disk), if nothing's using
+    /// it: not open, no sync loop, nothing to send or write.
+    #[cfg(feature = "native")]
+    fn release(self, board: Uuid) {
+        let Some(mut store) = self.store else { return };
+        let Ok(mut store) = store.try_write() else { return };
+        let idle = store.boards.get(&board).is_some_and(|docs| {
+            docs.open.is_empty()
+                && docs.wake.as_ref().is_none_or(UnboundedSender::is_closed)
+                && !docs.unsent()
+                && !docs.index_stale
+        });
+        if idle {
+            store.boards.remove(&board);
         }
     }
 
@@ -1179,4 +1235,48 @@ fn SendUnsent(board: Uuid) -> Element {
         }
     });
     rsx! {}
+}
+
+/// How often, in the apps, the boards kept here but not open are checked
+/// for changes (`DeviceDocs::check_boards`): every `CHECK_MS` and up to as
+/// long again, spread so devices don't ask at once; the first a minute or
+/// so after starting.
+#[cfg(feature = "native")]
+const CHECK_MS: u32 = 5 * 60_000;
+#[cfg(feature = "native")]
+const FIRST_CHECK_MS: u32 = 60_000;
+
+/// The apps' shell: keeps the boards you're on but don't have open close
+/// to the server's, as a file sync would, so switching to one offline
+/// shows it nearly as it is: a check every 5 to 10 minutes, and a pull of
+/// those that changed. No gateway, no list pulls in between.
+#[cfg(feature = "native")]
+#[component]
+pub(crate) fn BackgroundBoards(boards: Vec<Uuid>, open: Option<Uuid>) -> Element {
+    let docs = use_device_docs();
+    // The loop reads the latest, not what it started with.
+    let mut latest = use_hook(|| CopyValue::new((Vec::<Uuid>::new(), None::<Uuid>)));
+    latest.set((boards, open));
+    use_future(move || async move {
+        crate::sleep(FIRST_CHECK_MS / 2 + spread(FIRST_CHECK_MS)).await;
+        loop {
+            let (boards, open) = latest.peek().clone();
+            let kept: Vec<Uuid> = boards
+                .into_iter()
+                .filter(|board| Some(*board) != open && !docs.is_dropped(*board))
+                .take(models::sync::MAX_MARKS)
+                .collect();
+            docs.check_boards(kept).await;
+            crate::sleep(CHECK_MS + spread(CHECK_MS)).await;
+        }
+    });
+    rsx! {}
+}
+
+/// Somewhere from nothing to `ms`, different each time: enough to keep
+/// devices that started together from asking together.
+#[cfg(feature = "native")]
+fn spread(ms: u32) -> u32 {
+    let nanos = u64::from(chrono::Utc::now().timestamp_subsec_nanos());
+    u32::try_from(nanos.wrapping_mul(2_654_435_761) % u64::from(ms.max(1))).unwrap_or(0)
 }

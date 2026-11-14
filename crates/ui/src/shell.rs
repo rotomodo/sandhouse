@@ -369,9 +369,10 @@ fn TabStrip(me: Uuid) -> Element {
 #[cfg(feature = "native")]
 use crate::native::notify::Notifications;
 
-/// The apps send what's left unsent on boards you've left
-/// (`device_docs::BoardSyncs`); only the board that's open is kept in
-/// step (its frame), in the apps as on the website.
+/// Only the board that's open is kept in step (its frame), in the apps as
+/// on the website. The apps also send what's left unsent on boards you've
+/// left (`device_docs::BoardSyncs`), and check the others every few
+/// minutes (`device_docs::BackgroundBoards`).
 #[cfg(feature = "native")]
 #[component]
 fn KeptBoards() -> Element {
@@ -382,7 +383,10 @@ fn KeptBoards() -> Element {
         .map(|mine| mine.boards.iter().map(|board| board.id).collect())
         .unwrap_or_default();
     let open = use_route::<Route>().board_id();
-    rsx! { crate::device_docs::BoardSyncs { boards, open } }
+    rsx! {
+        crate::device_docs::BoardSyncs { boards: boards.clone(), open }
+        crate::device_docs::BackgroundBoards { boards, open }
+    }
 }
 
 #[cfg(not(feature = "native"))]

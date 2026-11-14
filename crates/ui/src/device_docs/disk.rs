@@ -3,16 +3,18 @@
 //! far the server has it) and one `<id>.loro` per document, unsent
 //! changes and all, and `files/`, the pictures and files seen there
 //! (`keep_file`). Gone on sign-out (`wipe`). The boards taken off the
-//! device by hand are listed in `docs/<server>/dropped.json`, and those
-//! with changes not sent yet in `docs/<server>/unsent.json`.
+//! device by hand are listed in `docs/<server>/dropped.json`, those with
+//! changes not sent yet in `unsent.json`, and where each stood when last
+//! pulled in the background in `marks.json`.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
 
 use loro::ExportMode;
+use models::sync::BoardMark;
 use uuid::Uuid;
 
 use super::{Board, index::Index};
@@ -147,38 +149,50 @@ pub(crate) fn kept_file(board: Option<Uuid>, url: &str) -> Option<(String, Vec<u
         .find_map(read)
 }
 
-/// The boards taken off this device by hand.
-pub(super) fn dropped() -> HashSet<Uuid> {
+/// One of this server's small lists (`dropped.json`, `unsent.json`,
+/// `marks.json`); empty if there's none yet.
+fn read_list<T: serde::de::DeserializeOwned + Default>(name: &str) -> T {
     server_dir()
-        .and_then(|dir| fs::read(dir.join("dropped.json")).ok())
+        .and_then(|dir| fs::read(dir.join(name)).ok())
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
-pub(super) fn save_dropped(dropped: &HashSet<Uuid>) {
+fn write_list<T: serde::Serialize>(name: &str, list: &T) {
     let Some(dir) = server_dir() else { return };
     if fs::create_dir_all(&dir).is_ok()
-        && let Ok(json) = serde_json::to_vec(dropped)
+        && let Ok(json) = serde_json::to_vec(list)
     {
-        let _ = fs::write(dir.join("dropped.json"), json);
+        let _ = fs::write(dir.join(name), json);
     }
+}
+
+/// The boards taken off this device by hand.
+pub(super) fn dropped() -> HashSet<Uuid> {
+    read_list("dropped.json")
+}
+
+pub(super) fn save_dropped(dropped: &HashSet<Uuid>) {
+    write_list("dropped.json", dropped);
 }
 
 /// The boards with changes kept here and not sent yet (`unsent`).
 pub(super) fn unsent() -> HashSet<Uuid> {
-    server_dir()
-        .and_then(|dir| fs::read(dir.join("unsent.json")).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    read_list("unsent.json")
 }
 
 pub(super) fn save_unsent(unsent: &HashSet<Uuid>) {
-    let Some(dir) = server_dir() else { return };
-    if fs::create_dir_all(&dir).is_ok()
-        && let Ok(json) = serde_json::to_vec(unsent)
-    {
-        let _ = fs::write(dir.join("unsent.json"), json);
-    }
+    write_list("unsent.json", unsent);
+}
+
+/// Where each board kept here stood when last pulled in the background
+/// (`DeviceDocs::check_boards`).
+pub(super) fn marks() -> HashMap<Uuid, BoardMark> {
+    read_list("marks.json")
+}
+
+pub(super) fn save_marks(marks: &HashMap<Uuid, BoardMark>) {
+    write_list("marks.json", marks);
 }
 
 /// Takes `board`'s folder off this device.

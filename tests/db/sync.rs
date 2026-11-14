@@ -375,3 +375,46 @@ async fn a_websites_pull_brings_contents_only_of_what_it_has_or_opened(pool: PgP
     let everything = actions::sync::pull(&app, board, &[had], &[], true).await.unwrap();
     assert_eq!(everything.states.len(), 6);
 }
+
+#[sqlx::test]
+async fn a_boards_mark_moves_with_its_list_and_its_edits_in_one_query(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let theirs = board_with(&pool, jonah.id, &[]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let app = Actor::app(&state, &signed_in(maya.clone()));
+    let mark = async || {
+        let (marks, sent) = statements(actions::sync::marks(&app, &[board, theirs])).await;
+        let marks = marks.unwrap();
+        assert_eq!(sent, 1, "one query however many boards");
+        // Not on it: left out.
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        marks[0].1
+    };
+
+    let empty = mark().await;
+    let id = decks(&pool, &app, board, study, 1).await[0];
+    let made = mark().await;
+    assert_ne!(made, empty, "a document added");
+
+    // An edit that changes nothing lists show: the edits move, the list
+    // doesn't.
+    let doc = crate::pull_doc(&app, board, id, None).await.unwrap();
+    let copy = space_doc::load(&space_doc::whole(&doc).unwrap()).unwrap();
+    copy.set_peer_id(21).unwrap();
+    let before = copy.oplog_vv();
+    let mut value = space_doc::read(&copy);
+    value["cards"][0]["back"] = json!("changed");
+    space_doc::write(&copy, DECK.shape(), &DECK.parse(value).unwrap()).unwrap();
+    let edit = Bytes(copy.export(ExportMode::updates(&before)).unwrap());
+    assert!(matches!(push_one(&app, board, id, edit, None, None).await, Pushed::Kept { .. }));
+    let typed = mark().await;
+    assert_eq!(typed.list, made.list);
+    assert!(typed.edits > made.edits);
+
+    // Trashed: the list moves.
+    assert!(matches!(push_one(&app, board, id, Bytes(Vec::new()), None, Some(true)).await, Pushed::Kept { .. }));
+    assert!(mark().await.list > typed.list);
+}

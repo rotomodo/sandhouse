@@ -5,14 +5,14 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::sync::{BoardDocs, Known, OpenedDocs, PushDoc, Pushed};
+use models::sync::{BoardDocs, BoardMark, Known, OpenedDocs, PushDoc, Pushed};
 
 #[cfg(feature = "server")]
 use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
-    auth::session::BoardUser,
+    auth::session::{BoardUser, CurrentUser},
     state::AppState,
 };
 
@@ -30,6 +30,13 @@ pub async fn pull_board(
 ) -> Result<BoardDocs, HttpError> {
     let all = all.unwrap_or(true);
     Ok(actions::sync::pull(&Actor::app(&state, &user), board, &known, &wanted, all).await?)
+}
+
+/// Where each of `boards` you're on stands (`BoardMark`): for the apps,
+/// every few minutes, to pull only the boards that changed since.
+#[post("/api/sync/marks", user: CurrentUser, state: Extension<AppState>)]
+pub async fn board_marks(boards: Vec<Uuid>) -> Result<Vec<(Uuid, BoardMark)>, HttpError> {
+    Ok(actions::sync::marks(&Actor::app(&state, &user), &boards).await?)
 }
 
 /// Documents `ids`, opened on a device that has none of them yet: those

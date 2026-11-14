@@ -587,7 +587,13 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   `docs/<server>/<board>/`, so they open and change offline as they
   were when last open. Only the board open is kept in step; one you've
   left with changes not sent yet (listed in `unsent.json`) sends them
-  from the shell (`BoardSyncs`) until they're gone, and nothing more.
+  from the shell (`BoardSyncs`) until they're gone. The rest of your
+  boards are checked every 5 to 10 minutes, like a file sync
+  (`BackgroundBoards`): one small request says where each stands
+  (`api::sync::board_marks`: how often its list changed, and its
+  documents' edit numbers summed), and only those that moved since their
+  mark in `marks.json` are pulled, one at a time, then let go of from
+  memory.
   Changes go up once there's a connection
   (see [Editing together](co-editing.md) and
   [the plan](../plans/document-store.md)). Preferences → "On this

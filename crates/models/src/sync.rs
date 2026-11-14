@@ -19,6 +19,19 @@ pub const MAX_PUSH: usize = 50;
 /// Most documents opened at once (`OpenedDocs`).
 pub const MAX_OPEN: usize = 50;
 
+/// Most boards asked about at once (`api::sync::board_marks`).
+pub const MAX_MARKS: usize = 500;
+
+/// Where a board's documents stand, to tell whether it changed since a
+/// device last pulled it without pulling it (`api::sync::board_marks`):
+/// how many times its list has changed, and the sum of its documents' edit
+/// numbers, which any edit moves. Equal marks, nothing to pull.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoardMark {
+    pub list: i64,
+    pub edits: i64,
+}
+
 /// Documents opened on a device that it doesn't have yet
 /// (`api::sync::open_docs`): each one's `DocMeta` and contents, of those
 /// the reader may see, and nothing else of the board.

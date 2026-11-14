@@ -14,7 +14,7 @@ use crate::db::{self, spaces::Holder};
 use models::{
     board::Permission,
     space_doc,
-    sync::{BoardDocs, DocMeta, Known, MAX_OPEN, MAX_PUSH, OpenedDocs, PushDoc, Pushed},
+    sync::{BoardDocs, BoardMark, DocMeta, Known, MAX_MARKS, MAX_OPEN, MAX_PUSH, OpenedDocs, PushDoc, Pushed},
 };
 
 /// Every document on `board` the actor sees, and the contents of those
@@ -44,6 +44,16 @@ pub async fn pull(
     )
     .await?;
     Ok(BoardDocs { docs, states, more })
+}
+
+/// Where each of `boards` the actor is on stands (`BoardMark`), for an app
+/// to tell which changed since it last pulled them: one query, a few bytes
+/// a board. Boards they aren't on are left out.
+pub async fn marks(actor: &Actor<'_>, boards: &[Uuid]) -> ActionResult<Vec<(Uuid, BoardMark)>> {
+    if boards.len() > MAX_MARKS {
+        return Err(invalid(format!("at most {MAX_MARKS} boards at once")));
+    }
+    Ok(db::sync::marks(&actor.state.db, actor.user, boards).await?)
 }
 
 /// Documents `ids` on `board`, as a device opening them gets them when it

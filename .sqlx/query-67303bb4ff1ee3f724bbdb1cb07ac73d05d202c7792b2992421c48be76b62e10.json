@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.board_id AS \"board!\",\n                  coalesce(l.changes, 0) AS \"list!\",\n                  coalesce((SELECT sum(d.head) FROM space_docs d WHERE d.board_id = m.board_id), 0)::int8 AS \"edits!\"\n           FROM board_members m\n           LEFT JOIN board_doc_lists l ON l.board_id = m.board_id\n           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND m.board_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "board!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "list!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "edits!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "67303bb4ff1ee3f724bbdb1cb07ac73d05d202c7792b2992421c48be76b62e10"
+}

@@ -186,9 +186,10 @@ of file tools for MCP in place of a tool per kind and action.
   pictures are one toggle per board in a settings page that lists each
   board's size: on by default, off for boards whose files pass about
   100 MB. With it off, files once opened stay cached. Built so far: the
-  apps keep every board opened on the device, as it was when last open
-  (only the open one is kept in step, so a board's offline copy is as of
-  when you left it); Preferences → "On this
+  apps keep every board you're on: the open one in step, the others
+  checked every 5 to 10 minutes and pulled when they've changed
+  (`BackgroundBoards`), so an offline copy is at most that far behind;
+  Preferences → "On this
   device" lists each with its size, and "Remove from this device" drops
   it (`DeviceDocs::drop_board`) until it's opened again. Uploaded
   pictures (cards, pages, slides) and LaTeX files seen in the apps are

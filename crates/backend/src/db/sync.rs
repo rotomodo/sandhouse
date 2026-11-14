@@ -8,10 +8,29 @@ use uuid::Uuid;
 
 use models::{
     space_doc::{self, Kind},
-    sync::{DocMeta, DocPlace, Known, PULL_BYTES, Pushed},
+    sync::{BoardMark, DocMeta, DocPlace, Known, PULL_BYTES, Pushed},
 };
 
 use super::space_docs::{self, Place};
+
+/// Each of `boards` that `user` is on, with its mark (`BoardMark`), in one
+/// statement: a row per board, and its documents' edit numbers summed from
+/// `space_docs_board_idx`.
+pub async fn marks(db: &PgPool, user: Uuid, boards: &[Uuid]) -> sqlx::Result<Vec<(Uuid, BoardMark)>> {
+    let rows = sqlx::query!(
+        r#"SELECT m.board_id AS "board!",
+                  coalesce(l.changes, 0) AS "list!",
+                  coalesce((SELECT sum(d.head) FROM space_docs d WHERE d.board_id = m.board_id), 0)::int8 AS "edits!"
+           FROM board_members m
+           LEFT JOIN board_doc_lists l ON l.board_id = m.board_id
+           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND m.board_id = ANY($2)"#,
+        user,
+        boards,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.board, BoardMark { list: row.list, edits: row.edits })).collect())
+}
 
 /// Every document in `spaces` (all on `board`), trashed ones too, so an
 /// app drops or greys them; or with `only`, just those of them.
