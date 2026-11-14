@@ -227,10 +227,10 @@ fn BoardActions(board: Board, guest: bool) -> Element {
         if posting(&board) {
             NewPostButton {
                 board: board.id,
-                class: "button button-ghost button-small",
+                class: "button button-ghost button-small wk-head-button",
                 title: "Write a post about the board on Discover, so people can find it and ask to join",
                 Icon { paths: icon::POSTS, size: 14 }
-                "Post on Discover"
+                span { class: "wk-head-label", "Post on Discover" }
             }
         }
         if let Some(hint) = share_hint(&board, guest) {

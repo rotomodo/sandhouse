@@ -256,7 +256,8 @@
   .wk-doc { padding: 24px var(--gutter) 64px; }
   .wk-title { font-size: 1.625rem; }
   .wk-toolbar { top: var(--topbar-h); margin: 0 0 12px; }
-  .wk-head-label { display: none; }
+  /* Header buttons with a label: just their icon. */
+  .bw-head .wk-head-label { display: none; }
   .wk-icon-button.wk-wide { display: none; }
   .wk-icon-button.wk-narrow { display: grid; }
   .wk-confirm { max-width: 120px; }

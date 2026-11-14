@@ -93,11 +93,13 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
     };
     let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
 
+    // Just the + in a phone's header (`wk-head-label`).
     let new_button = rsx! {
-        button { class: "button button-primary button-small", r#type: "button",
+        button { class: "button button-primary button-small wk-head-button", r#type: "button",
+            title: "New document",
             onclick: add,
             Icon { paths: icon::PLUS, size: 14 }
-            "New document"
+            span { class: "wk-head-label", "New document" }
         }
     };
 
@@ -127,9 +129,11 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
         PaneHeader {
             actions: rsx! {
                 SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| library.set(true),
+                button { class: "button button-ghost button-small wk-head-button", r#type: "button",
+                    title: "References",
+                    onclick: move |_| library.set(true),
                     Icon { paths: icon::BOOK, size: 14 }
-                    "References"
+                    span { class: "wk-head-label", "References" }
                 }
                 if can_edit { {new_button} }
             },

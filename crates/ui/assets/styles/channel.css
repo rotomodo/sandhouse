@@ -579,6 +579,7 @@
   .bw-main:has(.ch-wrap) { height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
   .ch-messages, .ch-thread-scroll { overscroll-behavior: contain; }
   .ch-composer { padding: 8px 12px 10px; border-top: 1px solid var(--border); }
+  .ch-members-word { display: none; }
   .ch-start, .ch-day { margin-left: 12px; margin-right: 12px; }
   .ch-start { padding-left: 12px; padding-right: 12px; }
   .ch-msg { padding-right: 12px; }

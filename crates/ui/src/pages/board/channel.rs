@@ -191,7 +191,9 @@ pub(super) fn ChannelHead(channel: Channel, pins: Option<Element>) -> Element {
         if let Some(count) = count {
             span { class: "ch-members", title: "Only its members see it",
                 Icon { paths: icon::PEOPLE, size: 14 }
-                if count == 1 { "1 member" } else { "{count} members" }
+                "{count}"
+                // Not on phones, for the channel's name's sake.
+                span { class: "ch-members-word", if count == 1 { "member" } else { "members" } }
             }
         }
         {pins}

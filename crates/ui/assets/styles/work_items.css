@@ -526,6 +526,7 @@
 .wi-cycle-filter:hover { border-color: var(--muted); }
 .wi-cycle-filter-on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
 .wi-cycle-filter-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wi-cycle-arrow { display: flex; }
 .wi-cycle-bar {
   display: flex;
   align-items: center;
@@ -690,7 +691,16 @@
    item's properties go under it. */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .wi-add-text { display: none; }
-  .wi-search-input { width: 72px; }
+  /* Search folds to its icon until it's tapped or has something in it. */
+  .wi-search { gap: 0; }
+  .wi-search-input { width: 0; }
+  .wi-search:focus-within .wi-search-input,
+  .wi-search-input:not(:placeholder-shown) { width: 72px; margin-left: 6px; }
+  /* The layouts as one button, to the other. They and the space's ⋯ step
+     aside while a search is typed. */
+  .wi-layout-on { display: none; }
+  .bw-actions:has(.wi-search-input:is(:focus, :not(:placeholder-shown))) :is(.wi-layouts, .page-action) { display: none; }
+  .wi-cycle-arrow { display: none; }
   .wi-filter-bar { padding: 6px 12px; }
   .wi-cycle-filter-text { display: none; }
   .wi-add-button { width: 28px; padding: 0; }
