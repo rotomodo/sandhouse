@@ -16,7 +16,8 @@ second doc of a new kind shows up.
   - [Streaming documents' edits](plans/doc-stream.md): each server sends
     a document's edits to its connections that have it open, as they
     commit, instead of every client pulling the board; with diagrams,
-    and how far `NOTIFY` and then Redis take it.
+    and how far `NOTIFY` and then Redis take it. Built on the
+    `doc-stream` branch.
 
 - `guides/`: step-by-step checklists for recurring changes.
   - [The workspace](guides/workspace.md): the crates (`models`,

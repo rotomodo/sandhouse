@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM space_doc_edits WHERE doc_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87f80498d9f6a4dc2e889c2f3a430a242ed12bebd90d5e91c3188900a571cf80"
+}

@@ -96,8 +96,11 @@ the item's body (`WORK_ITEM`):
   `Kind::record`). A compile reads the document's files.
 - **`fold`** (every minute in `backend::jobs`, `db::space_docs::fold`)
   puts a log longer than `FOLD_AFTER` into the snapshot.
-- **Hearing about edits:** `Topic::BoardDocs` for any of a board's
-  documents; the board's sync pulls when it hears it. A LaTeX document's
+- **Hearing about edits:** the gateway brings the edits of the documents
+  open on the device as they're made (`device_docs::use_doc_stream`,
+  docs/plans/doc-stream.md); `Topic::BoardList` says the board's list
+  changed, and the board's sync pulls it, with the documents not open.
+  A LaTeX document's
   uploads and compiles are `Topic::Latex`, a work item's row
   `Topic::WorkItem`.
 - **What the editor doesn't type** is a change to the device's copy like

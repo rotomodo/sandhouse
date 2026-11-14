@@ -26,6 +26,7 @@ mod channel_files;
 mod channels;
 mod diagrams;
 mod direct;
+mod doc_stream;
 mod discover;
 mod email_verifications;
 mod embed_jobs;

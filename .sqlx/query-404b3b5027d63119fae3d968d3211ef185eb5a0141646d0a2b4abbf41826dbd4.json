@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE space_docs SET folded = head WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "404b3b5027d63119fae3d968d3211ef185eb5a0141646d0a2b4abbf41826dbd4"
+}

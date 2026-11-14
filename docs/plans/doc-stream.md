@@ -1,5 +1,10 @@
 # Streaming documents' edits over the gateway
 
+Built on the `doc-stream` branch (migration `20261218000001`): the bus
+(`backend::bus`), a connection's open documents (`backend::doc_stream`),
+the client's half in `ui::gateway` and `ui::device_docs`
+(`use_doc_stream`). Redis is the "later" below, not built.
+
 Today the gateway says only that *something* on a board changed
 (`Topic::BoardDocs`), and every client with the board open pulls the
 board's whole list to find out what: every burst of typing anywhere, in
@@ -30,7 +35,7 @@ flowchart LR
     B2 --> R2{"Registry"}
     R1 -- no --> X1[nothing]
     R1 -- "yes, edit inline" --> F1[fan out]
-    R1 -- "yes, edit too big" --> C1[(edit cache)] -- "miss: one read" --> E
+    R1 -- "yes, edit too big" --> C1["read it once<br/>(for all here)"] --> E
     C1 --> F1
     F1 --> W1[tab: doc open] & W2[tab: doc open]
     R2 -- yes --> F2[fan out] --> W3[app: doc open]
@@ -66,7 +71,7 @@ sequenceDiagram
     G->>P: edit 45 (once, cached)
     G-->>T: EditChunk 1/10 … 10/10, between other messages
     Note over T: gets 47 while at 45: a gap
-    T->>T: catch up: open again at 45 (or pull)
+    T->>P: fetch agh3 (open_docs, HTTP), as before
 ```
 
 ## What each side keeps
@@ -78,13 +83,15 @@ sequenceDiagram
   nearly every edit reaches the servers inside its notice, with no read.
   Notices arrive in commit order, and a document's saves take turns on
   its row, so a document's edits arrive in `seq` order.
-- **The registry** (per server): document → the connections with it
-  open. The bus reads a too-big edit once, when someone here has the
-  document open, into a bounded cache of recent edits by (document,
-  `seq`), and sends it to the connections. Cached edits never go wrong:
-  edits are written once and never changed, folding only deletes old ones
-  (a copy still imports), and importing one twice does nothing. A miss is
-  a read, never a wrong answer.
+- **The registry** (per server, `Bus::open_doc`): the documents its
+  connections have open, with how many have each. The bus passes on only
+  those documents' edits, one notice at a time, so in commit order; one
+  too big for its notice it reads once, for every connection here (a
+  read only ever repeats per server, never per viewer). Copies of edits
+  never go wrong: edits are written once and never changed, folding only
+  deletes old ones (a copy still imports), and importing one twice does
+  nothing. So a cache of recent edits, if catch-ups ever need one, can
+  only miss, never be wrong; none is built yet.
 - **A connection** sends `Edits { board, doc, edits: [(seq, bytes)] }`
   for its open documents; one bigger than 32 KB goes as `EditChunk`s,
   sent between its other messages, so a paste doesn't hold up the rest.
@@ -95,10 +102,13 @@ sequenceDiagram
   (`BoardNav`: members, spaces, who's in them), dropping what's no longer
   visible.
 - **The device** imports edits in order: `seq` is its `head + 1`, it
-  applies and moves on; at or below `head`, it skips it; past that, a gap
-  (a notice lost), it catches up by opening the document again at `head`.
-  The device updates the document's list entry (title, size, summary)
-  from the document itself, as it does for its own changes.
+  applies and moves on; at or below `head` (its own, heard back, or
+  already pulled), it skips it; past that, a gap (a notice lost), it
+  fetches the document as it would one not here (`open_docs`), as it
+  does for `Behind` (folded away since the edit it had, or a catch-up
+  over 1 MiB). The device updates the document's list entry (title,
+  size, summary) from the document itself, as it does for its own
+  changes.
 
 ## The list
 
@@ -115,24 +125,42 @@ edits on that pull, or when opened (opening sends the edit it's at).
 
 ## How far it goes
 
-1000 people with 3 documents open each is at most 3000 open documents.
-At a fifth of them typing, a burst every 0.3–1 s, that's 300–600 edits a
-second, each a notice of a few hundred bytes heard by every server: well
-inside what Postgres's `NOTIFY` and two app servers handle, with no
-database reads for typing at all.
+1000 people with 3 documents open each is at most 3000 open documents
+(fewer: people share them). Pushes go every 300 ms at most per device
+(`PUSH_MS`), so at a fifth of them typing that's 300–700 edits a second,
+each a notice of a few hundred bytes heard by every server: within what
+`NOTIFY` and two app servers handle, with no database reads for typing.
 
-`NOTIFY` stops scaling first in two ways: every commit that notifies
-takes one global lock (a ceiling in the low thousands a second), and
-every server hears every notice. Past that, the notices move to Redis
-(prod already runs one, unused; or a small managed one) with a channel
-per document, which each server subscribes to only while one of its
-connections has the document open: 3000 open documents is at most 6000
-subscriptions across two servers, a couple of MB; Redis keeps millions.
-The trigger stays the source (every way in is covered), feeding Redis
-through one relay; the registry, cache and fan-out don't change.
+`NOTIFY` stops first, in two ways: every commit that notifies takes one
+lock across the database (a ceiling in the low thousands of notifying
+commits a second, shared with every other notice), and every server hears
+every notice, open here or not. Past that, the notices move to Redis
+pub/sub, a channel per document (`doc:{id}`), which a server subscribes
+to while one of its connections has the document open and drops after.
+
+How small a channel is: Redis keeps one entry per (channel, subscriber
+connection) in its hash of channels, and one per channel in that
+connection's own set: on the order of 100–200 bytes each, and nothing
+at all for a channel nobody subscribes to; messages aren't stored, only
+passed on. All of a server's subscriptions go over one connection, so
+3000 open documents is at most 6000 entries across two servers, about a
+megabyte. A small Redis (prod's container is capped at 256 MB; the
+smallest managed one is 1 GB) keeps millions of channels; what limits it
+first is publishes, each a hash lookup and a write per subscribed
+server, tens of thousands a second on one core: some 50 times the
+typing above.
+
+Prod already runs a Redis container, used by nothing yet (only
+`/isalive` pings it), with `maxmemory-policy noeviction` and AOF on,
+which pub/sub doesn't need but doesn't mind. It's enough to start; a
+managed one is for when the app servers spread past the droplet. The
+trigger stays the source either way (every way in is covered), feeding
+Redis through one relay that `LISTEN`s and publishes; the registry,
+catch-up and fan-out don't change.
 
 ## Not in this
 
+- A cache of recent edits for catch-ups (see the registry above).
 - Not sending a connection's own edits back to it (harmless: importing
   them changes nothing).
 - Cursors and selections on pages (the registry already knows who has a

@@ -813,6 +813,14 @@ pub async fn value_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Value>> {
     Ok(values_of(db, &[id]).await?.pop().map(|(_, value)| value))
 }
 
+/// Edit `seq` of document `doc`, as saved; `None` once it's folded into the
+/// snapshot (or there's no such edit).
+pub async fn edit(db: &PgPool, doc: Uuid, seq: i64) -> sqlx::Result<Option<Vec<u8>>> {
+    sqlx::query_scalar!("SELECT edit FROM space_doc_edits WHERE doc_id = $1 AND seq = $2", doc, seq)
+        .fetch_optional(db)
+        .await
+}
+
 /// `value_of` for each of `ids` there is, in one statement (each
 /// snapshot with its edits, as in `states`), in no particular order.
 pub async fn values_of(db: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<(Uuid, Value)>> {
