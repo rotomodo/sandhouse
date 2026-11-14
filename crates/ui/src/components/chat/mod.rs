@@ -79,9 +79,9 @@ const REACTION_PICKER: &str = "ch-react";
 /// (a board's), which a message's bar opens when there's `onitem`.
 pub(crate) const TO_ITEM: &str = "ch-to-item";
 
-/// What scrolls the messages: the list itself on wide screens (and in a
-/// direct chat), the whole page on a phone's board (see `channel.css`).
-/// Each script below starts with it.
+/// What scrolls the messages: the list itself (see `channel.css`), or the
+/// window should the list not be holding them in. Each script below starts
+/// with it.
 macro_rules! scroller_js {
     ($body:literal) => {
         concat!(

@@ -465,7 +465,8 @@ button.bw-link { width: 100%; border: 0; background: none; font: inherit; font-s
 /* Phones: one thing at a time. What's open (the overview, a channel, a
    space, a page) gets the whole screen: only its own header, with the way
    to the board's nav on the left and Messages and the inbox on the right.
-   The window scrolls it, rather than it scrolling itself.
+   The window scrolls it, rather than it scrolling itself (but a chat,
+   whose messages scroll above its box: channel.css).
    The nav is a drawer under it, as Slack's and Discord's apps have: the
    board's top bar and the side panel with what's open lit up, fixed in
    place. Opening it (data-view="nav",
@@ -474,9 +475,9 @@ button.bw-link { width: 100%; border: 0; background: none; font: inherit; font-s
    does, so both show). Ionic's iOS menu curve. */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   body:has(.bw) {
-    /* What the bars' heights feed: sticky offsets, full-height panes, the
-       channel composer's spot. The pane covers the bars, so only the status
-       bar strip and the home indicator's. */
+    /* What the bars' heights feed: sticky offsets, full-height panes. The
+       pane covers the bars, so only the status bar strip and the home
+       indicator's. */
     --topbar-h: calc(44px + var(--safe-top));
     --bottom-h: var(--safe-bottom);
     --drawer-ease: cubic-bezier(0.32, 0.72, 0, 1);

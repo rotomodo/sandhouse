@@ -129,8 +129,6 @@
   .dm-shell[data-view="thread"] .dm-side { display: none; }
   .dm-side { border-right: 0; }
   .dm-back { display: block; }
-  .dm-main .ch-messages, .dm-main .ch-thread-scroll { overflow-y: auto; }
-  .dm-main .ch-composer { position: static; }
 }
 
 /* As buttons, in the side panel's list. */
