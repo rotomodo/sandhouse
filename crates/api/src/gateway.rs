@@ -53,7 +53,7 @@ async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, 
                 deadline = Instant::now() + timeout;
                 match msg {
                     Ok(ToGateway::Subscribe { topics: wanted }) => {
-                        let allowed = backend::gateway::allowed(&state, me, wanted).await;
+                        let allowed = backend::gateway::allowed(&state, me, wanted, &topics).await;
                         let new: Vec<_> = allowed.iter().filter(|topic| !topics.contains(*topic)).copied().collect();
                         // What the client fetched just before it heard
                         // these may have missed a change: says which did.

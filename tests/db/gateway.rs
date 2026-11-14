@@ -218,7 +218,7 @@ async fn you_only_hear_about_what_you_could_read(pool: PgPool) {
         Topic::Inbox(jonah.id),
         Topic::Channel(Uuid::new_v4()),
     ];
-    let mayas = gateway::allowed(&state, maya.id, all.clone()).await;
+    let mayas = gateway::allowed(&state, maya.id, all.clone(), &HashSet::new()).await;
     assert_eq!(
         mayas,
         [
@@ -232,7 +232,7 @@ async fn you_only_hear_about_what_you_could_read(pool: PgPool) {
         "her board, her own private space, her conversation, her badges; nothing that isn't there"
     );
     // Jonah isn't on the board.
-    let jonahs = gateway::allowed(&state, jonah.id, all).await;
+    let jonahs = gateway::allowed(&state, jonah.id, all, &HashSet::new()).await;
     assert_eq!(jonahs, [Topic::Conversation(chat), Topic::Conversation(theirs), Topic::Inbox(jonah.id)]);
 }
 
@@ -246,8 +246,30 @@ async fn subscriptions_are_capped_and_repeats_dropped(pool: PgPool) {
         let channel = channels::create(&pool, board, ChannelKind::Text, &format!("room-{n}")).await.unwrap();
         wanted.push(Topic::Channel(channel.id));
     }
-    let allowed = gateway::allowed(&state, maya.id, wanted.clone()).await;
+    let allowed = gateway::allowed(&state, maya.id, wanted.clone(), &HashSet::new()).await;
     assert_eq!(allowed.len(), MAX_TOPICS);
     assert_eq!(allowed[0], Topic::Inbox(maya.id), "in the order asked");
     assert_eq!(allowed[1..], wanted[2..MAX_TOPICS + 1], "the repeat taken out");
+}
+
+#[sqlx::test]
+async fn resubscribing_checks_only_whats_new(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let state = state(&pool);
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let rooms = channels::list(&pool, board).await.unwrap();
+    let (general, other) = (Topic::Channel(rooms[0].id), Topic::Channel(rooms[1].id));
+    let first = gateway::allowed(&state, maya.id, vec![Topic::BoardNav(board), general], &HashSet::new()).await;
+    let heard: HashSet<Topic> = first.iter().copied().collect();
+
+    // A page change sends the whole set again: what's heard isn't checked.
+    let (again, sent) =
+        crate::statements(gateway::allowed(&state, maya.id, vec![Topic::BoardNav(board), general], &heard)).await;
+    assert_eq!(again, first);
+    assert_eq!(sent, 0);
+    let (more, sent) =
+        crate::statements(gateway::allowed(&state, maya.id, vec![Topic::BoardNav(board), general, other], &heard))
+            .await;
+    assert_eq!(more, [Topic::BoardNav(board), general, other]);
+    assert!(sent > 0, "the new one is checked");
 }

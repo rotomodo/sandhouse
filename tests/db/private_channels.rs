@@ -38,9 +38,9 @@ async fn only_its_members_find_a_private_channel(pool: PgPool) {
     // Only its members hear about its messages, or see them in the inbox.
     let state = state(&pool);
     assert!(
-        gateway::allowed(&state, jonah.id, vec![Topic::Channel(leads.id)]).await.contains(&Topic::Channel(leads.id))
+        gateway::allowed(&state, jonah.id, vec![Topic::Channel(leads.id)], &Default::default()).await.contains(&Topic::Channel(leads.id))
     );
-    assert!(gateway::allowed(&state, priya.id, vec![Topic::Channel(leads.id)]).await.is_empty());
+    assert!(gateway::allowed(&state, priya.id, vec![Topic::Channel(leads.id)], &Default::default()).await.is_empty());
     channels::send(&pool, leads.id, maya.id, "plan", &[]).await.unwrap().unwrap();
     assert!(inbox::busy_channels(&pool, jonah.id).await.unwrap().iter().any(|busy| busy.channel_id == leads.id));
     assert!(inbox::busy_channels(&pool, priya.id).await.unwrap().is_empty());

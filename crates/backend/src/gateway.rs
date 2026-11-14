@@ -15,15 +15,19 @@ use crate::{
 };
 
 /// The topics out of `wanted` that `me` may hear about: no repeats, at most
-/// `MAX_TOPICS`, in the order asked.
-pub async fn allowed(state: &AppState, me: Uuid, wanted: Vec<Topic>) -> Vec<Topic> {
+/// `MAX_TOPICS`, in the order asked. Those in `heard` (what the connection
+/// hears already, checked when first asked for) aren't checked again: a
+/// page change resends the whole set, and only what's new to it costs
+/// queries. Losing access to what's heard stops nothing but notices that
+/// it changed, which the page then can't fetch.
+pub async fn allowed(state: &AppState, me: Uuid, wanted: Vec<Topic>, heard: &HashSet<Topic>) -> Vec<Topic> {
     let mut seen = HashSet::new();
     let mut topics = Vec::new();
     for topic in wanted {
         if topics.len() == MAX_TOPICS {
             break;
         }
-        if seen.insert(topic) && may_hear(state, me, topic).await {
+        if seen.insert(topic) && (heard.contains(&topic) || may_hear(state, me, topic).await) {
             topics.push(topic);
         }
     }
