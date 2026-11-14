@@ -29,8 +29,10 @@
 //! saying). Others' edits of the documents open here come over the
 //! gateway as they're made (`use_doc_stream`; docs/plans/doc-stream.md);
 //! the rest come with the pull, or when they're opened. The apps keep
-//! every board you're on in step (`BoardSyncs`, in the shell), on disk
-//! (`disk`), so they open, and can be changed, with no connection. The
+//! the boards opened on the device on disk (`disk`), so they open, and can
+//! be changed, with no connection, as they were when last open; only the
+//! board you're working in is kept in step, and in the shell
+//! (`BoardSyncs`) those with changes not sent yet send them. The
 //! website keeps the open board's in memory, and what's unsent in the
 //! browser's storage (`browser`) until it's sent. Both keep it in one
 //! format (`index`), written after each change (`DeviceDocs::keep`).
@@ -182,6 +184,12 @@ struct Board {
 }
 
 impl Board {
+    /// Whether anything here is still to go to the server: edits, documents
+    /// made here, moves or the trash.
+    fn unsent(&self) -> bool {
+        self.held.values().any(Held::unsent) || !self.pending.is_empty()
+    }
+
     /// Notes for the disk that document `id` changed (or, for `None`, only
     /// what the index holds).
     fn touch(&mut self, id: Option<Uuid>) {
@@ -513,6 +521,10 @@ struct Store {
     /// in step until they're opened again.
     #[cfg(feature = "native")]
     dropped: Option<std::collections::HashSet<Uuid>>,
+    /// Boards with changes kept on disk and not sent yet (`disk::unsent`),
+    /// read the first time.
+    #[cfg(feature = "native")]
+    unsent: Option<std::collections::HashSet<Uuid>>,
 }
 
 /// The session's documents. `Copy`; without a shell (server rendering)
@@ -576,9 +588,9 @@ impl DeviceDocs {
     /// apps, and on the website what's unsent, in the browser's storage,
     /// for `user`.
     fn keep(self, board: Uuid, user: Option<Uuid>) {
-        self.with(board, |into| {
+        let unsent = self.with(board, |into| {
             if !std::mem::take(&mut into.index_stale) {
-                return;
+                return None;
             }
             #[cfg(feature = "native")]
             {
@@ -589,7 +601,15 @@ impl DeviceDocs {
             if let Some(user) = user {
                 browser::save(user, board, into);
             }
+            Some(into.unsent())
         });
+        // The apps send what's left once you've gone (`BoardSyncs`).
+        #[cfg(feature = "native")]
+        if let Some(Some(unsent)) = unsent {
+            self.note_unsent(board, unsent);
+        }
+        #[cfg(not(feature = "native"))]
+        let _ = unsent;
     }
 
     /// Every document on `board` you see, trashed ones too, with those made
@@ -781,8 +801,35 @@ impl DeviceDocs {
     ) -> Option<R> {
         let mut store = self.store?;
         let mut store = store.try_write().ok()?;
-        let Store { boards, dropped } = &mut *store;
+        let Store { boards, dropped, .. } = &mut *store;
         Some(f(boards, dropped.get_or_insert_with(disk::dropped)))
+    }
+
+    /// Notes whether `board` has changes not sent yet, on disk too.
+    #[cfg(feature = "native")]
+    fn note_unsent(self, board: Uuid, unsent: bool) {
+        let Some(mut store) = self.store else { return };
+        let flipped = {
+            let Ok(mut store) = store.try_write() else { return };
+            let boards = store.unsent.get_or_insert_with(disk::unsent);
+            let flipped = if unsent { boards.insert(board) } else { boards.remove(&board) };
+            if flipped {
+                disk::save_unsent(boards);
+            }
+            flipped
+        };
+        if flipped {
+            self.changed();
+        }
+    }
+
+    /// The boards with changes kept here and not sent yet.
+    #[cfg(feature = "native")]
+    fn unsent_boards(self) -> Vec<Uuid> {
+        self.track();
+        let Some(mut store) = self.store else { return Vec::new() };
+        let Ok(mut store) = store.try_write() else { return Vec::new() };
+        store.unsent.get_or_insert_with(disk::unsent).iter().copied().collect()
     }
 
     fn open(self, board: Uuid, id: Uuid) {
@@ -981,10 +1028,10 @@ fn use_opened(board: Uuid, id: Uuid) -> DeviceDocs {
 }
 
 /// Keeps `board`'s documents in step with the server while the component
-/// is there (the open board's frame, and in the apps `BoardSyncs`), all of
-/// them: the apps keep them on disk, the website in memory, with what's
-/// unsent in the browser's storage. What's left unsent on the way out goes
-/// then.
+/// is there (the open board's frame): the apps keep them all on disk, the
+/// website those opened in memory, with what's unsent in the browser's
+/// storage. What's left unsent on the way out goes then (and in the apps,
+/// if it can't, later: `BoardSyncs`).
 pub(crate) fn use_board_sync(board: Uuid) {
     let docs = use_device_docs();
     let watch = crate::gateway::use_topic(Some(Topic::BoardList(board)));
@@ -1021,10 +1068,7 @@ pub(crate) fn use_board_sync(board: Uuid) {
                 return;
             }
             let (dirty, wanted, relist) = docs
-                .with(board, |board| {
-                    let unsent = board.held.values().any(Held::unsent) || !board.pending.is_empty();
-                    (board.dirty || unsent, board.wanted, board.relist)
-                })
+                .with(board, |board| (board.dirty || board.unsent(), board.wanted, board.relist))
                 .unwrap_or_default();
             // A page opened: just its documents, before anything else.
             if wanted {
@@ -1096,25 +1140,43 @@ async fn nap(ms: u32, woken: &mut UnboundedReceiver<()>) {
     while woken.try_recv().is_ok() {}
 }
 
-/// The apps' shell: keeps every board you're on in step on this device
-/// (`use_board_sync`), but the one open, which its frame does, and those
-/// taken off it by hand until they're opened again.
+/// The apps' shell: sends what's left unsent on boards you've left (made
+/// offline, say), each until it's gone, but on the board open, which its
+/// frame keeps in step, and those taken off the device by hand. Only that
+/// board is kept in step: others show what they had when last open, and
+/// catch up when opened.
 #[cfg(feature = "native")]
 #[component]
 pub(crate) fn BoardSyncs(boards: Vec<Uuid>, open: Option<Uuid>) -> Element {
     let docs = use_device_docs();
-    docs.track();
-    let kept: Vec<Uuid> = boards.into_iter().filter(|board| Some(*board) != open && !docs.is_dropped(*board)).collect();
+    let unsent = docs.unsent_boards();
+    let left: Vec<Uuid> = boards
+        .into_iter()
+        .filter(|board| Some(*board) != open && unsent.contains(board) && !docs.is_dropped(*board))
+        .collect();
     rsx! {
-        for board in kept {
-            BoardSync { key: "{board}", board }
+        for board in left {
+            SendUnsent { key: "{board}", board }
         }
     }
 }
 
+/// Sends `board`'s unsent changes until there are none, then stops: no
+/// pulls, no gateway, for a board nobody's looking at.
 #[cfg(feature = "native")]
 #[component]
-fn BoardSync(board: Uuid) -> Element {
-    use_board_sync(board);
+fn SendUnsent(board: Uuid) -> Element {
+    let docs = use_device_docs();
+    use_future(move || async move {
+        loop {
+            if docs.with(board, |board| board.unsent()) != Some(true) {
+                docs.note_unsent(board, false);
+                return;
+            }
+            let reached = docs.push(board).await;
+            docs.keep(board, None);
+            crate::sleep(if reached { PUSH_MS } else { OFFLINE_PULL_MS }).await;
+        }
+    });
     rsx! {}
 }

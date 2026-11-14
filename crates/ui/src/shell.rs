@@ -369,9 +369,9 @@ fn TabStrip(me: Uuid) -> Element {
 #[cfg(feature = "native")]
 use crate::native::notify::Notifications;
 
-/// The apps keep every board you're on in step on this device
-/// (`device_docs::BoardSyncs`), so it's all there before you go offline;
-/// the website only the board that's open (its frame).
+/// The apps send what's left unsent on boards you've left
+/// (`device_docs::BoardSyncs`); only the board that's open is kept in
+/// step (its frame), in the apps as on the website.
 #[cfg(feature = "native")]
 #[component]
 fn KeptBoards() -> Element {

@@ -581,11 +581,14 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   not the web view's `localStorage`, which isn't sure to outlast the app.
   The website keeps them in `localStorage`. New things like that should
   go through `stored` too.
-- **Every board's documents** (`ui::device_docs`): pages, folders,
-  LaTeX documents, work items' bodies, decks, quizzes, diagrams and
-  slides, kept whole in the data folder's `docs/<server>/<board>/` and
-  synced from the shell for every board you're on (`BoardSyncs`), so
-  they open and change offline; changes go up once there's a connection
+- **The documents of the boards you've opened** (`ui::device_docs`):
+  pages, folders, LaTeX documents, work items' bodies, decks, quizzes,
+  diagrams and slides, kept whole in the data folder's
+  `docs/<server>/<board>/`, so they open and change offline as they
+  were when last open. Only the board open is kept in step; one you've
+  left with changes not sent yet (listed in `unsent.json`) sends them
+  from the shell (`BoardSyncs`) until they're gone, and nothing more.
+  Changes go up once there's a connection
   (see [Editing together](co-editing.md) and
   [the plan](../plans/document-store.md)). Preferences → "On this
   device" lists each board with its size, to remove it from the device

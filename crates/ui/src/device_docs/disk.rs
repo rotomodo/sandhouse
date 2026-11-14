@@ -3,7 +3,8 @@
 //! far the server has it) and one `<id>.loro` per document, unsent
 //! changes and all, and `files/`, the pictures and files seen there
 //! (`keep_file`). Gone on sign-out (`wipe`). The boards taken off the
-//! device by hand are listed in `docs/<server>/dropped.json`.
+//! device by hand are listed in `docs/<server>/dropped.json`, and those
+//! with changes not sent yet in `docs/<server>/unsent.json`.
 
 use std::{
     collections::HashSet,
@@ -160,6 +161,23 @@ pub(super) fn save_dropped(dropped: &HashSet<Uuid>) {
         && let Ok(json) = serde_json::to_vec(dropped)
     {
         let _ = fs::write(dir.join("dropped.json"), json);
+    }
+}
+
+/// The boards with changes kept here and not sent yet (`unsent`).
+pub(super) fn unsent() -> HashSet<Uuid> {
+    server_dir()
+        .and_then(|dir| fs::read(dir.join("unsent.json")).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn save_unsent(unsent: &HashSet<Uuid>) {
+    let Some(dir) = server_dir() else { return };
+    if fs::create_dir_all(&dir).is_ok()
+        && let Ok(json) = serde_json::to_vec(unsent)
+    {
+        let _ = fs::write(dir.join("unsent.json"), json);
     }
 }
 

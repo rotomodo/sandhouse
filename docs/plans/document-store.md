@@ -126,9 +126,11 @@ of file tools for MCP in place of a tool per kind and action.
   it brings (`db::space_docs::states`), and it brings about 2 MiB at most,
   open ones first.
   An editor's quiet status line says "Not sent yet" while its changes
-  wait for the server. The apps keep every board's documents, on disk
-  (`docs/<server>/<board>/`, gone on sign-out), each board synced from
-  the shell (`BoardSyncs`); the website keeps the open board's list and
+  wait for the server. The apps keep the documents of every board
+  opened on the device, on disk (`docs/<server>/<board>/`, gone on
+  sign-out), but keep only the open board in step (a board left with
+  changes unsent sends them from the shell, `BoardSyncs`); the website
+  keeps the open board's list and
   the documents opened there (its pulls ask for no others' contents), in
   memory, and what's unsent in the browser's storage too
   (`device_docs::browser`, only until it's sent, and gone on sign-out),
@@ -184,7 +186,9 @@ of file tools for MCP in place of a tool per kind and action.
   pictures are one toggle per board in a settings page that lists each
   board's size: on by default, off for boards whose files pass about
   100 MB. With it off, files once opened stay cached. Built so far: the
-  apps keep and sync every board you're on; Preferences → "On this
+  apps keep every board opened on the device, as it was when last open
+  (only the open one is kept in step, so a board's offline copy is as of
+  when you left it); Preferences → "On this
   device" lists each with its size, and "Remove from this device" drops
   it (`DeviceDocs::drop_board`) until it's opened again. Uploaded
   pictures (cards, pages, slides) and LaTeX files seen in the apps are
