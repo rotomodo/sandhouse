@@ -37,6 +37,13 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+/// How often, at most, the shell checks who you are again as you move
+/// between pages.
+const ME_EVERY_MS: u32 = 60_000;
+/// How long you stay on a page in a board before it's noted, on the
+/// server, as where you were.
+const PLACE_AFTER_MS: u32 = 2_000;
+
 use crate::{
     Route,
     cache::{Cache, Key, provide_cache, use_cache, use_cached},
@@ -107,10 +114,16 @@ impl MyBoardsState {
         if same {
             return;
         }
+        // Told once you've stayed a moment, so hopping through pages is one
+        // write, for where you stopped.
         spawn({
             let path = path.clone();
             async move {
-                let _ = api::boards::record_place(id, path).await;
+                crate::sleep(PLACE_AFTER_MS).await;
+                let still = boards.peek().as_ref().is_some_and(|mine| mine.place(id) == Some(&path));
+                if still {
+                    let _ = api::boards::record_place(id, path).await;
+                }
             }
         });
         if let Some(mine) = boards.write().as_mut() {
@@ -247,13 +260,20 @@ pub fn Shell() -> Element {
     let my_boards = use_context_provider(|| MyBoardsState { boards });
     let mut me = use_signal(|| initial_me);
     use_context_provider(|| Me(me));
-    // Checked again on each new page, in the background: a new name or
-    // avatar, or an email confirmed in another tab, shows up as you go.
-    // Signed out meanwhile (the session ran out), nothing kept is yours
-    // any more.
+    // Checked again on a new page (at most every `ME_EVERY_MS`), in the
+    // background: a new name or avatar, or an email confirmed in another
+    // tab, shows up as you go. Signed out meanwhile (the session ran out),
+    // nothing kept is yours any more.
     let route = use_route::<Route>();
+    // Just fetched with the shell, unless that's the kept copy.
+    let mut checked = use_hook(|| CopyValue::new(if stale { 0 } else { chrono::Utc::now().timestamp_millis() }));
     use_effect(use_reactive!(|route| {
         let _ = route;
+        let now = chrono::Utc::now().timestamp_millis();
+        if now - *checked.peek() < i64::from(ME_EVERY_MS) {
+            return;
+        }
+        checked.set(now);
         spawn(async move {
             let Ok(fresh) = api::current_user().await else { return };
             // Signed out (on the website, the page loads again after it):
@@ -270,8 +290,8 @@ pub fn Shell() -> Element {
             }
         });
     }));
-    // Shown from the cache: your boards may have changed too. (The counts
-    // follow when the gateway connects.)
+    // Shown from the cache: your boards may have changed too (and the
+    // counts, `provide_panels`).
     use_hook(move || {
         if stale {
             my_boards.refresh();
@@ -292,7 +312,7 @@ pub fn Shell() -> Element {
     provide_feed_memory();
     use_context_provider(|| Trail { prev: Signal::new(None) });
     // Messages and the inbox on wide screens, and the top bar's dots.
-    let panels = provide_panels(counts, me.peek().as_ref().map(|me| me.id));
+    let panels = provide_panels(counts, stale, me.peek().as_ref().map(|me| me.id));
     // What's shown is what's kept, while signed in.
     use_effect(move || {
         let kept = (boards(), me(), (panels.counts)());

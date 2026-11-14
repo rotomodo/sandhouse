@@ -46,12 +46,18 @@ async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, 
     let mut deadline = Instant::now() + timeout;
     loop {
         let waiting = docs.has_outgoing();
+        // What follows the reply: newly heard topics' recent changes.
+        let mut then = Vec::new();
         let reply = tokio::select! {
             msg = socket.recv() => {
                 deadline = Instant::now() + timeout;
                 match msg {
                     Ok(ToGateway::Subscribe { topics: wanted }) => {
                         let allowed = backend::gateway::allowed(&state, me, wanted).await;
+                        let new: Vec<_> = allowed.iter().filter(|topic| !topics.contains(*topic)).copied().collect();
+                        // What the client fetched just before it heard
+                        // these may have missed a change: says which did.
+                        then = state.bus.changed_within(&new).into_iter().map(|topic| FromGateway::Changed { topic }).collect();
                         topics = allowed.iter().copied().collect();
                         FromGateway::Subscribed { topics: allowed }
                     }
@@ -83,8 +89,10 @@ async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, 
             // Gone quiet: the browser's tab closed without saying so.
             () = sleep_until(deadline) => return,
         };
-        if socket.send(reply).await.is_err() {
-            return;
+        for msg in std::iter::once(reply).chain(then) {
+            if socket.send(msg).await.is_err() {
+                return;
+            }
         }
     }
 }

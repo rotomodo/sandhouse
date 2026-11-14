@@ -727,7 +727,7 @@ fn AddSubItem(state: SubItemsState, list: Uuid) -> Element {
 /// Where to move a sub-item: a todo board on this board (this one first),
 /// then one of its work items, found by typing part of its title or number.
 #[component]
-fn MoveDialog(state: SubItemsState, space: Uuid, subitem: Option<Uuid>) -> Element {
+fn MoveDialog(state: SubItemsState, space: Uuid, subitem: ReadSignal<Option<Uuid>>) -> Element {
     let ctx = use_board();
     let mut chosen = use_signal(|| space);
     let mut filter = use_signal(String::new);
@@ -740,7 +740,16 @@ fn MoveDialog(state: SubItemsState, space: Uuid, subitem: Option<Uuid>) -> Eleme
         .cloned()
         .collect();
     let board = state.board;
-    let items = use_resource(move || async move { api::work_items::list_work_items(board, chosen()).await });
+    // Only once something's being moved: the dialog's there, closed, on
+    // every item page.
+    let items = use_resource(move || async move {
+        let chosen = chosen();
+        if subitem().is_none() {
+            return Ok(Vec::new());
+        }
+        api::work_items::list_work_items(board, chosen).await
+    });
+    let subitem = subitem();
     let query = filter.read().trim().to_lowercase();
     let number = state.number;
     let title = state

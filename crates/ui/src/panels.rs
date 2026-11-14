@@ -12,13 +12,13 @@ use dioxus::prelude::*;
 
 use uuid::Uuid;
 
-use models::{conversation::InboxCounts, gateway::Topic};
 use crate::{
     Route,
     components::icon::{self, Icon},
     gateway::use_topic,
     pages::{InboxFeedView, MessagesPanel},
 };
+use models::{conversation::InboxCounts, gateway::Topic};
 
 /// How often the dots check for news while the gateway isn't saying, in
 /// milliseconds.
@@ -79,14 +79,18 @@ pub(crate) fn use_panels() -> Option<Panels> {
     try_use_context()
 }
 
-/// Provides `Panels`, starting from `counts` (loaded with the page), and
-/// keeps the counts fresh for `me`, who's signed in. Called by the shell.
-pub(crate) fn provide_panels(counts: Option<InboxCounts>, me: Option<Uuid>) -> Panels {
+/// Provides `Panels`, starting from `counts` (loaded with the page, or
+/// kept from before if `stale`, and then fetched at once), and keeps the
+/// counts fresh for `me`, who's signed in. Called by the shell.
+pub(crate) fn provide_panels(counts: Option<InboxCounts>, stale: bool, me: Option<Uuid>) -> Panels {
     let panels = use_context_provider(|| Panels { open: Signal::new(None), counts: Signal::new(counts) });
     let news = use_topic(me.map(Topic::Inbox));
     use_future(move || async move {
+        let mut now = stale;
         loop {
-            news.changed(COUNTS_POLL_MS).await;
+            if !std::mem::take(&mut now) {
+                news.changed(COUNTS_POLL_MS).await;
+            }
             if let Ok(Some(fresh)) = api::conversations::inbox_counts().await {
                 let mut counts = panels.counts;
                 if *counts.peek() != Some(fresh) {

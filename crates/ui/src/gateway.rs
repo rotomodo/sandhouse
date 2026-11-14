@@ -16,8 +16,9 @@
 //! ```
 //!
 //! `changed` returns when the topic changes, when the gateway says to fetch
-//! everything (`Resync`, or it's just connected and may have missed
-//! something), or after a while anyway: `SAFETY_POLL_MS` while the gateway
+//! everything (`Resync`), when it's just started telling us about the topic
+//! and what was fetched is older than `JOIN_WINDOW_MS` (newer, and the
+//! gateway says if it changed since), or after a while anyway: `SAFETY_POLL_MS` while the gateway
 //! is telling us about the topic, and the loop's own interval while it isn't
 //! (not connected yet, down, or the topic wasn't accepted). Without a
 //! gateway, outside the shell, it's just `sleep`.
@@ -31,7 +32,7 @@
 //! `DocNews` (`Gateway::take_news`), an edit sent in parts put together
 //! first.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use chrono::Utc;
 use dioxus::prelude::*;
@@ -42,7 +43,7 @@ use uuid::Uuid;
 use crate::sleep;
 use models::{
     collab::Bytes,
-    gateway::{DocAt, FromGateway, MAX_OPEN_DOCS, MAX_TOPICS, SAFETY_POLL_MS, SeqEdit, Topic},
+    gateway::{DocAt, FromGateway, JOIN_WINDOW_MS, MAX_OPEN_DOCS, MAX_TOPICS, SAFETY_POLL_MS, SeqEdit, Topic},
     user::User,
 };
 
@@ -128,14 +129,22 @@ pub(crate) fn use_topic(topic: impl Into<Option<Topic>>) -> TopicWatch {
     let topic = topic.into();
     let gateway = try_use_context::<Gateway>();
     let watch = use_hook(|| {
-        let seen = match (gateway, topic) {
+        let (seen, joined) = match (gateway, topic) {
             (Some(gateway), Some(topic)) => gateway.with(|hub| {
                 hub.want(topic);
-                hub.generation(topic)
+                (hub.generation(topic), hub.joined.get(&topic).copied().unwrap_or(0))
             }),
             _ => None,
-        };
-        TopicWatch { gateway, topic, seen: CopyValue::new(seen.unwrap_or(0)) }
+        }
+        .unwrap_or_default();
+        TopicWatch {
+            gateway,
+            topic,
+            seen: CopyValue::new(seen),
+            // The page fetches what it shows as it opens (or just did).
+            fetched: CopyValue::new(now_ms()),
+            joined: CopyValue::new(joined),
+        }
     });
     use_drop(move || {
         if let (Some(gateway), Some(topic)) = (watch.gateway, watch.topic) {
@@ -153,6 +162,12 @@ pub(crate) struct TopicWatch {
     /// The topic's generation when `changed` last returned, so a change that
     /// lands while the loop is fetching still wakes the next wait.
     seen: CopyValue<u64>,
+    /// When the page last fetched: as it opened, or when `changed` (or
+    /// `moved`) last said to.
+    fetched: CopyValue<i64>,
+    /// When the gateway started telling us about the topic, as last seen
+    /// (`Hub::joined`).
+    joined: CopyValue<i64>,
 }
 
 impl TopicWatch {
@@ -176,40 +191,62 @@ impl TopicWatch {
         gateway.with(|hub| hub.is_heard(topic)).unwrap_or(false)
     }
 
+    /// Notes that the page is fetching now, for its own reasons (a loop on
+    /// its own clock): what `changed` and `moved` weigh joining against.
+    pub fn fetching(self) {
+        let mut fetched = self.fetched;
+        fetched.set(now_ms());
+    }
+
     /// Whether the topic has changed since this last returned (or `changed`
     /// did), without waiting: for a loop that wakes on its own clock.
     pub fn moved(self) -> bool {
-        let (Some(gateway), Some(topic)) = (self.gateway, self.topic) else { return false };
-        let Some(generation) = gateway.with(|hub| hub.generation(topic)) else { return false };
-        let mut seen = self.seen;
-        if generation == *seen.peek() {
-            return false;
-        }
+        let Some(gateway) = self.gateway else { return false };
+        gateway.with(|hub| self.news(hub)).unwrap_or(false)
+    }
+
+    /// Whether to fetch again (and it's taken as fetched now): the topic
+    /// changed, or the gateway's just started telling us about it and what
+    /// was fetched is too old for it to say whether it changed since.
+    fn news(self, hub: &Hub) -> bool {
+        let Some(topic) = self.topic else { return false };
+        let (mut seen, mut fetched, mut joined) = (self.seen, self.fetched, self.joined);
+        let generation = hub.generation(topic);
+        let mut news = generation != *seen.peek();
         seen.set(generation);
-        true
+        if let Some(&at) = hub.joined.get(&topic)
+            && at != *joined.peek()
+        {
+            joined.set(at);
+            news |= too_old(*fetched.peek(), at);
+        }
+        if news {
+            fetched.set(now_ms());
+        }
+        news
     }
 
     async fn wait(self, poll_ms: u32, heard_ms: u32) {
         let (Some(gateway), Some(topic)) = (self.gateway, self.topic) else {
             return sleep(poll_ms).await;
         };
-        let mut seen = self.seen;
         let start = now_ms();
         loop {
             // Asks again after each wake: the topic may have changed, or the
             // gateway connected or dropped, which changes how long to wait.
-            let Some((generation, heard, woken)) =
-                gateway.with(|hub| (hub.generation(topic), hub.is_heard(topic), hub.waiter()))
+            let Some((news, heard, woken)) = gateway.with(|hub| (self.news(hub), hub.is_heard(topic), hub.waiter()))
             else {
                 return sleep(poll_ms).await;
             };
-            if generation != *seen.peek() {
-                seen.set(generation);
+            if news {
                 return;
             }
             let wait = i64::from(interval(heard, poll_ms, heard_ms));
             let left = start + wait - now_ms();
             if left <= 0 {
+                // Fetched again on the clock.
+                let mut fetched = self.fetched;
+                fetched.set(now_ms());
                 return;
             }
             let pause = Box::pin(sleep(u32::try_from(left).unwrap_or(u32::MAX)));
@@ -218,6 +255,12 @@ impl TopicWatch {
             }
         }
     }
+}
+
+/// Whether what was fetched at `fetched` is too long before its topic was
+/// heard (`joined`) for the gateway to say if it changed since.
+fn too_old(fetched: i64, joined: i64) -> bool {
+    fetched < joined - i64::from(JOIN_WINDOW_MS)
 }
 
 /// How long a loop waits before fetching anyway: `heard_ms` while the
@@ -281,11 +324,15 @@ impl Wanted {
 struct Hub {
     wanted: Wanted,
     connected: bool,
-    /// Whether the connection's first `Subscribed` is still to come.
-    fresh: bool,
     /// What the gateway said it's telling us about; empty while not
     /// connected.
     heard: HashSet<Topic>,
+    /// When each topic heard started being heard: when the `Subscribe` that
+    /// asked for it was sent. Changes since then come as `Changed`, and
+    /// those up to `JOIN_WINDOW_MS` before too (`TopicWatch::news`).
+    joined: HashMap<Topic, i64>,
+    /// When each `Subscribe` not yet answered was sent, oldest first.
+    asked: VecDeque<i64>,
     /// Bumped for a topic on `Changed`, and `everything` for all of them.
     /// A wait returns once their sum passes what it last saw.
     changes: HashMap<Topic, u64>,
@@ -384,14 +431,19 @@ impl Hub {
     /// Just connected: what to subscribe to.
     fn connect(&mut self) -> Vec<Topic> {
         self.connected = true;
-        self.fresh = true;
         self.wanted.topics()
+    }
+
+    /// A `Subscribe` is being sent now.
+    fn asking(&mut self) {
+        self.asked.push_back(now_ms());
     }
 
     /// Dropped: the waits go back to their own pace.
     fn disconnect(&mut self) {
         self.connected = false;
         self.heard.clear();
+        self.asked.clear();
         self.chunk = None;
         self.wake();
     }
@@ -400,18 +452,15 @@ impl Hub {
         match msg {
             FromGateway::Subscribed { topics } => {
                 let topics: HashSet<Topic> = topics.into_iter().collect();
-                if std::mem::take(&mut self.fresh) {
-                    // Anything may have changed while we weren't connected
-                    // (or since the page loaded): fetch it all once, now
-                    // that changes will be heard.
-                    self.everything += 1;
-                } else {
-                    // Newly heard topics, the same, from when they were
-                    // fetched to now.
-                    for topic in topics.difference(&self.heard) {
-                        *self.changes.entry(*topic).or_default() += 1;
-                    }
+                // Newly heard (all of them, just connected): what was
+                // fetched before then may have missed a change. The gateway
+                // says which changed lately; what was fetched longer ago is
+                // fetched again (`TopicWatch::news`).
+                let asked = self.asked.pop_front().unwrap_or_else(now_ms);
+                for topic in topics.difference(&self.heard) {
+                    self.joined.insert(*topic, asked);
                 }
+                self.joined.retain(|topic, _| topics.contains(topic));
                 self.heard = topics;
             }
             FromGateway::Changed { topic } => *self.changes.entry(topic).or_default() += 1,
@@ -437,7 +486,7 @@ mod connection {
     use futures_channel::mpsc::UnboundedReceiver;
     use futures_util::{FutureExt, StreamExt, select};
 
-    use super::{Gateway, doc_ids, now_ms};
+    use super::{Gateway, Hub, doc_ids, now_ms};
     use crate::sleep;
     use models::{
         gateway::{FromGateway, PING_SECS, ToGateway},
@@ -486,7 +535,10 @@ mod connection {
     ) -> bool {
         // What's wanted now is sent in full, whatever changed before.
         while kicks.try_recv().is_ok() {}
-        let Some((mut sent, open)) = gateway.with(|hub| (hub.connect(), hub.docs.clone())) else {
+        let Some((mut sent, open)) = gateway.with(|hub| {
+            hub.asking();
+            (hub.connect(), hub.docs.clone())
+        }) else {
             return false;
         };
         if socket.send(ToGateway::Subscribe { topics: sent.clone() }).await.is_err() {
@@ -511,6 +563,7 @@ mod connection {
                         return live;
                     };
                     if topics != sent {
+                        gateway.with(Hub::asking);
                         if socket.send(ToGateway::Subscribe { topics: topics.clone() }).await.is_err() {
                             return live;
                         }
@@ -665,27 +718,48 @@ mod tests {
     fn changes_bump_their_topic_and_resyncs_everything() {
         let (a, b) = (channel(), channel());
         let mut hub = Hub::default();
-        hub.connect();
-        // Connecting: everything once.
-        hub.heard_from(FromGateway::Subscribed { topics: vec![a] });
-        assert_eq!((hub.generation(a), hub.generation(b)), (1, 1));
-
         hub.heard_from(FromGateway::Changed { topic: a });
-        assert_eq!((hub.generation(a), hub.generation(b)), (2, 1));
+        assert_eq!((hub.generation(a), hub.generation(b)), (1, 0));
         hub.heard_from(FromGateway::Pong);
-        assert_eq!((hub.generation(a), hub.generation(b)), (2, 1));
+        assert_eq!((hub.generation(a), hub.generation(b)), (1, 0));
         hub.heard_from(FromGateway::Resync);
-        assert_eq!((hub.generation(a), hub.generation(b)), (3, 2));
+        assert_eq!((hub.generation(a), hub.generation(b)), (2, 1));
+    }
 
-        // Newly heard on the same connection: just that one.
+    #[test]
+    fn topics_join_when_the_subscribe_asking_for_them_was_sent() {
+        let (a, b) = (channel(), channel());
+        let mut hub = Hub::default();
+        hub.connect();
+        hub.asked.push_back(1_000);
+        hub.heard_from(FromGateway::Subscribed { topics: vec![a] });
+        // Joining isn't a change: whether to fetch again is the page's
+        // (`too_old`), and the gateway's `Changed` after.
+        assert_eq!(hub.generation(a), 0);
+        assert_eq!(hub.joined.get(&a), Some(&1_000));
+
+        // Newly heard on the same connection: just that one joins then.
+        hub.asked.push_back(5_000);
         hub.heard_from(FromGateway::Subscribed { topics: vec![a, b] });
-        assert_eq!((hub.generation(a), hub.generation(b)), (3, 3));
+        assert_eq!((hub.joined[&a], hub.joined[&b]), (1_000, 5_000));
 
-        // Reconnecting: everything again.
+        // Reconnecting: all of them join again; and those no longer heard
+        // are forgotten.
         hub.disconnect();
         hub.connect();
-        hub.heard_from(FromGateway::Subscribed { topics: vec![a, b] });
-        assert_eq!((hub.generation(a), hub.generation(b)), (4, 4));
+        hub.asked.push_back(9_000);
+        hub.heard_from(FromGateway::Subscribed { topics: vec![b] });
+        assert_eq!(hub.joined.get(&b), Some(&9_000));
+        assert!(!hub.joined.contains_key(&a));
+    }
+
+    #[test]
+    fn only_what_was_fetched_before_the_window_is_fetched_again_on_joining() {
+        let window = i64::from(JOIN_WINDOW_MS);
+        // Fetched as the page opened, heard a moment later.
+        assert!(!too_old(10_000, 10_300));
+        // Fetched before a drop; heard again after the window.
+        assert!(too_old(10_000, 10_000 + window + 1));
     }
 
     #[test]

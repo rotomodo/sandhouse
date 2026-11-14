@@ -30,9 +30,18 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
 - **Events are hints, not data**, but for documents' edits.
   `Changed { topic }` means "fetch this again", through the server
   functions the page already uses. A missed event costs a delay, never
-  wrong data. That's also why nothing is replayed after a reconnect: the
-  client just fetches everything it shows once (`Resync` asks for the
-  same).
+  wrong data. `Resync` (the server fell behind) has the client fetch
+  everything it shows once.
+- **Subscribing says what changed just before** (`JOIN_WINDOW_MS`). A
+  page fetches as it opens and subscribes a moment later, so a change in
+  between would go unheard. Rather than every page fetching twice to be
+  sure, each server remembers which topics changed in the last 10 s
+  (`Bus::changed_within`, all of them while it can't be sure: just
+  started listening, or past `MAX_RECENT`) and sends `Changed` for those
+  right after `Subscribed`. A page fetches again on subscribing only if
+  what it has is older than the window (`TopicWatch::news`: after a long
+  drop, say). Data shown from the cache (`stale`) is fetched at once by
+  the page itself, not left to the gateway.
 - **Documents' edits come themselves** (docs/plans/doc-stream.md): the
   client says which documents are open on it, at which edit
   (`ToGateway::Docs`), and gets what it's missing, then each edit as it

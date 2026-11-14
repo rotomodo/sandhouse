@@ -11,6 +11,10 @@
 //! back, or a slow gateway connection falls behind the broadcast. Either way
 //! the clients affected are told to `Resync`, which costs one fetch each.
 //!
+//! The bus also remembers which topics changed in the last
+//! `JOIN_WINDOW_MS` (`changed_within`), so a connection subscribing to one
+//! can say whether what the client fetched just before is still current.
+//!
 //! Documents' edits come on a channel of their own (`EDITS_CHANNEL`, the
 //! `doc_edit_stream` migration), for the connections that have a document
 //! open (docs/plans/doc-stream.md). The bus keeps which documents those
@@ -19,15 +23,18 @@
 //! for all of them.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use models::{collab::Bytes, gateway::Topic};
+use models::{
+    collab::Bytes,
+    gateway::{JOIN_WINDOW_MS, Topic},
+};
 use serde::Deserialize;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
@@ -73,6 +80,56 @@ pub struct Bus {
     /// The documents this server's connections have open, each with how
     /// many have it.
     open: Arc<Mutex<HashMap<Uuid, usize>>>,
+    /// The topics that changed lately, for `changed_within`.
+    recent: Arc<Mutex<Recent>>,
+}
+
+/// The topics that changed in the last `JOIN_WINDOW_MS`, oldest first, at
+/// most `MAX_RECENT`; and the last time some of the window may have gone
+/// unheard: one still in it had to go to keep to that size, or the
+/// listener (re)started, missing what came before.
+#[derive(Default)]
+struct Recent {
+    changes: VecDeque<(Instant, Topic)>,
+    unsure: Option<Instant>,
+}
+
+impl Recent {
+    fn add(&mut self, topic: Topic, now: Instant) {
+        self.forget_old(now);
+        if self.changes.len() == MAX_RECENT {
+            self.changes.pop_front();
+            self.unsure = Some(now);
+        }
+        self.changes.push_back((now, topic));
+    }
+
+    /// Some of the window may have gone unheard, as of `now`.
+    fn unsure(&mut self, now: Instant) {
+        self.unsure = Some(now);
+    }
+
+    /// Those of `topics` that changed in the window: all of them, when some
+    /// of it may have gone unheard.
+    fn within(&mut self, topics: &[Topic], now: Instant) -> Vec<Topic> {
+        self.forget_old(now);
+        if self.unsure.is_some() {
+            return topics.to_vec();
+        }
+        let changed: HashSet<Topic> = self.changes.iter().map(|(_, topic)| *topic).collect();
+        topics.iter().filter(|topic| changed.contains(topic)).copied().collect()
+    }
+
+    fn forget_old(&mut self, now: Instant) {
+        let window = Duration::from_millis(u64::from(JOIN_WINDOW_MS));
+        let old = |at: &Instant| now.duration_since(*at) > window;
+        while self.changes.front().is_some_and(|(at, _)| old(at)) {
+            self.changes.pop_front();
+        }
+        if self.unsure.as_ref().is_some_and(old) {
+            self.unsure = None;
+        }
+    }
 }
 
 impl Bus {
@@ -123,8 +180,24 @@ impl Bus {
     /// Passes `notice` to this server's gateway connections, as the
     /// listener does (and tests can).
     pub fn send(&self, notice: Notice) {
+        if let Notice::Changed(topic) = notice {
+            self.recent.lock().expect("not poisoned").add(topic, Instant::now());
+        }
         // No receivers just means no one's connected.
         let _ = self.tx.send(notice);
+    }
+
+    /// Some notices may have been missed (the listener (re)starting): until
+    /// the window's passed, `changed_within` counts everything as changed.
+    fn unsure(&self) {
+        self.recent.lock().expect("not poisoned").unsure(Instant::now());
+    }
+
+    /// Those of `topics` that changed in the last `JOIN_WINDOW_MS`: all of
+    /// them while this server can't be sure it heard all of that (it's just
+    /// started listening, or had to forget some to keep to `MAX_RECENT`).
+    pub fn changed_within(&self, topics: &[Topic]) -> Vec<Topic> {
+        self.recent.lock().expect("not poisoned").within(topics, Instant::now())
     }
 }
 
@@ -132,7 +205,58 @@ impl Bus {
 /// for building an `AppState` without a database.
 impl Default for Bus {
     fn default() -> Self {
-        Bus { tx: broadcast::channel(BACKLOG).0, listening: Default::default(), open: Default::default() }
+        Bus {
+            tx: broadcast::channel(BACKLOG).0,
+            listening: Default::default(),
+            open: Default::default(),
+            recent: Default::default(),
+        }
+    }
+}
+
+/// The most changes `changed_within` remembers (a few MB): past it, the
+/// oldest go, and until the window's gone by every topic counts as changed.
+const MAX_RECENT: usize = 50_000;
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn a_topic_counts_as_changed_for_the_window_after() {
+        let mut recent = Recent::default();
+        let (a, b) = (Topic::Space(Uuid::new_v4()), Topic::Space(Uuid::new_v4()));
+        let start = Instant::now();
+        recent.add(a, start);
+        assert_eq!(recent.within(&[a, b], start), [a]);
+        let later = start + Duration::from_millis(u64::from(JOIN_WINDOW_MS) + 1);
+        assert!(recent.within(&[a, b], later).is_empty());
+    }
+
+    #[test]
+    fn just_listening_everything_counts_as_changed_until_the_window_passes() {
+        let mut recent = Recent::default();
+        let start = Instant::now();
+        recent.unsure(start);
+        let quiet = Topic::Space(Uuid::new_v4());
+        assert_eq!(recent.within(&[quiet], start), [quiet]);
+        let later = start + Duration::from_millis(u64::from(JOIN_WINDOW_MS) + 1);
+        assert!(recent.within(&[quiet], later).is_empty());
+    }
+
+    #[test]
+    fn past_its_size_everything_counts_as_changed_until_the_window_passes() {
+        let mut recent = Recent::default();
+        let start = Instant::now();
+        for _ in 0..=MAX_RECENT {
+            recent.add(Topic::Space(Uuid::new_v4()), start);
+        }
+        let quiet = Topic::Space(Uuid::new_v4());
+        assert_eq!(recent.within(&[quiet], start), [quiet]);
+        let later = start + Duration::from_millis(u64::from(JOIN_WINDOW_MS) + 1);
+        assert!(recent.within(&[quiet], later).is_empty());
     }
 }
 
@@ -143,6 +267,7 @@ async fn listen(db: PgPool, bus: Bus) {
                 Ok(()) => {
                     tracing::info!("listening for change notices");
                     // Anything sent while not listening is lost.
+                    bus.unsure();
                     bus.send(Notice::Resync);
                     bus.listening.store(true, Ordering::Relaxed);
                     relay(&mut listener, &db, &bus).await;
@@ -182,6 +307,7 @@ async fn relay(listener: &mut PgListener, db: &PgPool, bus: &Bus) {
             // listens again, but what was sent meanwhile is gone.
             Ok(None) => {
                 tracing::warn!("lost the change notices' connection; reconnecting");
+                bus.unsure();
                 bus.send(Notice::Resync);
             }
             Err(err) => {

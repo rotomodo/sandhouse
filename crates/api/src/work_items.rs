@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::work_item::{
-    Comment, Cycle, CycleInput, ItemPage, Label, LabelInput, TrashedWorkItem, WorkItem, WorkItemChange,
+    Comment, Cycle, CycleInput, ItemPage, Label, LabelInput, TodoPage, TrashedWorkItem, WorkItem, WorkItemChange,
     WorkItemInput, WorkItemState,
 };
 
@@ -38,6 +38,14 @@ use models::board::Permission;
 pub async fn list_work_items(board: Uuid, space: Uuid) -> Result<Vec<WorkItem>, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     db::work_items::list(&state.db, board, space).await.or_internal()
+}
+
+/// Todo board `space`'s page in one answer: its items (as
+/// `list_work_items`), cycles and labels (`TodoPage`). The three lists stay
+/// for apps from before.
+#[get("/api/boards/{board}/spaces/{space}/page", user: BoardUser, state: Extension<AppState>)]
+pub async fn open_todo_board(board: Uuid, space: Uuid) -> Result<TodoPage, HttpError> {
+    Ok(actions::work_items::todo_page(&Actor::app(&state, &user), board, space).await?)
 }
 
 /// An item, in the trash or not (`trashed_at` says).

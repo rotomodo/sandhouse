@@ -338,8 +338,12 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     // it sooner), rather than slowing to `SAFETY_POLL_MS`.
     let news = use_topic(Topic::BoardNav(id));
     use_future(move || async move {
+        // Shown from the cache: fetched again at once.
+        let mut now = stale;
         loop {
-            news.changed_or_every(NAV_POLL_MS).await;
+            if !std::mem::take(&mut now) {
+                news.changed_or_every(NAV_POLL_MS).await;
+            }
             ctx.fetch_nav().await;
         }
     });

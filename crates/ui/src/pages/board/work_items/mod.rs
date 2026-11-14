@@ -97,13 +97,8 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
         |(_, space)| Key::WorkItems(*space),
         |_| true,
         |(id, space_id)| async move {
-            let items = api::work_items::list_work_items(id, space_id).await.map_err(|err| error_text(&err))?;
-            // Not worth failing the page over; the list it is, and no
-            // cycles or labels.
-            let remembered = api::account::work_items_layout().await.unwrap_or_default();
-            let cycles = api::work_items::list_cycles(id, space_id).await.unwrap_or_default();
-            let labels = api::work_items::list_labels(id, space_id).await.unwrap_or_default();
-            Ok::<Loaded, String>((items, remembered, cycles, labels))
+            let page = api::work_items::open_todo_board(id, space_id).await.map_err(|err| error_text(&err))?;
+            Ok::<Loaded, String>((page.items, page.layout, page.cycles, page.labels))
         },
     )?;
     let stale = loaded.stale;
@@ -410,23 +405,18 @@ fn ItemsView(
                 continue;
             }
             let before = *ctx.changes.peek();
-            let Ok(fresh) = api::work_items::list_work_items(board, space_id).await else {
+            let Ok(fresh) = api::work_items::open_todo_board(board, space_id).await else {
                 continue;
             };
-            if !busy() && *ctx.changes.peek() == before && *items.peek() != fresh {
-                items.set(fresh);
+            if !busy() && *ctx.changes.peek() == before && *items.peek() != fresh.items {
+                items.set(fresh.items);
             }
-            let mut cycles = ctx.cycles;
-            if let Ok(fresh) = api::work_items::list_cycles(board, space_id).await
-                && *cycles.peek() != fresh
-            {
-                cycles.set(fresh);
+            let (mut cycles, mut labels) = (ctx.cycles, ctx.labels);
+            if *cycles.peek() != fresh.cycles {
+                cycles.set(fresh.cycles);
             }
-            let mut labels = ctx.labels;
-            if let Ok(fresh) = api::work_items::list_labels(board, space_id).await
-                && *labels.peek() != fresh
-            {
-                labels.set(fresh);
+            if *labels.peek() != fresh.labels {
+                labels.set(fresh.labels);
             }
         }
     });

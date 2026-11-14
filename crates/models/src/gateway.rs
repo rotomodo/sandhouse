@@ -10,9 +10,12 @@
 //! functions it always has.
 //! So a missed event costs a delay, never wrong data: pages still fetch on
 //! their own every `SAFETY_POLL_MS` while connected (and at their old, faster
-//! pace while not), and after a reconnect or a `Resync` the client fetches
-//! everything it's showing once. That's why there's no replay of missed
-//! events: fetching again is the replay.
+//! pace while not), and after a `Resync` the client fetches everything
+//! it's showing once. That's why there's no replay of missed events:
+//! fetching again is the replay. The one exception is subscribing: the
+//! gateway tells what changed in the `JOIN_WINDOW_MS` before
+//! (`Subscribed`), so what was fetched just before (a page opening, a
+//! short drop) isn't fetched again for nothing.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -97,7 +100,10 @@ pub enum ToGateway {
 /// What the gateway says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FromGateway {
-    /// The answer to `Subscribe`: the topics now being heard about.
+    /// The answer to `Subscribe`: the topics now being heard about. Those
+    /// newly heard that changed in the `JOIN_WINDOW_MS` before follow as
+    /// `Changed`, so a page that fetched just before subscribing needn't
+    /// fetch again to be sure.
     Subscribed {
         topics: Vec<Topic>,
     },
@@ -147,6 +153,11 @@ pub const TIMEOUT_SECS: u64 = 60;
 
 /// The most topics one connection hears about at once.
 pub const MAX_TOPICS: usize = 64;
+
+/// How far back a newly heard topic's changes are told (`Subscribed`):
+/// what a client fetched less long ago than this before subscribing is up
+/// to date once it's heard, and only what's older is fetched again.
+pub const JOIN_WINDOW_MS: u32 = 10_000;
 
 /// The most documents one connection has open at once (`ToGateway::Docs`).
 pub const MAX_OPEN_DOCS: usize = 64;

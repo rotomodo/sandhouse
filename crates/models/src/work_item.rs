@@ -274,6 +274,17 @@ pub struct ItemPage {
     pub labels: Vec<Label>,
 }
 
+/// What a todo board's page shows, in one answer
+/// (`api::work_items::open_todo_board`): its items, cycles and labels, and
+/// how you last laid work items out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TodoPage {
+    pub items: Vec<WorkItem>,
+    pub cycles: Vec<Cycle>,
+    pub labels: Vec<Label>,
+    pub layout: crate::account::WorkItemsLayout,
+}
+
 /// A comment on a work item.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Comment {

@@ -14,7 +14,7 @@ use models::{
     board::Permission,
     inbox::NoticeKind,
     work_item::{
-        Checklist, Comment, Cycle, CycleInput, ItemPage, Label, LabelInput, SubItem, SubItemChange, WorkItem,
+        Checklist, Comment, Cycle, CycleInput, ItemPage, Label, LabelInput, SubItem, SubItemChange, TodoPage, WorkItem,
         WorkItemChange, WorkItemInput, WorkItemState,
     },
 };
@@ -32,6 +32,21 @@ pub async fn page(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResult<I
     let (cycles, labels) =
         tokio::try_join!(db::cycles::list(db, board, item.space_id), db::labels::list(db, board, item.space_id))?;
     Ok(ItemPage { item, comments, cycles, labels })
+}
+
+/// Todo board `space`'s page (`TodoPage`), for whoever may see the space:
+/// its items, cycles and labels and their layout, read at once after one
+/// access check.
+pub async fn todo_page(actor: &Actor<'_>, board: Uuid, space: Uuid) -> ActionResult<TodoPage> {
+    actor.within(board, Holder::Space(space), Need::Read).await?;
+    let db = &actor.state.db;
+    let (items, cycles, labels, layout) = tokio::try_join!(
+        db::work_items::list(db, board, space),
+        db::cycles::list(db, board, space),
+        db::labels::list(db, board, space),
+        db::account::work_items_layout(db, actor.user)
+    )?;
+    Ok(TodoPage { items, cycles, labels, layout })
 }
 
 /// Adds an item to todo board `space` with the board's next number, on top

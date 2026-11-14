@@ -1039,7 +1039,13 @@ pub(crate) fn use_board_sync(board: Uuid) {
             // `OFFLINE_PULL_MS`), and when the server says it changed;
             // never just for a page, or for typing.
             let every = if watch.heard() { PULL_MS } else { OFFLINE_PULL_MS };
-            if (relist || since_pull >= every || watch.moved()) && docs.pull(board).await {
+            // Asked first, so a change heard is taken by this pull.
+            let moved = watch.moved();
+            let due = relist || since_pull >= every || moved;
+            if due {
+                watch.fetching();
+            }
+            if due && docs.pull(board).await {
                 since_pull = 0;
                 // What tabs closed since left.
                 #[cfg(not(feature = "native"))]

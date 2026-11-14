@@ -207,3 +207,40 @@ async fn trashed_items_cant_change_and_come_back_on_top(pool: PgPool) {
     assert!(work_items::restore(&pool, board, 1).await.unwrap());
     assert_eq!(order(&pool, board, WorkItemState::Todo).await, [1, 2]);
 }
+
+#[sqlx::test]
+async fn a_todo_boards_page_is_its_items_cycles_labels_and_layout_for_who_sees_it(pool: PgPool) {
+    use backend::actions::{self, Actor};
+    use models::{
+        account::WorkItemsLayout,
+        work_item::{CycleInput, LabelColor, LabelInput},
+    };
+
+    use crate::actions::{board_with, signed_in, state};
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let space = todo(&pool, board).await;
+    let item = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+    work_items::create(&pool, board, space, maya.id, &item).await.unwrap().unwrap();
+    let label = LabelInput { name: "Art".into(), color: LabelColor::Red };
+    backend::db::labels::create(&pool, board, space, maya.id, &label).await.unwrap();
+    let day = |d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+    let cycle = CycleInput { name: "Sprint 1".into(), starts_on: day(2), ends_on: day(13) };
+    backend::db::cycles::create(&pool, board, space, maya.id, &cycle).await.unwrap();
+    backend::db::account::set_work_items_layout(&pool, maya.id, WorkItemsLayout::Kanban).await.unwrap();
+
+    let page = actions::work_items::todo_page(&Actor::app(&state, &signed_in(maya.clone())), board, space).await.unwrap();
+    assert_eq!(page.items, work_items::list(&pool, board, space).await.unwrap());
+    assert_eq!((page.items.len(), page.cycles.len(), page.labels.len()), (1, 1, 1));
+    assert_eq!(page.layout, WorkItemsLayout::Kanban);
+
+    // Someone else's private todo board: not theirs to see.
+    let private =
+        backend::db::spaces::create(&pool, board, SpaceKind::Todo, "Mine", None, maya.id, true).await.unwrap().id;
+    let jonah = Actor::app(&state, &signed_in(jonah));
+    assert!(actions::work_items::todo_page(&jonah, board, private).await.is_err());
+    assert!(actions::work_items::todo_page(&jonah, board, space).await.is_ok());
+}
