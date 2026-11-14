@@ -92,8 +92,10 @@ per row) gets slower with every one. `statements(future)` (in
 `tests/db/main.rs`) gives what the future returned and how many statements
 it sent. Test a read path at a small size and a large one and assert the
 counts are equal, as `sync::a_pull_is_a_few_queries_however_many_documents_it_brings`
-and `items::embeds_are_a_few_queries_however_many` do. Call it once
-before counting: a connection's first use of a type looks the type up.
+and `items::embeds_are_a_few_queries_however_many` do. sqlx's own type
+lookups (a connection's first use of a type, in `pg_catalog`) aren't
+counted: they're once a connection, and which connection a test gets
+depends on what else is running.
 Several documents' contents in one statement: `db::space_docs::states`
 and `values_of`.
 

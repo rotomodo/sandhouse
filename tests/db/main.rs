@@ -26,8 +26,8 @@ mod channel_files;
 mod channels;
 mod diagrams;
 mod direct;
-mod doc_stream;
 mod discover;
+mod doc_stream;
 mod email_verifications;
 mod embed_jobs;
 mod folders;
@@ -58,14 +58,14 @@ mod roles;
 mod safety;
 mod seed;
 mod sitemap;
+mod space_docs;
 mod space_members;
 mod space_order;
-mod space_docs;
 mod spaces;
 mod stored_objects;
 mod study;
-mod sync;
 mod subitems;
+mod sync;
 mod threads;
 mod trash;
 mod users;
@@ -164,7 +164,8 @@ pub async fn new_page(
     title: &str,
     body: &str,
 ) -> ActionResult<Uuid> {
-    backend::actions::space_docs::create(actor, board, space, parent, &PAGE, json!({ "title": title, "body": body })).await
+    backend::actions::space_docs::create(actor, board, space, parent, &PAGE, json!({ "title": title, "body": body }))
+        .await
 }
 
 /// What `edit_page` does to a page's body.
@@ -338,7 +339,23 @@ struct Statements(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl<S: tracing::Subscriber> Layer<S> for Statements {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        if event.metadata().target() == "sqlx::query" {
+        if event.metadata().target() != "sqlx::query" {
+            return;
+        }
+        // sqlx looks a type up the first time a connection meets it: once
+        // a connection, not a request, and which connection a test gets
+        // depends on what else is running. Not counted.
+        struct Text(String);
+        impl tracing::field::Visit for Text {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "db.statement" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        let mut text = Text(String::new());
+        event.record(&mut text);
+        if !text.0.contains("pg_catalog.") && !text.0.contains("::regtype") {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
