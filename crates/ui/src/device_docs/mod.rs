@@ -23,16 +23,19 @@
 //! sends twice does nothing.
 //!
 //! Each open board syncs in a loop (`use_board_sync`): it sends what's
-//! unsent, then pulls what's new (`api::sync`), when something changes
-//! here, when a document not here yet is opened, when the gateway says the
-//! board's documents changed, and every `PULL_MS` besides. The apps keep
+//! unsent, fetches what's opened and not here, and pulls the list
+//! (`api::sync`) when the gateway says it changed (`Topic::BoardList`), and
+//! every `PULL_MS` besides (`OFFLINE_PULL_MS` while the gateway isn't
+//! saying). Others' edits of the documents open here come over the
+//! gateway as they're made (`use_doc_stream`; docs/plans/doc-stream.md);
+//! the rest come with the pull, or when they're opened. The apps keep
 //! every board you're on in step (`BoardSyncs`, in the shell), on disk
 //! (`disk`), so they open, and can be changed, with no connection. The
 //! website keeps the open board's in memory, and what's unsent in the
 //! browser's storage (`browser`) until it's sent. Both keep it in one
 //! format (`index`), written after each change (`DeviceDocs::keep`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt;
@@ -43,8 +46,9 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::gateway::DocNews;
 use models::{
-    gateway::Topic,
+    gateway::{DocAt, MAX_OPEN_DOCS, SeqEdit, Topic},
     space_doc::{self, DocState, Kind},
     sync::{BoardDocs, DocMeta, Known, MAX_OPEN, NewDoc, OpenedDocs, PushDoc, Pushed},
 };
@@ -70,9 +74,11 @@ pub(crate) use synced::{SaveStatus, use_synced};
 /// How long after a change here it's sent, so a burst of typing is one
 /// push.
 const PUSH_MS: u32 = 300;
-/// How often a board's documents are pulled while nothing says they
-/// changed.
-const PULL_MS: u32 = 30_000;
+/// How often a board's list (and its documents not open) is pulled while
+/// the gateway is saying when it changes: a safety net.
+const PULL_MS: u32 = 90_000;
+/// The same while it isn't (not connected): nothing else would say.
+const OFFLINE_PULL_MS: u32 = 15_000;
 
 /// A document kept here.
 pub(crate) struct Held {
@@ -148,9 +154,12 @@ struct Board {
     open: HashMap<Uuid, usize>,
     /// Changed here since the loop last sent.
     dirty: bool,
-    /// A document was opened that isn't here yet: fetch it (alone) at
-    /// once.
+    /// A document was opened that isn't here yet (or is `behind`): fetch
+    /// it (alone) at once.
     wanted: bool,
+    /// Open documents whose edits the gateway couldn't bring in order (one
+    /// missed, or folded away): fetched again.
+    behind: HashSet<Uuid>,
     /// Something changed on the server that lists show: pull the list at
     /// once.
     relist: bool,
@@ -260,6 +269,13 @@ impl Board {
     /// After a change here to document `id`: its list entry again, and the
     /// board to send.
     fn after_change(&mut self, id: Uuid) {
+        self.list_again(id);
+        self.dirty = true;
+        self.touch(Some(id));
+    }
+
+    /// Document `id`'s list entry (title, size, summary) from what it holds.
+    fn list_again(&mut self, id: Uuid) {
         let Some(held) = self.held.get(&id) else { return };
         if let Some(meta) = self.metas.iter_mut().find(|meta| meta.id == id) {
             meta.title = held.kind.title(&held.value);
@@ -267,8 +283,47 @@ impl Board {
             meta.size = held.kind.size(&held.value);
             meta.updated_at = chrono::Utc::now();
         }
-        self.dirty = true;
-        self.touch(Some(id));
+    }
+
+    /// Takes in others' edits of document `id` from the gateway, in order,
+    /// each the one after the last it has; those it has are skipped. One
+    /// past that (some went missing) and it's fetched instead (`behind`).
+    /// Whether anything here changed.
+    fn take_edits(&mut self, id: Uuid, edits: Vec<SeqEdit>) -> bool {
+        // Not here yet, or not sent yet: it comes whole.
+        let Some(held) = self.held.get_mut(&id) else { return false };
+        let Some(mut head) = held.head else { return false };
+        let mut took = false;
+        let mut gap = false;
+        for SeqEdit { seq, edit } in edits {
+            if seq <= head {
+                continue;
+            }
+            if seq > head + 1 || !held.import(&edit.0) {
+                gap = true;
+                break;
+            }
+            head = seq;
+            took = true;
+        }
+        held.head = Some(head);
+        if took {
+            held.reread();
+            self.list_again(id);
+            self.touch(Some(id));
+        }
+        if gap {
+            self.fall_behind(id);
+        }
+        took
+    }
+
+    /// Document `id`'s edits can't come from the gateway now: fetched.
+    fn fall_behind(&mut self, id: Uuid) {
+        if self.open.contains_key(&id) {
+            self.behind.insert(id);
+            self.want();
+        }
     }
 
     /// What to push: each unsent document's edits, how far they go, and
@@ -302,13 +357,8 @@ impl Board {
                 if new.is_none() && edit.is_empty() && sent.is_empty() {
                     return None;
                 }
-                let doc = PushDoc {
-                    id,
-                    new,
-                    edit: models::collab::Bytes(edit),
-                    place: sent.place,
-                    trash: sent.trash(),
-                };
+                let doc =
+                    PushDoc { id, new, edit: models::collab::Bytes(edit), place: sent.place, trash: sent.trash() };
                 Some((doc, held.map(|held| held.doc.oplog_vv()).unwrap_or_default(), sent))
             })
             .take(models::sync::MAX_PUSH)
@@ -739,6 +789,41 @@ impl DeviceDocs {
         self.with(board, |board| board.open(id));
     }
 
+    /// The documents open here, on every board, that the server has: each
+    /// at the edit it has, for the gateway to send what comes after.
+    fn open_docs(self) -> Vec<DocAt> {
+        let Some(store) = self.store else { return Vec::new() };
+        let Ok(store) = store.try_read() else { return Vec::new() };
+        let mut docs: Vec<DocAt> = store
+            .boards
+            .iter()
+            .flat_map(|(board, docs)| {
+                docs.open.keys().filter_map(|id| {
+                    let head = docs.held.get(id)?.head?;
+                    Some(DocAt { board: *board, id: *id, head })
+                })
+            })
+            .collect();
+        // The same order each time, so the same set reads as unchanged.
+        docs.sort_by_key(|doc| doc.id);
+        docs.truncate(MAX_OPEN_DOCS);
+        docs
+    }
+
+    /// Takes in what the gateway says about a document open here.
+    fn hear(self, news: DocNews) {
+        let changed = match news {
+            DocNews::Edits { board, doc, edits } => self.with(board, |board| board.take_edits(doc, edits)),
+            DocNews::Behind { board, doc } => self.with(board, |board| {
+                board.fall_behind(doc);
+                false
+            }),
+        };
+        if changed == Some(true) {
+            self.changed();
+        }
+    }
+
     fn close(self, board: Uuid, id: Uuid) {
         self.with(board, |board| board.close(id));
     }
@@ -806,7 +891,14 @@ impl DeviceDocs {
     async fn fetch_open(self, board: Uuid) -> bool {
         let Some(missing) = self.with(board, |board| {
             board.wanted = false;
-            board.open.keys().filter(|id| !board.held.contains_key(id)).copied().take(MAX_OPEN).collect::<Vec<_>>()
+            let behind = std::mem::take(&mut board.behind);
+            board
+                .open
+                .keys()
+                .filter(|id| !board.held.contains_key(id) || behind.contains(id))
+                .copied()
+                .take(MAX_OPEN)
+                .collect::<Vec<_>>()
         }) else {
             return false;
         };
@@ -895,7 +987,7 @@ fn use_opened(board: Uuid, id: Uuid) -> DeviceDocs {
 /// then.
 pub(crate) fn use_board_sync(board: Uuid) {
     let docs = use_device_docs();
-    let watch = crate::gateway::use_topic(Some(Topic::BoardDocs(board)));
+    let watch = crate::gateway::use_topic(Some(Topic::BoardList(board)));
     #[cfg(feature = "native")]
     use_hook(move || docs.undrop(board));
     // Whose unsent changes the website keeps (the apps keep them on disk,
@@ -943,9 +1035,11 @@ pub(crate) fn use_board_sync(board: Uuid) {
                 docs.keep(board, user);
                 docs.push(board).await;
             }
-            // The list: on the first turn, every `PULL_MS`, and when the
-            // server says it changed; never just for a page.
-            if (relist || since_pull >= PULL_MS || watch.moved()) && docs.pull(board).await {
+            // The list: on the first turn, every `PULL_MS` (or
+            // `OFFLINE_PULL_MS`), and when the server says it changed;
+            // never just for a page, or for typing.
+            let every = if watch.heard() { PULL_MS } else { OFFLINE_PULL_MS };
+            if (relist || since_pull >= every || watch.moved()) && docs.pull(board).await {
                 since_pull = 0;
                 // What tabs closed since left.
                 #[cfg(not(feature = "native"))]
@@ -956,6 +1050,34 @@ pub(crate) fn use_board_sync(board: Uuid) {
             docs.keep(board, user);
             nap(PUSH_MS, &mut woken).await;
             since_pull += PUSH_MS;
+        }
+    });
+}
+
+/// Keeps the gateway told which documents are open here, and takes in
+/// their edits as it brings them (docs/plans/doc-stream.md). Once, in the
+/// shell, beside the gateway.
+pub(crate) fn use_doc_stream() {
+    let docs = use_device_docs();
+    let gateway = crate::gateway::try_use_gateway();
+    use_future(move || async move {
+        let Some(gateway) = gateway else { return };
+        let Some(mut news) = gateway.take_news() else { return };
+        loop {
+            gateway.open_docs(docs.open_docs());
+            // A document opened or fetched shows up on the next turn; its
+            // edits since then come with it (`ToGateway::Docs`).
+            let tick = std::pin::pin!(crate::sleep(PUSH_MS));
+            match futures_util::future::select(news.next(), tick).await {
+                futures_util::future::Either::Left((Some(heard), _)) => {
+                    docs.hear(heard);
+                    while let Ok(heard) = news.try_recv() {
+                        docs.hear(heard);
+                    }
+                }
+                futures_util::future::Either::Left((None, _)) => return,
+                futures_util::future::Either::Right(_) => {}
+            }
         }
     });
 }
@@ -976,8 +1098,7 @@ async fn nap(ms: u32, woken: &mut UnboundedReceiver<()>) {
 pub(crate) fn BoardSyncs(boards: Vec<Uuid>, open: Option<Uuid>) -> Element {
     let docs = use_device_docs();
     docs.track();
-    let kept: Vec<Uuid> =
-        boards.into_iter().filter(|board| Some(*board) != open && !docs.is_dropped(*board)).collect();
+    let kept: Vec<Uuid> = boards.into_iter().filter(|board| Some(*board) != open && !docs.is_dropped(*board)).collect();
     rsx! {
         for board in kept {
             BoardSync { key: "{board}", board }

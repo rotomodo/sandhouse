@@ -2,8 +2,12 @@
 //! that says when something it's showing has changed, so it fetches it again
 //! at once instead of polling for it.
 //!
-//! Events are hints, not data. `Changed { topic }` means "fetch this again",
-//! and the client fetches through the same server functions it always has.
+//! Events are hints, not data, but for one thing: the edits of documents
+//! open on the device (`ToGateway::Docs`, `FromGateway::Edits`;
+//! docs/plans/doc-stream.md), which come themselves, so typing reaches
+//! others without anyone pulling. Otherwise `Changed { topic }` means
+//! "fetch this again", and the client fetches through the same server
+//! functions it always has.
 //! So a missed event costs a delay, never wrong data: pages still fetch on
 //! their own every `SAFETY_POLL_MS` while connected (and at their old, faster
 //! pace while not), and after a reconnect or a `Resync` the client fetches
@@ -12,6 +16,8 @@
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::collab::Bytes;
 
 /// Something a client can hear about. Each is checked when subscribed to:
 /// only what the user may see.
@@ -43,8 +49,31 @@ pub enum Topic {
     /// don't make editors fetch the drawing.
     DiagramCursors(Uuid),
     /// Any of a board's space documents, for apps keeping them all
-    /// (`models::sync`): one added, removed, edited or moved.
+    /// (`models::sync`): one added, removed, edited or moved. Apps from
+    /// before documents' edits came over the gateway (`ToGateway::Docs`)
+    /// pull on it; newer ones hear `BoardList`.
     BoardDocs(Uuid),
+    /// What a board's lists show of its documents (`models::sync::DocMeta`):
+    /// one added or removed, moved, renamed, put in the trash or out, or its
+    /// size or summary changed. Never just typing: the edits themselves
+    /// come to whoever has the document open (`FromGateway::Edits`).
+    BoardList(Uuid),
+}
+
+/// A document open on a device, at the edit it has (`models::sync`'s
+/// `head`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DocAt {
+    pub board: Uuid,
+    pub id: Uuid,
+    pub head: i64,
+}
+
+/// One edit of a document, with its number (`space_doc_edits.seq`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeqEdit {
+    pub seq: i64,
+    pub edit: Bytes,
 }
 
 /// What the client says.
@@ -56,6 +85,13 @@ pub enum ToGateway {
     /// Keeps the connection open: at least every `PING_SECS`. Answered with
     /// `Pong`.
     Ping,
+    /// The documents open on this device, replacing the last set, each at
+    /// the edit it has: the edits after that come at once, then each one as
+    /// it's made (`FromGateway::Edits`). At most `MAX_OPEN_DOCS`; those
+    /// you may not see are left out (see `Opened`). A document already open
+    /// keeps going from where it is; its `head` here is only read when it's
+    /// new to the set.
+    Docs { open: Vec<DocAt> },
 }
 
 /// What the gateway says.
@@ -73,6 +109,34 @@ pub enum FromGateway {
     /// to the other servers for a moment): fetch everything again.
     Resync,
     Pong,
+    /// The answer to `Docs`: the documents whose edits are now coming.
+    Opened {
+        docs: Vec<Uuid>,
+    },
+    /// Edits of an open document, in order, each once it's committed.
+    Edits {
+        board: Uuid,
+        doc: Uuid,
+        edits: Vec<SeqEdit>,
+    },
+    /// Part `part` (from 0) of `parts` of an edit too big to go in one
+    /// message (more than `EDIT_CHUNK_BYTES`), sent between other messages
+    /// so it holds none of them up. The parts of one edit come in order.
+    EditChunk {
+        board: Uuid,
+        doc: Uuid,
+        seq: i64,
+        part: u32,
+        parts: u32,
+        bytes: Bytes,
+    },
+    /// An open document's edits can't come this way (folded into its
+    /// snapshot since the edit the device has, or dropped while this
+    /// connection was behind): fetch it as before, then they come again.
+    Behind {
+        board: Uuid,
+        doc: Uuid,
+    },
 }
 
 /// How often the client pings, and how long the gateway waits for one
@@ -83,6 +147,12 @@ pub const TIMEOUT_SECS: u64 = 60;
 
 /// The most topics one connection hears about at once.
 pub const MAX_TOPICS: usize = 64;
+
+/// The most documents one connection has open at once (`ToGateway::Docs`).
+pub const MAX_OPEN_DOCS: usize = 64;
+
+/// The most of an edit in one message; past it, `EditChunk`s.
+pub const EDIT_CHUNK_BYTES: usize = 32 * 1024;
 
 /// How often a page fetches anyway while the gateway is connected: a safety
 /// net, since an event can still go missing.

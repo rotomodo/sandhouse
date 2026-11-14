@@ -122,7 +122,11 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
 
     let renamed = crate::edit_page(&pool, board, page, maya.id, Some("Level ideas"), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, backend::db::space_docs::Changed::Done(()));
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board), Topic::BoardDocs(board)]));
+    // The board's list of documents shows the title too.
+    assert_eq!(
+        heard(&mut listener).await,
+        HashSet::from([Topic::BoardNav(board), Topic::BoardDocs(board), Topic::BoardList(board)])
+    );
     // Muting shows next to your name.
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, true).await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
@@ -139,8 +143,11 @@ async fn a_work_item_reaches_its_space(pool: PgPool) {
 
     let item = WorkItemInput::new("Fix the lever".into(), WorkItemState::Todo);
     work_items::create(&pool, board, items, maya.id, &item).await.unwrap().unwrap();
-    // And its body, a document of the board's.
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Space(items), Topic::BoardDocs(board)]));
+    // And its body, a document of the board's, new to its list.
+    assert_eq!(
+        heard(&mut listener).await,
+        HashSet::from([Topic::Space(items), Topic::BoardDocs(board), Topic::BoardList(board)])
+    );
 }
 
 #[sqlx::test]
@@ -155,7 +162,8 @@ async fn a_diagram_save_and_a_pointer_reach_their_own_topics(pool: PgPool) {
     let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0)], edges: Vec::new() };
     let file = serde_json::json!({ "title": "Architecture", "shapes": doc.shapes, "edges": doc.edges });
     backend::db::space_docs::write(&pool, board, id, None, file, maya.id).await.unwrap();
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardDocs(board)]));
+    // A shape more is a size the board's list shows.
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardDocs(board), Topic::BoardList(board)]));
 
     // A pointer moving isn't a change to the drawing.
     diagrams::point(&pool, id, maya.id, 10.0, 20.0).await.unwrap();
@@ -181,6 +189,7 @@ async fn the_bus_passes_notices_from_postgres_to_this_servers_connections(pool: 
         match tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap() {
             Notice::Changed(topic) => heard.insert(topic),
             Notice::Resync => panic!("no reason to resync"),
+            Notice::Edit { .. } | Notice::Missed { .. } => panic!("no document is open"),
         };
     }
     assert_eq!(heard, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));

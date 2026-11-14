@@ -34,7 +34,7 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
     let actor = Actor::checking(state, me);
     match topic {
         Topic::Inbox(user) => user == me,
-        Topic::BoardNav(board) | Topic::BoardDocs(board) => actor.reach(board).await.is_ok(),
+        Topic::BoardNav(board) | Topic::BoardDocs(board) | Topic::BoardList(board) => actor.reach(board).await.is_ok(),
         // Every member sees the board's channels; a members-only one or a
         // chat, only its members; a direct chat, its two people.
         // `Conversation` is a direct chat's, for apps from before those

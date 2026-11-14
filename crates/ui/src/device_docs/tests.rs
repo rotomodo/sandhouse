@@ -180,7 +180,11 @@ fn a_document_opened_alone_joins_the_list_without_the_rest() {
     assert_eq!(board.held[&opened].value["title"], "Opened");
     assert_eq!(board.held[&opened].head, Some(1));
     // The next list has it in its place; nothing's lost.
-    board.apply(BoardDocs { docs: vec![meta(opened, space, 1), meta(listed, space, 0)], states: Vec::new(), more: false });
+    board.apply(BoardDocs {
+        docs: vec![meta(opened, space, 1), meta(listed, space, 0)],
+        states: Vec::new(),
+        more: false,
+    });
     assert!(board.held.contains_key(&opened));
 }
 
@@ -449,4 +453,45 @@ fn a_tab_takes_in_what_a_closed_tab_kept() {
     assert!(out.iter().any(|(doc, _, _)| doc.id == both && doc.trash == Some(true) && !doc.edit.0.is_empty()));
     assert!(out.iter().any(|(doc, _, _)| doc.id == made && doc.new.is_some()));
     assert!(out.iter().any(|(doc, _, _)| doc.id == mine && doc.trash == Some(false)));
+}
+
+/// What the server's copy adds when a card's put on it, as edit `seq`:
+/// what the gateway would bring.
+fn server_adds(server: &loro::LoroDoc, front: &str, seq: i64) -> models::gateway::SeqEdit {
+    let before = server.oplog_vv();
+    let mut value = with_card(space_doc::read(server), front);
+    space_doc::fill_ids(DECK.shape(), &mut value);
+    space_doc::write(server, DECK.shape(), &DECK.parse(value).unwrap()).unwrap();
+    models::gateway::SeqEdit { seq, edit: Bytes(server.export(ExportMode::updates(&before)).unwrap()) }
+}
+
+#[test]
+fn others_edits_from_the_gateway_go_in_in_order_and_a_gap_fetches_it() {
+    let mut board = Board::default();
+    let (space, id) = (Uuid::new_v4(), Uuid::new_v4());
+    let (server, state) = on_server("Verbs", &["a"], 4);
+    board.apply(BoardDocs { docs: vec![meta(id, space, 4)], states: vec![(id, state)], more: false });
+    board.open(id);
+    let fronts = |board: &Board| board.held[&id].value["cards"].as_array().unwrap().len();
+
+    // The next edit: in, and its list entry with it, with nothing to send.
+    let fifth = server_adds(&server, "b", 5);
+    assert!(board.take_edits(id, vec![fifth.clone()]));
+    assert_eq!((board.held[&id].head, fronts(&board), board.metas[0].size), (Some(5), 2, 2));
+    assert!(!board.held[&id].unsent() && !board.dirty);
+
+    // Heard again (or already pulled): skipped.
+    assert!(!board.take_edits(id, vec![fifth]));
+    assert_eq!(fronts(&board), 2);
+
+    // One missed: what came after isn't taken; it's fetched instead.
+    let _sixth = server_adds(&server, "c", 6);
+    let seventh = server_adds(&server, "d", 7);
+    assert!(!board.take_edits(id, vec![seventh]));
+    assert_eq!((board.held[&id].head, fronts(&board)), (Some(5), 2));
+    assert!(board.behind.contains(&id) && board.wanted);
+
+    // Not open, or not here: nothing (it comes whole when opened).
+    let other = Uuid::new_v4();
+    assert!(!board.take_edits(other, vec![server_adds(&server, "e", 8)]));
 }

@@ -6,6 +6,7 @@ pub mod actions;
 pub mod auth;
 pub mod blog;
 pub mod bus;
+pub mod doc_stream;
 pub mod images;
 pub mod jobs;
 pub mod latex;

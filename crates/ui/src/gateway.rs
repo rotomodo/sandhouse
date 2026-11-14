@@ -25,6 +25,11 @@
 //! What's wanted is counted per topic, so two parts of a page on one topic
 //! are one subscription, dropped when the last of them goes. Each change to
 //! the set is sent as a whole new `Subscribe`.
+//!
+//! Documents open on the device are sent the same way (`Gateway::open_docs`,
+//! from `device_docs::use_doc_stream`), and their edits come back as
+//! `DocNews` (`Gateway::take_news`), an edit sent in parts put together
+//! first.
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,12 +37,23 @@ use chrono::Utc;
 use dioxus::prelude::*;
 use futures_channel::{mpsc, oneshot};
 use futures_util::future::{Either, select};
+use uuid::Uuid;
 
 use crate::sleep;
 use models::{
-    gateway::{FromGateway, MAX_TOPICS, SAFETY_POLL_MS, Topic},
+    collab::Bytes,
+    gateway::{DocAt, FromGateway, MAX_OPEN_DOCS, MAX_TOPICS, SAFETY_POLL_MS, SeqEdit, Topic},
     user::User,
 };
+
+/// What the gateway says about the documents open here, for `device_docs`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DocNews {
+    /// Edits of an open document, in order.
+    Edits { board: Uuid, doc: Uuid, edits: Vec<SeqEdit> },
+    /// An open document's edits can't come this way: fetch it.
+    Behind { board: Uuid, doc: Uuid },
+}
 
 /// The shell's gateway: what's wanted and what's been heard. `Copy`, for
 /// loops and drops to hold.
@@ -53,6 +69,30 @@ impl Gateway {
         let mut hub = hub.try_write().ok()?;
         Some(f(&mut hub))
     }
+
+    /// The documents open here now, each at the edit it has: sent when
+    /// which they are changes, and in full on every connect.
+    pub(crate) fn open_docs(self, docs: Vec<DocAt>) {
+        self.with(|hub| hub.open_docs(docs));
+    }
+
+    /// What's heard about the documents open here: for the one reader
+    /// (`device_docs::use_doc_stream`), `None` once taken.
+    pub(crate) fn take_news(self) -> Option<mpsc::UnboundedReceiver<DocNews>> {
+        self.with(|hub| {
+            let (tx, rx) = mpsc::unbounded();
+            hub.news.is_none().then(|| {
+                hub.news = Some(tx);
+                rx
+            })
+        })
+        .flatten()
+    }
+}
+
+/// The shell's gateway, if there is one (outside the shell, none).
+pub(crate) fn try_use_gateway() -> Option<Gateway> {
+    try_use_context::<Gateway>()
 }
 
 /// Makes the gateway for the shell, and keeps it connected while `me` is
@@ -129,6 +169,13 @@ impl TopicWatch {
         self.wait(every_ms, every_ms).await;
     }
 
+    /// Whether the gateway is telling us about the topic now: connected,
+    /// and the topic accepted.
+    pub fn heard(self) -> bool {
+        let (Some(gateway), Some(topic)) = (self.gateway, self.topic) else { return false };
+        gateway.with(|hub| hub.is_heard(topic)).unwrap_or(false)
+    }
+
     /// Whether the topic has changed since this last returned (or `changed`
     /// did), without waiting: for a loop that wakes on its own clock.
     pub fn moved(self) -> bool {
@@ -181,6 +228,11 @@ fn interval(heard: bool, poll_ms: u32, heard_ms: u32) -> u32 {
 
 fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
+}
+
+/// Which documents `docs` are, in order, to tell whether that changed.
+fn doc_ids(docs: &[DocAt]) -> Vec<Uuid> {
+    docs.iter().map(|doc| doc.id).collect()
 }
 
 /// The topics wanted, each with how many want it, in the order first wanted.
@@ -243,6 +295,13 @@ struct Hub {
     waiting: Vec<oneshot::Sender<()>>,
     /// Tells the connection that what's wanted has changed.
     kick: Option<mpsc::UnboundedSender<()>>,
+    /// The documents open here, at the edits they have (`open_docs`).
+    docs: Vec<DocAt>,
+    /// Where what's heard about them goes (`take_news`).
+    news: Option<mpsc::UnboundedSender<DocNews>>,
+    /// An edit coming in parts (`FromGateway::EditChunk`): which, and what's
+    /// come of it so far.
+    chunk: Option<((Uuid, i64), Vec<u8>)>,
 }
 
 impl Hub {
@@ -272,6 +331,41 @@ impl Hub {
         }
     }
 
+    /// The documents open here now: kicks the connection when which they
+    /// are changes (not just how far they are).
+    fn open_docs(&mut self, mut docs: Vec<DocAt>) {
+        docs.truncate(MAX_OPEN_DOCS);
+        let changed = doc_ids(&docs) != doc_ids(&self.docs);
+        self.docs = docs;
+        if changed {
+            self.kick();
+        }
+    }
+
+    fn tell(&self, news: DocNews) {
+        if let Some(tx) = &self.news {
+            let _ = tx.unbounded_send(news);
+        }
+    }
+
+    /// One part of an edit sent in parts: the whole edit once its last
+    /// part is here. A part out of turn drops what was put together, and
+    /// the document is fetched instead.
+    fn chunk(&mut self, board: Uuid, doc: Uuid, seq: i64, part: u32, parts: u32, bytes: Bytes) {
+        let key = (doc, seq);
+        let mut sofar = match self.chunk.take() {
+            Some((had, sofar)) if had == key && part > 0 => sofar,
+            _ if part == 0 => Vec::new(),
+            _ => return self.tell(DocNews::Behind { board, doc }),
+        };
+        sofar.extend(bytes.0);
+        if part + 1 == parts {
+            self.tell(DocNews::Edits { board, doc, edits: vec![SeqEdit { seq, edit: Bytes(sofar) }] });
+        } else {
+            self.chunk = Some((key, sofar));
+        }
+    }
+
     /// Something to wait on until the next wake.
     fn waiter(&mut self) -> oneshot::Receiver<()> {
         // Waits that timed out or were dropped leave theirs behind.
@@ -298,6 +392,7 @@ impl Hub {
     fn disconnect(&mut self) {
         self.connected = false;
         self.heard.clear();
+        self.chunk = None;
         self.wake();
     }
 
@@ -321,7 +416,12 @@ impl Hub {
             }
             FromGateway::Changed { topic } => *self.changes.entry(topic).or_default() += 1,
             FromGateway::Resync => self.everything += 1,
-            FromGateway::Pong => return,
+            FromGateway::Pong | FromGateway::Opened { .. } => return,
+            FromGateway::Edits { board, doc, edits } => return self.tell(DocNews::Edits { board, doc, edits }),
+            FromGateway::EditChunk { board, doc, seq, part, parts, bytes } => {
+                return self.chunk(board, doc, seq, part, parts, bytes);
+            }
+            FromGateway::Behind { board, doc } => return self.tell(DocNews::Behind { board, doc }),
         }
         self.wake();
     }
@@ -337,10 +437,10 @@ mod connection {
     use futures_channel::mpsc::UnboundedReceiver;
     use futures_util::{FutureExt, StreamExt, select};
 
-    use super::{Gateway, now_ms};
+    use super::{Gateway, doc_ids, now_ms};
     use crate::sleep;
     use models::{
-        gateway::{FromGateway, PING_SECS, ToGateway, Topic},
+        gateway::{FromGateway, PING_SECS, ToGateway},
         user::User,
     };
 
@@ -386,10 +486,14 @@ mod connection {
     ) -> bool {
         // What's wanted now is sent in full, whatever changed before.
         while kicks.try_recv().is_ok() {}
-        let Some(mut sent) = gateway.with(|hub| hub.connect()) else {
+        let Some((mut sent, open)) = gateway.with(|hub| (hub.connect(), hub.docs.clone())) else {
             return false;
         };
         if socket.send(ToGateway::Subscribe { topics: sent.clone() }).await.is_err() {
+            return false;
+        }
+        let mut sent_docs = doc_ids(&open);
+        if !open.is_empty() && socket.send(ToGateway::Docs { open }).await.is_err() {
             return false;
         }
         let mut live = false;
@@ -403,7 +507,7 @@ mod connection {
                         return live;
                     }
                     while kicks.try_recv().is_ok() {}
-                    let Some(topics): Option<Vec<Topic>> = gateway.with(|hub| hub.wanted.topics()) else {
+                    let Some((topics, open)) = gateway.with(|hub| (hub.wanted.topics(), hub.docs.clone())) else {
                         return live;
                     };
                     if topics != sent {
@@ -411,6 +515,13 @@ mod connection {
                             return live;
                         }
                         sent = topics;
+                    }
+                    let ids = doc_ids(&open);
+                    if ids != sent_docs {
+                        if socket.send(ToGateway::Docs { open }).await.is_err() {
+                            return live;
+                        }
+                        sent_docs = ids;
                     }
                 },
                 msg = socket.recv().fuse() => match msg {
@@ -439,6 +550,48 @@ mod tests {
 
     fn channel() -> Topic {
         Topic::Channel(Uuid::new_v4())
+    }
+
+    #[test]
+    fn an_edit_in_parts_is_put_together_and_one_out_of_turn_fetches_it() {
+        let (tx, mut rx) = mpsc::unbounded();
+        let mut hub = Hub { news: Some(tx), ..Hub::default() };
+        let (board, doc) = (Uuid::new_v4(), Uuid::new_v4());
+        let part = |part, bytes: &[u8]| FromGateway::EditChunk {
+            board,
+            doc,
+            seq: 9,
+            part,
+            parts: 3,
+            bytes: Bytes(bytes.to_vec()),
+        };
+        hub.heard_from(part(0, b"ab"));
+        hub.heard_from(part(1, b"cd"));
+        assert!(rx.try_recv().is_err(), "not whole yet");
+        hub.heard_from(part(2, b"e"));
+        let whole = vec![SeqEdit { seq: 9, edit: Bytes(b"abcde".to_vec()) }];
+        assert_eq!(rx.try_recv().unwrap(), DocNews::Edits { board, doc, edits: whole });
+
+        // A part missing (the connection dropped meanwhile).
+        hub.heard_from(part(0, b"ab"));
+        hub.disconnect();
+        hub.heard_from(part(1, b"cd"));
+        assert_eq!(rx.try_recv().unwrap(), DocNews::Behind { board, doc });
+    }
+
+    #[test]
+    fn open_documents_are_sent_again_only_when_which_they_are_changes() {
+        let (tx, mut kicks) = mpsc::unbounded();
+        let mut hub = Hub { kick: Some(tx), ..Hub::default() };
+        let (board, a, b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        hub.open_docs(vec![DocAt { board, id: a, head: 1 }]);
+        assert!(kicks.try_recv().is_ok());
+        // Further along: kept for the next connect, but nothing sent.
+        hub.open_docs(vec![DocAt { board, id: a, head: 5 }]);
+        assert!(kicks.try_recv().is_err());
+        assert_eq!(hub.docs[0].head, 5);
+        hub.open_docs(vec![DocAt { board, id: a, head: 5 }, DocAt { board, id: b, head: 0 }]);
+        assert!(kicks.try_recv().is_ok());
     }
 
     #[test]

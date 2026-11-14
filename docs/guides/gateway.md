@@ -23,14 +23,26 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   chats were channels listen for it), a board's side panel (`BoardNav`), a space's
   contents (work items, app data, a LaTeX space's documents), a user's
   badges (`Inbox`), a LaTeX document's uploads and compiles (`Latex`),
-  and any change to a board's space documents (`BoardDocs`: pages, decks,
-  quizzes, diagrams, presentations, LaTeX documents, folders; apps
-  keeping the board's documents pull on it).
-- **Events are hints, not data.** `Changed { topic }` means "fetch this
-  again", through the server functions the page already uses. A missed
-  event costs a delay, never wrong data. That's also why nothing is
-  replayed after a reconnect: the client just fetches everything it shows
-  once (`Resync` asks for the same).
+  what a board's lists show of its space documents (`BoardList`: one
+  added, removed, moved, renamed, trashed, or its size or summary
+  changed; never typing), and any change to them at all (`BoardDocs`,
+  which apps from before `BoardList` pull on).
+- **Events are hints, not data**, but for documents' edits.
+  `Changed { topic }` means "fetch this again", through the server
+  functions the page already uses. A missed event costs a delay, never
+  wrong data. That's also why nothing is replayed after a reconnect: the
+  client just fetches everything it shows once (`Resync` asks for the
+  same).
+- **Documents' edits come themselves** (docs/plans/doc-stream.md): the
+  client says which documents are open on it, at which edit
+  (`ToGateway::Docs`), and gets what it's missing, then each edit as it
+  commits (`FromGateway::Edits`, `EditChunk` past `EDIT_CHUNK_BYTES`),
+  from its own connection's queue (`backend::doc_stream`). The
+  `doc_edit_stream` trigger announces each edit on `ant_doc_edits`, with
+  the edit inside when it fits; the bus passes on only those of
+  documents open on its server (`Bus::open_doc`), reading one too big
+  for its notice once for all of them. A gap, or `Behind`, and the
+  device fetches the document as before.
 - **Triggers announce changes** (`migrations/…_change_notices.sql`), not
   the code that writes. Every way in is covered (the app, MCP, background
   jobs, cascades), and a notice only goes out once its transaction commits.
@@ -98,8 +110,8 @@ trigger's `WHEN` lists the column.
 - **Voice presence over the gateway**: being in a voice channel is still a
   heartbeat (`voice_heartbeat`), and being active still a nav fetch. Both
   could ride the gateway's connection instead.
-- **Diagrams** announce each save as every space document does
-  (`Topic::BoardDocs`) and where people's pointers are
+- **Diagrams** send each save's edits as every space document does
+  (above) and where people's pointers are
   (`Topic::DiagramCursors`, from `diagram_cursors`, kept by the diagram's
   `space_docs` id).
   A pointer is a row written at most every `CURSOR_EVERY_MS` by each

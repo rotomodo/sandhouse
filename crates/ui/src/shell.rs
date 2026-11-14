@@ -200,10 +200,7 @@ enum Side {
 
 fn side(route: &Route) -> Side {
     match route {
-        Route::Feed { .. }
-        | Route::PostPage { .. }
-        | Route::Profile { .. }
-        | Route::Home {} => Side::Discover,
+        Route::Feed { .. } | Route::PostPage { .. } | Route::Profile { .. } | Route::Home {} => Side::Discover,
         Route::Boards {} => Side::Boards,
         _ if route.board_id().is_some() => Side::Boards,
         _ => Side::Neither,
@@ -283,6 +280,8 @@ pub fn Shell() -> Element {
     // Hearing what's changed, for every page's checks for news; the dots'
     // too, so before the panels.
     provide_gateway(me);
+    // Others' edits of the documents open here, through it.
+    crate::device_docs::use_doc_stream();
     use_voice_provider();
     // Phones: swiping back, to a board's nav or the page before.
     use_swipes();
