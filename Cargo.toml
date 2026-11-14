@@ -406,3 +406,11 @@ debug = false
 [profile.server-dev]
 inherits = "dev"
 debug = "line-tables-only"
+
+[profile.dev]
+# Backtraces keep file:line; a debugger loses local variables.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies: no debug info at all.
+debug = false
