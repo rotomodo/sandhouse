@@ -1043,9 +1043,14 @@ const theme = EditorView.theme({
   ".cm-content": { padding: "0", caretColor: "var(--text)", minHeight: "160px" },
   ".cm-line": { padding: "0" },
   ".cm-cursor": { borderLeftColor: "var(--text)" },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)",
+  // See-through: it's drawn over the text (editor.css). CodeMirror's own,
+  // opaque, picks light or dark and is more specific than this, hence
+  // `!important`.
+  ".cm-selectionLayer .cm-selectionBackground": {
+    background: "color-mix(in srgb, var(--accent) 28%, transparent) !important",
   },
+  // In widgets (tables, rendered pieces), which have the browser's.
+  "::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)" },
   ".cm-placeholder": { color: "var(--placeholder)" },
 });
 
