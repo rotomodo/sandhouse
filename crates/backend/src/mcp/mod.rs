@@ -122,8 +122,10 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, R
     let metadata = oauth::resource_metadata_url(state);
     let unauthorized = |message: &'static str, sent_one: bool| {
         // No `error` when no token came at all (RFC 6750, section 3.1).
-        let error = if sent_one { format!(r#", error="invalid_token", error_description="{message}""#) } else { String::new() };
-        let challenge = format!(r#"Bearer realm="SandHouse", resource_metadata="{metadata}", scope="mcp:read mcp:write"{error}"#);
+        let error =
+            if sent_one { format!(r#", error="invalid_token", error_description="{message}""#) } else { String::new() };
+        let challenge =
+            format!(r#"Bearer realm="SandHouse", resource_metadata="{metadata}", scope="mcp:read mcp:write"{error}"#);
         let challenge = HeaderValue::from_str(&challenge).unwrap_or(HeaderValue::from_static("Bearer"));
         (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)], message).into_response()
     };

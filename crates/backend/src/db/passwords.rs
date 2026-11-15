@@ -24,13 +24,9 @@ pub async fn create_user(db: &PgPool, email: &str, hash: &str) -> sqlx::Result<O
         return Ok(None);
     };
 
-    sqlx::query!(
-        "INSERT INTO user_passwords (user_id, hash) VALUES ($1, $2)",
-        user.id,
-        hash,
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query!("INSERT INTO user_passwords (user_id, hash) VALUES ($1, $2)", user.id, hash,)
+        .execute(&mut *tx)
+        .await?;
 
     tx.commit().await?;
     Ok(Some(user))
@@ -63,7 +59,5 @@ pub async fn set(db: &PgPool, user_id: Uuid, hash: &str) -> sqlx::Result<()> {
 }
 
 pub async fn find_by_user(db: &PgPool, user_id: Uuid) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar!("SELECT hash FROM user_passwords WHERE user_id = $1", user_id)
-        .fetch_optional(db)
-        .await
+    sqlx::query_scalar!("SELECT hash FROM user_passwords WHERE user_id = $1", user_id).fetch_optional(db).await
 }

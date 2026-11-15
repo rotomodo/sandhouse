@@ -4,6 +4,7 @@ use super::super::{
     channel_dialog::{self, PeopleFor, channel_route, channel_title},
     channel_menu::{ChannelMenu, has_menu, menu_id},
     ctx::use_board,
+    voice::{device_name, on_other_device},
 };
 use crate::{
     Route,
@@ -14,7 +15,7 @@ use crate::{
         open_menu, use_mutation,
     },
     shell::use_me,
-    voice::use_voice,
+    voice::{VoiceConnection, use_voice},
 };
 use models::{
     board::Permission,
@@ -44,12 +45,16 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
         ChannelKind::Text => ("Text channels", "new-channel", "Add a text channel"),
         ChannelKind::Voice => ("Voice channels", "Channel name", "Add a voice channel"),
     };
+    let me = use_me().map(|me| me.id);
+    let mut connecting = use_signal(|| false);
     let (channels, in_voice) = {
         let nav = ctx.nav.read();
         let channels: Vec<Channel> =
             nav.channels.iter().filter(|channel| channel.kind == kind && !channel.is_chat).cloned().collect();
         (channels, nav.voice.clone())
     };
+    // You, in one of these from another device: offered here instead.
+    let other_device = on_other_device(voice, &in_voice, me);
     let open = match route {
         Route::TextChannel { channel, .. }
         | Route::ChannelThread { channel, .. }
@@ -150,6 +155,36 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                                             span { class: "bw-voice-muted", title: "Muted", "aria-label": "Muted",
                                                 Icon { paths: icon::MIC_OFF, size: 14 }
                                             }
+                                        }
+                                        if other_device.as_ref().is_some_and(|mine| mine.channel_id == channel.id && mine.user.id == member.user.id) {
+                                        div { class: "bw-voice-elsewhere",
+                                            span { class: "bw-voice-device", "On {device_name(member)}" }
+                                            button {
+                                                class: "bw-voice-connect",
+                                                r#type: "button",
+                                                disabled: connecting(),
+                                                onclick: {
+                                                    let channel = channel.clone();
+                                                    move |_| {
+                                                        let conn = VoiceConnection {
+                                                            board_id: id,
+                                                            board_name: ctx.board.peek().name.clone(),
+                                                            channel_id: channel.id,
+                                                            channel_name: channel.name.clone(),
+                                                            muted: false,
+                                                        };
+                                                        connecting.set(true);
+                                                        spawn(async move {
+                                                            if let Err(err) = voice.join(conn).await {
+                                                                error.set(Some(err));
+                                                            }
+                                                            connecting.set(false);
+                                                        });
+                                                    }
+                                                },
+                                                if connecting() { "Connecting…" } else { "Connect from this device" }
+                                            }
+                                        }
                                         }
                                     }
                                 }

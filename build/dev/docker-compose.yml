@@ -6,6 +6,8 @@
 #   mailpit -> catches the app's emails; read them at http://localhost:8025
 #   pdf    -> exports pages to PDF (crates/pdf), container-network only
 #   latex  -> compiles LaTeX documents (crates/latex), container-network only
+#   livekit -> the media server voice calls go through; nginx passes its
+#             websocket on at /livekit, the audio comes straight to 7881/7882
 # The app image builds from the repo root (it needs Cargo.toml); db and nginx
 # build from this directory.
 # ---------------------------------------------------------------------------
@@ -74,6 +76,12 @@ services:
       PDF_URL: http://pdf:8090
       # The LaTeX service below, for compiling LaTeX spaces' documents.
       LATEX_URL: http://latex:8091
+      # LiveKit below, for voice calls: the app signs who may join with the
+      # key, and takes people out through its API. Browsers reach it at
+      # PUBLIC_URL's /livekit (nginx).
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-dev-secret-at-least-32-characters-long}
       # What /isalive checks besides what the app reaches anyway
       # (backend::routes::isalive).
       ISALIVE_CHECKS: nginx=http://nginx/healthz
@@ -231,6 +239,10 @@ services:
       # Then seeds the example data (backend::seed, from ./seed), on every
       # start. By hand: `docker exec ant_dev_worker /worker-target/debug/ant-worker seed`.
       DEV_SEED: /app/seed
+      # For sweeping voice calls (backend::jobs::voice_rooms).
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-dev-secret-at-least-32-characters-long}
     volumes:
       - ../../Cargo.toml:/app/Cargo.toml:ro
       - ../../Cargo.lock:/app/Cargo.lock:ro
@@ -247,6 +259,33 @@ services:
     networks:
       - ant_dev_default
 
+
+  # The media server voice calls go through (docs/guides/voice.md): each
+  # browser sends its microphone and screen here once, and it passes them
+  # on to everyone else in the channel. The app only says who may join.
+  # Its websocket goes through nginx (/livekit); the audio and screens come
+  # straight to 7882/udp (7881/tcp where UDP is blocked), published on the
+  # host. --node-ip is the address it gives browsers for those: 127.0.0.1
+  # for this machine; set LIVEKIT_NODE_IP to its LAN address to call from
+  # another (which also needs https, for the microphone).
+  livekit:
+    image: livekit/livekit-server:v1.13.10
+    container_name: ant_dev_livekit
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-dev-secret-at-least-32-characters-long}"
+    expose:
+      - "7880"
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ant_dev_default
 
   # inbox instead of delivering it, so sign-ups work with any made-up address.
   mailpit:

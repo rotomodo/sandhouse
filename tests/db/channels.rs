@@ -5,12 +5,12 @@ use backend::{
     actions::{Actor, chats},
     db::{
         boards,
-        channels::{self, Pinned},
+        channels::{self, Pinned, VoiceJoin},
     },
 };
 use models::{
     channel::{ChannelKind, MAX_PINS, Reaction, VOICE_TIMEOUT_SECS},
-    voice::MAX_IN_CALL,
+    voice::{MAX_IN_CALL, VoiceDevice},
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -18,6 +18,14 @@ use crate::{
     actions::{board_with, signed_in, state},
     statements, user,
 };
+
+/// An app or tab to be in voice from.
+pub(crate) fn device(n: u128, label: &str) -> VoiceDevice {
+    VoiceDevice { session: Uuid::from_u128(n), label: label.into() }
+}
+
+/// Joined, without leaving another channel.
+const JOINED: VoiceJoin = VoiceJoin::Joined { left: None };
 
 /// The voice channel a new board starts with.
 async fn lounge(pool: &PgPool, board: Uuid) -> Uuid {
@@ -370,28 +378,66 @@ async fn people_are_in_one_voice_channel_at_a_time(pool: PgPool) {
     let puzzle = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     let (puzzle_lounge, zine_lounge) = (lounge(&pool, puzzle).await, lounge(&pool, zine).await);
+    let laptop = device(1, "Chrome on Mac");
 
-    assert!(channels::join_voice(&pool, puzzle_lounge, maya.id).await.unwrap());
-    let inside = channels::voice_members(&pool, puzzle).await.unwrap();
+    assert_eq!(channels::join_voice(&pool, puzzle_lounge, maya.id, &laptop).await.unwrap(), JOINED);
+    let inside = channels::voice_members(&pool, puzzle, maya.id).await.unwrap();
     assert_eq!(inside.iter().map(|m| (m.channel_id, m.user.id)).collect::<Vec<_>>(), [(puzzle_lounge, maya.id)]);
     assert!(!inside[0].muted);
+    assert_eq!(inside[0].device, "Chrome on Mac");
 
     // Muting shows; checking in for a channel you're not in says so.
-    assert!(channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, true).await.unwrap());
-    assert!(channels::voice_members(&pool, puzzle).await.unwrap()[0].muted);
-    assert!(!channels::voice_heartbeat(&pool, zine_lounge, maya.id, false).await.unwrap());
+    assert!(channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, laptop.session, true).await.unwrap());
+    assert!(channels::voice_members(&pool, puzzle, maya.id).await.unwrap()[0].muted);
+    assert!(!channels::voice_heartbeat(&pool, zine_lounge, maya.id, laptop.session, false).await.unwrap());
 
-    // Joining another moves you, even on another board.
-    assert!(channels::join_voice(&pool, zine_lounge, maya.id).await.unwrap());
-    assert!(channels::voice_members(&pool, puzzle).await.unwrap().is_empty());
-    assert_eq!(channels::voice_members(&pool, zine).await.unwrap().len(), 1);
-    assert!(!channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, false).await.unwrap());
+    // Joining another moves you, even on another board, and says where
+    // from, to hang up there.
+    let moved = channels::join_voice(&pool, zine_lounge, maya.id, &laptop).await.unwrap();
+    assert_eq!(moved, VoiceJoin::Joined { left: Some(puzzle_lounge) });
+    assert!(channels::voice_members(&pool, puzzle, maya.id).await.unwrap().is_empty());
+    assert_eq!(channels::voice_members(&pool, zine, maya.id).await.unwrap().len(), 1);
+    assert!(!channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, laptop.session, false).await.unwrap());
 
     // A late leave for the channel she's moved from leaves her where she is.
-    channels::leave_voice(&pool, puzzle_lounge, maya.id).await.unwrap();
-    assert_eq!(channels::voice_members(&pool, zine).await.unwrap().len(), 1);
-    channels::leave_voice(&pool, zine_lounge, maya.id).await.unwrap();
-    assert!(channels::voice_members(&pool, zine).await.unwrap().is_empty());
+    assert!(!channels::leave_voice(&pool, puzzle_lounge, maya.id, laptop.session).await.unwrap());
+    assert_eq!(channels::voice_members(&pool, zine, maya.id).await.unwrap().len(), 1);
+    assert!(channels::leave_voice(&pool, zine_lounge, maya.id, laptop.session).await.unwrap());
+    assert!(channels::voice_members(&pool, zine, maya.id).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn voice_is_one_device_at_a_time(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let tom = user(&pool, "tom").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let lounge = lounge(&pool, board).await;
+    let (laptop, phone) = (device(1, "Mac app"), device(2, "iPhone app"));
+
+    channels::join_voice(&pool, lounge, maya.id, &laptop).await.unwrap();
+    let joined_at = channels::voice_members(&pool, board, maya.id).await.unwrap()[0].joined_at;
+    // Which app or tab is hers, she sees; nobody else does.
+    assert_eq!(channels::voice_members(&pool, board, maya.id).await.unwrap()[0].session, Some(laptop.session));
+    let seen_by_tom = channels::voice_members(&pool, board, tom.id).await.unwrap();
+    assert_eq!((seen_by_tom[0].session, seen_by_tom[0].device.as_str()), (None, "Mac app"));
+
+    // Connecting from her phone moves her there, in the same place.
+    assert_eq!(channels::join_voice(&pool, lounge, maya.id, &phone).await.unwrap(), JOINED);
+    let now = channels::voice_members(&pool, board, maya.id).await.unwrap();
+    assert_eq!((now.len(), now[0].session, now[0].device.as_str()), (1, Some(phone.session), "iPhone app"));
+    assert_eq!(now[0].joined_at, joined_at);
+    assert!(channels::in_voice(&pool, lounge, maya.id, phone.session).await.unwrap());
+    assert!(!channels::in_voice(&pool, lounge, maya.id, laptop.session).await.unwrap());
+
+    // The laptop hears it's out, and can't take her out from there.
+    assert!(!channels::voice_heartbeat(&pool, lounge, maya.id, laptop.session, false).await.unwrap());
+    assert!(!channels::leave_voice(&pool, lounge, maya.id, laptop.session).await.unwrap());
+    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, phone.session, false).await.unwrap());
+
+    // Who may stay in each room: those in the channel.
+    let present = channels::voice_present(&pool, &[lounge, Uuid::from_u128(9)]).await.unwrap();
+    assert_eq!(present.get(&lounge), Some(&vec![maya.id]));
+    assert_eq!(present.len(), 1);
 }
 
 #[sqlx::test]
@@ -399,8 +445,9 @@ async fn a_tab_that_stops_checking_in_drops_out(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let lounge = lounge(&pool, board).await;
-    channels::join_voice(&pool, lounge, maya.id).await.unwrap();
-    assert!(channels::in_voice(&pool, lounge, maya.id).await.unwrap());
+    let laptop = device(1, "Mac app");
+    channels::join_voice(&pool, lounge, maya.id, &laptop).await.unwrap();
+    assert!(channels::in_voice(&pool, lounge, maya.id, laptop.session).await.unwrap());
 
     // A state the app only reaches by waiting.
     sqlx::query("UPDATE voice_presence SET seen_at = now() - make_interval(secs => $1)")
@@ -408,9 +455,10 @@ async fn a_tab_that_stops_checking_in_drops_out(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(channels::voice_members(&pool, board).await.unwrap().is_empty());
-    // So she's out of the call too.
-    assert!(!channels::in_voice(&pool, lounge, maya.id).await.unwrap());
+    assert!(channels::voice_members(&pool, board, maya.id).await.unwrap().is_empty());
+    // So she's out of the call too, once it's swept.
+    assert!(!channels::in_voice(&pool, lounge, maya.id, laptop.session).await.unwrap());
+    assert!(channels::voice_present(&pool, &[lounge]).await.unwrap().is_empty());
 }
 
 #[sqlx::test]
@@ -421,16 +469,17 @@ async fn a_voice_channel_fills_up(pool: PgPool) {
     let mut people = Vec::new();
     for n in 0..MAX_IN_CALL {
         let person = user(&pool, &format!("player{n}")).await;
-        assert!(channels::join_voice(&pool, lounge, person.id).await.unwrap());
+        assert_eq!(channels::join_voice(&pool, lounge, person.id, &device(n as u128, "")).await.unwrap(), JOINED);
         people.push(person);
     }
 
     // One more doesn't fit, and isn't let in.
-    assert!(!channels::join_voice(&pool, lounge, maya.id).await.unwrap());
-    assert!(!channels::in_voice(&pool, lounge, maya.id).await.unwrap());
-    assert_eq!(channels::voice_members(&pool, board).await.unwrap().len(), MAX_IN_CALL);
-    // Someone in it can join again (another tab, say).
-    assert!(channels::join_voice(&pool, lounge, people[0].id).await.unwrap());
+    let mayas = device(100, "");
+    assert_eq!(channels::join_voice(&pool, lounge, maya.id, &mayas).await.unwrap(), VoiceJoin::Full);
+    assert!(!channels::in_voice(&pool, lounge, maya.id, mayas.session).await.unwrap());
+    assert_eq!(channels::voice_members(&pool, board, maya.id).await.unwrap().len(), MAX_IN_CALL);
+    // Someone in it can join again (another device, say).
+    assert_eq!(channels::join_voice(&pool, lounge, people[0].id, &device(101, "")).await.unwrap(), JOINED);
 
     // Someone who's gone quiet doesn't count.
     sqlx::query("UPDATE voice_presence SET seen_at = now() - make_interval(secs => $1) WHERE user_id = $2")
@@ -439,5 +488,5 @@ async fn a_voice_channel_fills_up(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(channels::join_voice(&pool, lounge, maya.id).await.unwrap());
+    assert_eq!(channels::join_voice(&pool, lounge, maya.id, &mayas).await.unwrap(), JOINED);
 }

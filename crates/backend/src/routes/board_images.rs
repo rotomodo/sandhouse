@@ -12,13 +12,13 @@ use axum::{
 };
 use sqlx::types::Uuid;
 
-use models::board::BoardImageKind;
 use crate::{
     db,
     error::ApiError,
     files::{self, Access, Serve},
     state::AppState,
 };
+use models::board::BoardImageKind;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/board-images/{board}/{kind}", get(serve))

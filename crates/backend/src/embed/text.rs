@@ -58,7 +58,8 @@ pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], card: &str
     }
     let mut text = bio.unwrap_or_default().to_owned();
     if !kinds.is_empty() || !tags.is_empty() {
-        let interests: Vec<&str> = kinds.iter().map(|kind| kind.label()).chain(tags.iter().map(String::as_str)).collect();
+        let interests: Vec<&str> =
+            kinds.iter().map(|kind| kind.label()).chain(tags.iter().map(String::as_str)).collect();
         if !text.is_empty() {
             text.push(' ');
         }
@@ -100,10 +101,7 @@ mod tests {
     fn prompts() {
         assert_eq!(query(" synth player "), "task: search result | query: synth player");
         assert_eq!(document("", "hi"), "title: none | text: hi");
-        assert_eq!(
-            post(PostKind::Music, "Band", "Garage rock."),
-            "title: Band | text: Music. Garage rock."
-        );
+        assert_eq!(post(PostKind::Music, "Band", "Garage rock."), "title: Band | text: Music. Garage rock.");
     }
 
     #[test]
@@ -121,7 +119,8 @@ mod tests {
     fn interests_go_between_the_bio_and_the_posts() {
         let posts = ["Zine".to_owned()];
         assert_eq!(
-            person(Some("I print things."), &[PostKind::Art, PostKind::Travel], &["Risograph".into()], "", &posts).unwrap(),
+            person(Some("I print things."), &[PostKind::Art, PostKind::Travel], &["Risograph".into()], "", &posts)
+                .unwrap(),
             "title: none | text: I print things. Into: Art, Travel, Risograph. Working on: Zine."
         );
         // Interests alone are enough for a vector.

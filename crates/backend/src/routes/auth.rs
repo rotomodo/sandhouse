@@ -11,21 +11,13 @@ use axum::{
     response::Redirect,
     routing::{get, post},
 };
-use axum_extra::extract::{
-    CookieJar, PrivateCookieJar,
-    cookie::Cookie,
-};
+use axum_extra::extract::{CookieJar, PrivateCookieJar, cookie::Cookie};
 use openidconnect::{
     AuthorizationCode, CsrfToken, Nonce, PkceCodeChallenge, PkceCodeVerifier, Scope, TokenResponse,
     core::CoreAuthenticationFlow,
 };
 use serde::{Deserialize, Serialize};
 
-use models::{
-    account::EmailNotice,
-    auth::{self, AuthError, PASSWORD_MAX_CHARS, ResetError},
-    user::User,
-};
 use crate::{
     auth::{
         app_sign_in::{self, AppFlow},
@@ -37,6 +29,11 @@ use crate::{
     error::ApiError,
     oauth,
     state::AppState,
+};
+use models::{
+    account::EmailNotice,
+    auth::{self, AuthError, PASSWORD_MAX_CHARS, ResetError},
+    user::User,
 };
 
 /// Holds the CSRF state, nonce and PKCE verifier between the redirect to
@@ -125,11 +122,7 @@ async fn start_google(
     // The `openid` scope is added by the crate; `email` gets us the address,
     // `profile` the photo.
     let (auth_url, csrf, nonce) = client
-        .authorize_url(
-            CoreAuthenticationFlow::AuthorizationCode,
-            CsrfToken::new_random,
-            Nonce::new_random,
-        )
+        .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
         .add_scope(Scope::new("email".to_string()))
         .add_scope(Scope::new("profile".to_string()))
         .set_pkce_challenge(pkce_challenge)
@@ -143,7 +136,8 @@ async fn start_google(
     };
     let flow_json = serde_json::to_string(&flow).expect("Flow serializes");
     // Lax still sends it on the top-level redirect back from Google.
-    let cookie = session::app_cookie(FLOW_COOKIE, flow_json, FLOW_PATH, time::Duration::minutes(10), state.secure_cookies);
+    let cookie =
+        session::app_cookie(FLOW_COOKIE, flow_json, FLOW_PATH, time::Duration::minutes(10), state.secure_cookies);
 
     Ok((jar.add(cookie), Redirect::to(auth_url.as_str())))
 }
@@ -165,10 +159,8 @@ async fn google_callback(
     let google = state.google.as_ref().ok_or_else(not_configured)?;
 
     let expired = || ApiError::new(StatusCode::BAD_REQUEST, "sign-in expired, please try again");
-    let flow: Flow = flow_jar
-        .get(FLOW_COOKIE)
-        .and_then(|c| serde_json::from_str(c.value()).ok())
-        .ok_or_else(expired)?;
+    let flow: Flow =
+        flow_jar.get(FLOW_COOKIE).and_then(|c| serde_json::from_str(c.value()).ok()).ok_or_else(expired)?;
     // Single use, whatever happens next.
     let flow_jar = flow_jar.remove(Cookie::build(FLOW_COOKIE).path(FLOW_PATH));
 
@@ -206,20 +198,15 @@ async fn google_callback(
         google_failed()
     })?;
     // Checks signature, issuer, audience, expiry and our nonce.
-    let claims = id_token
-        .claims(&client.id_token_verifier(), &Nonce::new(flow.nonce))
-        .map_err(|err| {
-            tracing::warn!("Google ID token rejected: {err}");
-            google_failed()
-        })?;
+    let claims = id_token.claims(&client.id_token_verifier(), &Nonce::new(flow.nonce)).map_err(|err| {
+        tracing::warn!("Google ID token rejected: {err}");
+        google_failed()
+    })?;
 
     let email = match (claims.email(), claims.email_verified()) {
         (Some(email), Some(true)) => email.as_str().to_owned(),
         _ => {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "your Google account needs a verified email",
-            ));
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "your Google account needs a verified email"));
         }
     };
     let subject = claims.subject().as_str().to_owned();
@@ -230,8 +217,7 @@ async fn google_callback(
         .map(|url| url.as_str())
         .filter(|url| url.starts_with("https://"));
 
-    let user =
-        db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
+    let user = db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
     // A desktop app's: the browser stays signed out, and the app gets a code.
     if let Some(app) = &flow.app {
         let to = if user.suspended_at.is_some() {
@@ -394,10 +380,7 @@ async fn guest_board(
     };
 
     if db::boards::owned_count(&state.db, guest.id).await? >= GUEST_BOARDS {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "sign in to start more boards: the ones you have come along",
-        ));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "sign in to start more boards: the ones you have come along"));
     }
     let id = db::guests::create_board(&state.db, guest.id, name).await?;
     Ok((jar, Redirect::to(&format!("/boards/{id}"))))
@@ -579,10 +562,7 @@ async fn login(
 
 /// Posted by a plain form, so sign-out works before the wasm has loaded;
 /// lands back on the homepage.
-async fn logout(
-    State(state): State<AppState>,
-    jar: CookieJar,
-) -> Result<(CookieJar, Redirect), ApiError> {
+async fn logout(State(state): State<AppState>, jar: CookieJar) -> Result<(CookieJar, Redirect), ApiError> {
     if let Some(cookie) = jar.get(SESSION_COOKIE) {
         db::sessions::delete(&state.db, &session::hash_token(cookie.value())).await?;
     }

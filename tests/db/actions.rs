@@ -54,11 +54,10 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         latex: backend::latex::LatexClient::from_env().unwrap(),
         citations: backend::citations::CitationClient::new().unwrap(),
         embedder: None,
-        voice: Default::default(),
+        voice: std::sync::Arc::new(backend::voice::Livekit::from_env("http://test.invalid").unwrap()),
         presenting: Default::default(),
         presence: Default::default(),
         files: std::sync::Arc::new(backend::files::FileStore::database(pool.clone())),
-        ice_servers: Default::default(),
     }
 }
 

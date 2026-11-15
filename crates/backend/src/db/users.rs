@@ -1,5 +1,5 @@
-use models::user::{Profile, PublicUser, User};
 use chrono::{DateTime, Utc};
+use models::user::{Profile, PublicUser, User};
 use sqlx::{PgPool, types::Uuid};
 
 // Every users column is safe to expose, so rows are read straight into the
@@ -7,9 +7,7 @@ use sqlx::{PgPool, types::Uuid};
 // or a field without a column, fails to compile.
 
 pub async fn find_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<User>> {
-    sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id)
-        .fetch_optional(db)
-        .await
+    sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id).fetch_optional(db).await
 }
 
 /// Just the columns a `Profile` shows, so the email is never read into one.
@@ -97,14 +95,9 @@ pub async fn find_or_create_from_identity(
     // ones who removed theirs (it comes back on their next sign-in).
     let user = match picture {
         Some(picture) if user.avatar_url.is_none() => {
-            sqlx::query_as!(
-                User,
-                "UPDATE users SET avatar_url = $2 WHERE id = $1 RETURNING *",
-                user.id,
-                picture,
-            )
-            .fetch_one(&mut *tx)
-            .await?
+            sqlx::query_as!(User, "UPDATE users SET avatar_url = $2 WHERE id = $1 RETURNING *", user.id, picture,)
+                .fetch_one(&mut *tx)
+                .await?
         }
         _ => user,
     };
@@ -152,9 +145,7 @@ async fn link_identity(
     // gets the account and every other way into it goes: the password, other
     // linked identities, and open sessions. A real owner who set that
     // password just signs in with the provider from now on.
-    sqlx::query!("DELETE FROM user_passwords WHERE user_id = $1", user.id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query!("DELETE FROM user_passwords WHERE user_id = $1", user.id).execute(&mut **tx).await?;
     sqlx::query!(
         "DELETE FROM user_identities WHERE user_id = $1 AND (provider, subject) <> ($2, $3)",
         user.id,
@@ -163,30 +154,19 @@ async fn link_identity(
     )
     .execute(&mut **tx)
     .await?;
-    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.id).execute(&mut **tx).await?;
     tracing::warn!(user_id = %user.id, provider, "verified an unverified account's email; dropped its other sign-ins and sessions");
 
-    sqlx::query_as!(
-        User,
-        "UPDATE users SET email_verified = true WHERE id = $1 RETURNING *",
-        user.id,
-    )
-    .fetch_one(&mut **tx)
-    .await
+    sqlx::query_as!(User, "UPDATE users SET email_verified = true WHERE id = $1 RETURNING *", user.id,)
+        .fetch_one(&mut **tx)
+        .await
 }
 
 /// Sets the user's username. `None` if someone else has it, in any case.
 pub async fn set_username(db: &PgPool, id: Uuid, username: &str) -> sqlx::Result<Option<User>> {
-    let result = sqlx::query_as!(
-        User,
-        "UPDATE users SET username = $2 WHERE id = $1 RETURNING *",
-        id,
-        username,
-    )
-    .fetch_one(db)
-    .await;
+    let result = sqlx::query_as!(User, "UPDATE users SET username = $2 WHERE id = $1 RETURNING *", id, username,)
+        .fetch_one(db)
+        .await;
 
     match result {
         Err(sqlx::Error::Database(err)) if err.constraint() == Some("users_username_key") => Ok(None),
@@ -220,9 +200,7 @@ pub async fn set_profile(
 
 /// Makes a verified account an admin, for `auth::admin_domain`.
 pub async fn make_admin(db: &PgPool, id: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("UPDATE users SET is_superuser = true WHERE id = $1 AND email_verified", id)
-        .execute(db)
-        .await?;
+    sqlx::query!("UPDATE users SET is_superuser = true WHERE id = $1 AND email_verified", id).execute(db).await?;
     Ok(())
 }
 
@@ -246,9 +224,7 @@ pub async fn set_email(db: &PgPool, id: Uuid, email: &str) -> sqlx::Result<Optio
 }
 
 pub async fn set_avatar_url(db: &PgPool, id: Uuid, url: Option<&str>) -> sqlx::Result<User> {
-    sqlx::query_as!(User, "UPDATE users SET avatar_url = $2 WHERE id = $1 RETURNING *", id, url)
-        .fetch_one(db)
-        .await
+    sqlx::query_as!(User, "UPDATE users SET avatar_url = $2 WHERE id = $1 RETURNING *", id, url).fetch_one(db).await
 }
 
 /// Deletes the user and everything that's theirs: the foreign keys cascade
@@ -260,10 +236,7 @@ pub async fn set_avatar_url(db: &PgPool, id: Uuid, url: Option<&str>) -> sqlx::R
 pub async fn delete(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     super::direct::delete_all_of(&mut tx, id).await?;
-    let deleted = sqlx::query!("DELETE FROM users WHERE id = $1", id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let deleted = sqlx::query!("DELETE FROM users WHERE id = $1", id).execute(&mut *tx).await?.rows_affected();
     tx.commit().await?;
     Ok(deleted > 0)
 }

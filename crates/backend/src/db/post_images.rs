@@ -34,11 +34,7 @@ pub async fn uploaded_last_hour(db: &PgPool, uploader: Uuid) -> sqlx::Result<i64
 }
 
 pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PostImage>> {
-    sqlx::query_as!(
-        PostImage,
-        "SELECT content_type, object_key FROM post_images WHERE id = $1",
-        id,
-    )
-    .fetch_optional(db)
-    .await
+    sqlx::query_as!(PostImage, "SELECT content_type, object_key FROM post_images WHERE id = $1", id,)
+        .fetch_optional(db)
+        .await
 }

@@ -5,8 +5,8 @@
 
 use sqlx::{PgPool, types::Uuid};
 
-use models::work_item::{Cycle, CycleInput};
 use super::Affects;
+use models::work_item::{Cycle, CycleInput};
 
 /// The todo board's cycles, earliest first, with how many items each has
 /// (out of the trash) and how many of those are closed.

@@ -148,7 +148,14 @@ pub async fn stamp(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<AppDat
 
 /// Sets a value, as long as the app stays inside `MAX_KEYS` and
 /// `MAX_TOTAL`. The key is already validated, and the value is JSON.
-pub async fn set(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, key: &str, value: &Value) -> sqlx::Result<SetOutcome> {
+pub async fn set(
+    db: &PgPool,
+    board: Uuid,
+    space: Uuid,
+    by: Uuid,
+    key: &str,
+    value: &Value,
+) -> sqlx::Result<SetOutcome> {
     let mut tx = db.begin().await?;
     // Locking the space makes two sets at once take turns, so they can't
     // both squeeze in under the limits.

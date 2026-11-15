@@ -158,10 +158,7 @@ mod tests {
     #[test]
     fn hands_back_to_the_loopback_port() {
         let flow = AppFlow::new(Some(4242), "abcdefghijklmnop".into(), challenge()).unwrap();
-        assert_eq!(
-            flow.back(&[("code", "a+b/c=")]),
-            "http://127.0.0.1:4242/?state=abcdefghijklmnop&code=a%2Bb%2Fc%3D"
-        );
+        assert_eq!(flow.back(&[("code", "a+b/c=")]), "http://127.0.0.1:4242/?state=abcdefghijklmnop&code=a%2Bb%2Fc%3D");
         let ios = AppFlow::new(None, "abcdefghijklmnop".into(), challenge()).unwrap();
         assert_eq!(ios.back(&[("code", "x")]), "app.sandhouse://signed-in?state=abcdefghijklmnop&code=x");
     }

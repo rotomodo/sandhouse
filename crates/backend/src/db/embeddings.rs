@@ -223,9 +223,7 @@ pub async fn check_user(db: &PgPool, user: Uuid, model: &str, version: DateTime<
 
 /// They've nothing left to embed (bio cleared, posts closed).
 pub async fn delete_user(db: &PgPool, user: Uuid, model: &str) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM user_embeddings WHERE user_id = $1 AND model = $2", user, model)
-        .execute(db)
-        .await?;
+    sqlx::query!("DELETE FROM user_embeddings WHERE user_id = $1 AND model = $2", user, model).execute(db).await?;
     Ok(())
 }
 
@@ -421,9 +419,6 @@ pub async fn nearest_people(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|r| PersonMatch {
-            user: PublicUser::new(r.id, r.username, r.avatar_url),
-            bio: r.bio,
-        })
+        .map(|r| PersonMatch { user: PublicUser::new(r.id, r.username, r.avatar_url), bio: r.bio })
         .collect())
 }

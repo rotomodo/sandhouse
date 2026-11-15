@@ -12,23 +12,19 @@ use models::{
 
 /// Whether they've been through `/welcome` (or signed up before it).
 pub async fn onboarded(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
-    let done = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM user_interests WHERE user_id = $1) AS "done!""#,
-        user,
-    )
-    .fetch_one(db)
-    .await?;
+    let done =
+        sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM user_interests WHERE user_id = $1) AS "done!""#, user,)
+            .fetch_one(db)
+            .await?;
     Ok(done)
 }
 
 /// The kinds of post they picked; empty if none, or no row.
 pub async fn kinds(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<PostKind>> {
-    let kinds = sqlx::query_scalar!(
-        r#"SELECT kinds AS "kinds: Vec<PostKind>" FROM user_interests WHERE user_id = $1"#,
-        user,
-    )
-    .fetch_optional(db)
-    .await?;
+    let kinds =
+        sqlx::query_scalar!(r#"SELECT kinds AS "kinds: Vec<PostKind>" FROM user_interests WHERE user_id = $1"#, user,)
+            .fetch_optional(db)
+            .await?;
     Ok(kinds.unwrap_or_default())
 }
 

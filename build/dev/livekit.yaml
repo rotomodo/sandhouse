@@ -1,0 +1,17 @@
+# LiveKit, the media server voice calls go through (docs/guides/voice.md).
+# The keys come from LIVEKIT_KEYS (see docker-compose.yml), the address it
+# tells browsers to send audio to from --node-ip.
+port: 7880
+rtc:
+  # Audio and screens: one UDP port for every call, and TCP for networks
+  # that block UDP. Both published on the host as they are.
+  udp_port: 7882
+  tcp_port: 7881
+  use_external_ip: false
+room:
+  # A room nobody joined goes after a minute; an empty one soon after the
+  # last person leaves.
+  empty_timeout: 60
+  departure_timeout: 10
+logging:
+  level: info

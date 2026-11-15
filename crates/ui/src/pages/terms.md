@@ -1,6 +1,6 @@
 # Terms of service
 
-*Last updated November 3, 2026*
+*Last updated November 14, 2026*
 
 SandHouse is run by Rotomodo ("we"). These terms are the deal between you and us when you use SandHouse: what you can expect from us, what we expect from you, and what happens when someone breaks the rules. By creating an account or using SandHouse, you agree to them. Our [privacy policy](/privacy) explains what we collect and why. Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
 
@@ -64,7 +64,7 @@ And don't misuse SandHouse itself:
 ## Messages and voice calls
 
 - We don't read your private messages. If someone reports a message, our admins see that message so they can review it.
-- Voice calls and screen sharing go **directly between the people in the call**, so the others in a call can see your IP address (see the privacy policy). We don't record calls.
+- Voice calls and screen sharing pass through our media server on their way to the others in the call, and aren't stored. We don't record calls.
 - **Don't record** a call, or share a recording or screenshot of someone's shared screen, without the permission of everyone in it. In some places, recording without consent is against the law.
 
 ## Reports and enforcement

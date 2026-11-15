@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM voice_presence WHERE user_id = $1 AND channel_id = $2 AND session = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "714d4d39a633b123416aa6249a4ba6840273c4a6efbbd5b64763d36789f4bfb4"
+}

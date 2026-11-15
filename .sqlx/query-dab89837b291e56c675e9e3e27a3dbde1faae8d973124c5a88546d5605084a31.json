@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM voice_presence p USING board_channels c\n         WHERE p.user_id = $2 AND c.id = p.channel_id AND c.board_id = $1\n         RETURNING p.channel_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dab89837b291e56c675e9e3e27a3dbde1faae8d973124c5a88546d5605084a31"
+}

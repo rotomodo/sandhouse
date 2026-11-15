@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
-use models::{post::Comment, user::PublicUser};
 use super::Affects;
+use models::{post::Comment, user::PublicUser};
 
 struct CommentRow {
     id: Uuid,

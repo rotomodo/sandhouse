@@ -20,14 +20,8 @@ const REFRESH_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// What `CoreClient::from_provider_metadata` returns: the auth endpoint is
 /// always known, token/userinfo depend on the discovery document.
-pub type GoogleClient = CoreClient<
-    EndpointSet,
-    EndpointNotSet,
-    EndpointNotSet,
-    EndpointNotSet,
-    EndpointMaybeSet,
-    EndpointMaybeSet,
->;
+pub type GoogleClient =
+    CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -46,8 +40,7 @@ impl Google {
     /// aren't set or Google can't be reached, so the server still starts and
     /// the Google routes answer 503.
     pub async fn from_env(public_url: &str) -> Option<Arc<Self>> {
-        let (Ok(id), Ok(secret)) = (env::var("GOOGLE_CLIENT_ID"), env::var("GOOGLE_CLIENT_SECRET"))
-        else {
+        let (Ok(id), Ok(secret)) = (env::var("GOOGLE_CLIENT_ID"), env::var("GOOGLE_CLIENT_SECRET")) else {
             tracing::warn!("GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not set; Google sign-in disabled");
             return None;
         };
@@ -63,21 +56,13 @@ impl Google {
     }
 
     async fn new(id: String, secret: String, redirect_url: String) -> Result<Self, Error> {
-        let http = reqwest::ClientBuilder::new()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+        let http = reqwest::ClientBuilder::new().redirect(reqwest::redirect::Policy::none()).build()?;
         let client_id = ClientId::new(id);
         let client_secret = ClientSecret::new(secret);
         let redirect_url = RedirectUrl::new(redirect_url)?;
         let client = discover(&http, &client_id, &client_secret, &redirect_url).await?;
 
-        Ok(Self {
-            http,
-            client_id,
-            client_secret,
-            redirect_url,
-            cached: RwLock::new((Instant::now(), client)),
-        })
+        Ok(Self { http, client_id, client_secret, redirect_url, cached: RwLock::new((Instant::now(), client)) })
     }
 
     /// The configured client, re-discovered once it's older than an hour. If
@@ -108,10 +93,6 @@ async fn discover(
     redirect_url: &RedirectUrl,
 ) -> Result<GoogleClient, Error> {
     let metadata = CoreProviderMetadata::discover_async(IssuerUrl::new(ISSUER.to_string())?, http).await?;
-    Ok(CoreClient::from_provider_metadata(
-        metadata,
-        client_id.clone(),
-        Some(client_secret.clone()),
-    )
-    .set_redirect_uri(redirect_url.clone()))
+    Ok(CoreClient::from_provider_metadata(metadata, client_id.clone(), Some(client_secret.clone()))
+        .set_redirect_uri(redirect_url.clone()))
 }

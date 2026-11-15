@@ -1,5 +1,6 @@
 // Builds what's committed in crates/ui/assets/: latex/ (editor.js, pdf.js
-// and pdf.worker.js) and markdown/ (editor.js, reader.js and the chunks
+// and pdf.worker.js), voice/engine.js (LiveKit's client, for calls) and
+// markdown/ (editor.js, reader.js and the chunks
 // they load when they need them: each code language, the diagram drawer,
 // KaTeX, whose fonts go in markdown/katex/).
 // Run with `npm ci && npm run build` from this folder.
@@ -28,6 +29,7 @@ const common = {
 
 await build({ ...common, entryPoints: [join(here, "src/latex/editor.js")], outfile: join(out, "editor.js") });
 await build({ ...common, entryPoints: [join(here, "src/latex/pdf.js")], outfile: join(out, "pdf.js") });
+await build({ ...common, entryPoints: [join(here, "src/voice/engine.js")], outfile: join(here, "../assets/voice/engine.js") });
 // Split, so a page only fetches the languages (and the diagram drawer) it
 // has; the two entries share CodeMirror's packages and code.js.
 await build({
@@ -51,7 +53,7 @@ copyFileSync(join(katex, "LICENSE"), join(md, "katex", "LICENSE"));
 copyFileSync(join(here, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"), join(out, "pdf.worker.js"));
 
 const chunks = readdirSync(join(md, "chunks")).map((f) => `markdown/chunks/${f}`);
-for (const f of ["latex/editor.js", "latex/pdf.js", "latex/pdf.worker.js", "markdown/editor.js", "markdown/reader.js"]) {
+for (const f of ["latex/editor.js", "latex/pdf.js", "latex/pdf.worker.js", "voice/engine.js", "markdown/editor.js", "markdown/reader.js"]) {
   const kb = (statSync(join(here, "../assets", f)).size / 1024).toFixed(0);
   console.log(`${f.padEnd(22)} ${kb} KiB`);
 }

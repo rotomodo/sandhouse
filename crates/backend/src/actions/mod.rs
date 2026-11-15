@@ -27,7 +27,6 @@ pub mod work_items;
 
 use std::borrow::Cow;
 
-
 pub use actor::{Actor, Need, Via};
 
 /// Why an action didn't go through.

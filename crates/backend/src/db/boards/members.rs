@@ -3,13 +3,13 @@
 
 use sqlx::{PgPool, types::Uuid};
 
+use super::{access_from, membership_from};
+use crate::db::Affects;
 use models::{
     board::{Access, BoardMember, MEMBERS_PAGE, MemberOrder, Membership, Role},
     inbox::Invited,
     user::PublicUser,
 };
-use super::{access_from, membership_from};
-use crate::db::Affects;
 
 /// Where `user` stands with the board; `None` if there's no such board.
 pub async fn membership(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Membership>> {
@@ -140,13 +140,9 @@ pub async fn members_page(
 /// already on it or has asked, even if that ask was declined. Callers check
 /// the board exists.
 pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "INSERT INTO board_members (board_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        board,
-        user,
-    )
-    .one(db)
-    .await
+    sqlx::query!("INSERT INTO board_members (board_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", board, user,)
+        .one(db)
+        .await
 }
 
 /// A manager (`by`) asks `user` onto the board. If `user` had asked to join

@@ -103,13 +103,11 @@ trigger's `WHEN` lists the column.
 
 ## What's not on it yet
 
-- **Voice calls and live presentations** still pass messages through each
-  server's memory (`backend::voice::VoiceHub`,
-  `backend::presenting::PresentHub`), so everyone in one call must be on
-  the same server: prod's proxy sends all their routes to one copy of the
-  app ([CI and deploying](ci-and-deploy.md#more-than-one-copy)). Moving
-  them onto the bus needs more than `NOTIFY`: a call's offers outgrow its
-  8000 bytes.
+- **Live presentations** still pass messages through each server's
+  memory (`backend::presenting::PresentHub`), so everyone following one
+  must be on the same server: prod's proxy sends all their routes to one
+  copy of the app ([CI and deploying](ci-and-deploy.md#more-than-one-copy)).
+  Voice calls don't: they go through LiveKit ([Voice](voice.md)).
 - **The inbox's channel dot** (`InboxCounts::inbox` counts channels with
   unread messages) is announced to each member a message is pushed to (the
   `push_channel_message` trigger notifies their `Inbox` topic), and to you

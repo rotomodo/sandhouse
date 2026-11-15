@@ -67,9 +67,13 @@ pub async fn done(db: &PgPool, job: &Job) -> sqlx::Result<()> {
     .await?
     .rows_affected();
     if deleted == 0 {
-        sqlx::query!("UPDATE embed_jobs SET claimed_until = NULL WHERE target = $1 AND id = $2", job.target as Target, job.id)
-            .execute(db)
-            .await?;
+        sqlx::query!(
+            "UPDATE embed_jobs SET claimed_until = NULL WHERE target = $1 AND id = $2",
+            job.target as Target,
+            job.id
+        )
+        .execute(db)
+        .await?;
     }
     Ok(())
 }

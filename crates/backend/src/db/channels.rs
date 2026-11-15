@@ -16,7 +16,7 @@ use models::{
         VOICE_TIMEOUT_SECS, VoiceMember,
     },
     user::PublicUser,
-    voice::MAX_IN_CALL,
+    voice::{MAX_IN_CALL, VoiceDevice},
 };
 
 /// The channels the whole board sees, oldest first: not members-only ones
@@ -984,10 +984,12 @@ pub async fn unreact(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, emoj
 }
 
 /// Everyone in one of the board's voice channels who's checked in lately,
-/// by when they joined.
-pub async fn voice_members(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<VoiceMember>> {
+/// by when they joined, as `me` sees them: with which app or tab of theirs
+/// is in on their own row only.
+pub async fn voice_members(db: &PgPool, board: Uuid, me: Uuid) -> sqlx::Result<Vec<VoiceMember>> {
     let rows = sqlx::query!(
-        r#"SELECT p.channel_id, p.muted, p.joined_at, u.id, u.username, u.avatar_url
+        r#"SELECT p.channel_id, p.muted, p.joined_at, p.device, u.id, u.username, u.avatar_url,
+                  CASE WHEN p.user_id = $3 THEN p.session END AS session
            FROM voice_presence p
            JOIN board_channels c ON c.id = p.channel_id
            JOIN users u ON u.id = p.user_id
@@ -995,6 +997,7 @@ pub async fn voice_members(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<VoiceMe
            ORDER BY p.joined_at, u.id"#,
         board,
         VOICE_TIMEOUT_SECS as f64,
+        me,
     )
     .fetch_all(db)
     .await?;
@@ -1005,41 +1008,86 @@ pub async fn voice_members(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<VoiceMe
             user: PublicUser::new(row.id, row.username, row.avatar_url),
             muted: row.muted,
             joined_at: row.joined_at,
+            device: row.device,
+            session: row.session,
         })
         .collect())
 }
 
-/// Puts `user` in a voice channel, taking them out of any other (one at a
-/// time, on any board). False, and nothing changes, if `MAX_IN_CALL` others
-/// are in it already. Callers check it's a voice channel.
-pub async fn join_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "INSERT INTO voice_presence (user_id, channel_id)
-         SELECT $1, $2
-         WHERE (SELECT count(*) FROM voice_presence
-                WHERE channel_id = $2 AND user_id <> $1
-                  AND seen_at > now() - make_interval(secs => $4)) < $3
-         ON CONFLICT (user_id) DO UPDATE
-         SET channel_id = EXCLUDED.channel_id, muted = false, joined_at = now(), seen_at = now()",
-        user,
-        channel,
-        MAX_IN_CALL as i64,
-        VOICE_TIMEOUT_SECS as f64,
-    )
-    .one(db)
-    .await
+/// How joining a voice channel went.
+#[derive(Debug, PartialEq)]
+pub enum VoiceJoin {
+    /// In, from `device`; `left` is the channel they were in before, if it
+    /// was another one (to take them out of its call).
+    Joined { left: Option<Uuid> },
+    /// `MAX_IN_CALL` others are in it already; nothing changed.
+    Full,
 }
 
-/// Whether `user` is in `channel`, as far as the board can see (checked in
-/// lately): what lets them into its call.
-pub async fn in_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bool> {
+/// Puts `user` in a voice channel from `device`, taking them out of any
+/// other (one at a time, on any board) and from any other device. Callers
+/// check it's a voice channel, and the device's label.
+pub async fn join_voice(db: &PgPool, channel: Uuid, user: Uuid, device: &VoiceDevice) -> sqlx::Result<VoiceJoin> {
+    let mut tx = db.begin().await?;
+    // Joins at once wait for each other, so two can't both take the last
+    // place.
+    sqlx::query!("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", channel.to_string())
+        .execute(&mut *tx)
+        .await?;
+    let before = sqlx::query_scalar!(
+        "SELECT channel_id FROM voice_presence
+         WHERE user_id = $1 AND seen_at > now() - make_interval(secs => $2)",
+        user,
+        VOICE_TIMEOUT_SECS as f64,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let others = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM voice_presence
+           WHERE channel_id = $1 AND user_id <> $2 AND seen_at > now() - make_interval(secs => $3)"#,
+        channel,
+        user,
+        VOICE_TIMEOUT_SECS as f64,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if others >= MAX_IN_CALL as i64 {
+        return Ok(VoiceJoin::Full);
+    }
+    // Still in this one from another device: that's moving it here, so
+    // it's not joining again.
+    let staying = before == Some(channel);
+    sqlx::query!(
+        "INSERT INTO voice_presence (user_id, channel_id, session, device)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id) DO UPDATE
+         SET channel_id = EXCLUDED.channel_id, session = EXCLUDED.session, device = EXCLUDED.device,
+             muted = false, seen_at = now(),
+             joined_at = CASE WHEN $5 THEN voice_presence.joined_at ELSE now() END",
+        user,
+        channel,
+        device.session,
+        device.label,
+        staying,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(VoiceJoin::Joined { left: before.filter(|&before| before != channel) })
+}
+
+/// Whether `user` is in `channel` from `session`, as far as the board can
+/// see (checked in lately).
+pub async fn in_voice(db: &PgPool, channel: Uuid, user: Uuid, session: Uuid) -> sqlx::Result<bool> {
     let row = sqlx::query_scalar!(
         r#"SELECT EXISTS (
                SELECT 1 FROM voice_presence
-               WHERE user_id = $1 AND channel_id = $2 AND seen_at > now() - make_interval(secs => $3)
+               WHERE user_id = $1 AND channel_id = $2 AND session = $3
+                 AND seen_at > now() - make_interval(secs => $4)
            ) AS "in!""#,
         user,
         channel,
+        session,
         VOICE_TIMEOUT_SECS as f64,
     )
     .fetch_one(db)
@@ -1047,42 +1095,66 @@ pub async fn in_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bo
     Ok(row)
 }
 
-/// The browser checking in while it's in `channel`, with whether it's
-/// muted. False if they're not in it (they joined another one elsewhere,
-/// say), so the browser can let go too.
-pub async fn voice_heartbeat(db: &PgPool, channel: Uuid, user: Uuid, muted: bool) -> sqlx::Result<bool> {
+/// `session` checking in while it's in `channel`, with whether it's muted.
+/// False if it isn't in it any more (joined another channel, or from
+/// another device), so it can let go too.
+pub async fn voice_heartbeat(db: &PgPool, channel: Uuid, user: Uuid, session: Uuid, muted: bool) -> sqlx::Result<bool> {
     sqlx::query!(
-        "UPDATE voice_presence SET seen_at = now(), muted = $3 WHERE user_id = $1 AND channel_id = $2",
+        "UPDATE voice_presence SET seen_at = now(), muted = $4
+         WHERE user_id = $1 AND channel_id = $2 AND session = $3",
         user,
         channel,
+        session,
         muted,
     )
     .one(db)
     .await
 }
 
-/// Takes `user` out of `channel`. Only that one: a leave that lands after
-/// they've joined another (leaving and rejoining quickly) mustn't drop them
-/// from the new one.
-pub async fn leave_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM voice_presence WHERE user_id = $1 AND channel_id = $2", user, channel)
-        .execute(db)
-        .await?;
-    Ok(())
+/// Takes `user` out of `channel`, if `session` is the one in it: a leave
+/// that lands after they've joined another channel, or from another
+/// device, mustn't drop them from that. Whether it did.
+pub async fn leave_voice(db: &PgPool, channel: Uuid, user: Uuid, session: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "DELETE FROM voice_presence WHERE user_id = $1 AND channel_id = $2 AND session = $3",
+        user,
+        channel,
+        session,
+    )
+    .one(db)
+    .await
+}
+
+/// Who's in each of `channels`, as the board sees it (checked in lately):
+/// who may stay in their rooms (`jobs::voice_rooms`).
+pub async fn voice_present(db: &PgPool, channels: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Vec<Uuid>>> {
+    let rows = sqlx::query!(
+        "SELECT channel_id, user_id FROM voice_presence
+         WHERE channel_id = ANY($1) AND seen_at > now() - make_interval(secs => $2)",
+        channels,
+        VOICE_TIMEOUT_SECS as f64,
+    )
+    .fetch_all(db)
+    .await?;
+    let mut present: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for row in rows {
+        present.entry(row.channel_id).or_default().push(row.user_id);
+    }
+    Ok(present)
 }
 
 /// Takes `user` out of any of the board's voice channels, when they're
-/// taken off it.
-pub async fn leave_board_voice(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!(
+/// taken off it: the channel they were in, if any, to end their call.
+pub async fn leave_board_voice(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!(
         "DELETE FROM voice_presence p USING board_channels c
-         WHERE p.user_id = $2 AND c.id = p.channel_id AND c.board_id = $1",
+         WHERE p.user_id = $2 AND c.id = p.channel_id AND c.board_id = $1
+         RETURNING p.channel_id",
         board,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(())
+    .fetch_optional(db)
+    .await
 }
 
 /// When `user` last read `channel`, if ever: where the channel's "New"

@@ -4,11 +4,11 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
 use models::{
     safety::{ReportReason, ReportStatus, ReportTarget, ReportView},
     user::PublicUser,
 };
-use super::Affects;
 
 /// What's being reported: whose it is and its text, which the report keeps.
 pub struct Target {
@@ -21,49 +21,41 @@ pub struct Target {
 /// in, an account that's already suspended).
 pub async fn target(db: &PgPool, reporter: Uuid, kind: ReportTarget, id: Uuid) -> sqlx::Result<Option<Target>> {
     let row = match kind {
-        ReportTarget::User => {
-            sqlx::query!(
-                r#"SELECT id AS "subject!",
+        ReportTarget::User => sqlx::query!(
+            r#"SELECT id AS "subject!",
                           left(coalesce(username, '(no username)') || coalesce(E'\n' || bio, ''), 2000) AS "excerpt!"
                    FROM users WHERE id = $1 AND suspended_at IS NULL"#,
-                id,
-            )
-            .fetch_optional(db)
-            .await?
-            .map(|r| (r.subject, r.excerpt))
-        }
-        ReportTarget::Post => {
-            sqlx::query!(
-                r#"SELECT author_id AS "subject!", left(title || E'\n\n' || body, 2000) AS "excerpt!"
+            id,
+        )
+        .fetch_optional(db)
+        .await?
+        .map(|r| (r.subject, r.excerpt)),
+        ReportTarget::Post => sqlx::query!(
+            r#"SELECT author_id AS "subject!", left(title || E'\n\n' || body, 2000) AS "excerpt!"
                    FROM posts WHERE id = $1"#,
-                id,
-            )
-            .fetch_optional(db)
-            .await?
-            .map(|r| (r.subject, r.excerpt))
-        }
-        ReportTarget::Comment => {
-            sqlx::query!(
-                r#"SELECT author_id AS "subject!", left(body, 2000) AS "excerpt!"
+            id,
+        )
+        .fetch_optional(db)
+        .await?
+        .map(|r| (r.subject, r.excerpt)),
+        ReportTarget::Comment => sqlx::query!(
+            r#"SELECT author_id AS "subject!", left(body, 2000) AS "excerpt!"
                    FROM post_comments WHERE id = $1"#,
-                id,
-            )
-            .fetch_optional(db)
-            .await?
-            .map(|r| (r.subject, r.excerpt))
-        }
-        ReportTarget::Message => {
-            sqlx::query!(
-                r#"SELECT m.author_id AS "subject!", left(m.body, 2000) AS "excerpt!"
+            id,
+        )
+        .fetch_optional(db)
+        .await?
+        .map(|r| (r.subject, r.excerpt)),
+        ReportTarget::Message => sqlx::query!(
+            r#"SELECT m.author_id AS "subject!", left(m.body, 2000) AS "excerpt!"
                    FROM channel_messages m
                    WHERE m.id = $1 AND m.deleted_at IS NULL AND chat_sees(m.channel_id, $2)"#,
-                id,
-                reporter,
-            )
-            .fetch_optional(db)
-            .await?
-            .map(|r| (r.subject, r.excerpt))
-        }
+            id,
+            reporter,
+        )
+        .fetch_optional(db)
+        .await?
+        .map(|r| (r.subject, r.excerpt)),
     };
     Ok(row.map(|(subject, excerpt)| Target { subject, excerpt }))
 }
@@ -208,9 +200,7 @@ pub async fn suspend(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
     )
     .fetch_optional(&mut *tx)
     .await?;
-    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(suspended.is_some())
 }
@@ -229,8 +219,5 @@ pub async fn suspended(db: &PgPool) -> sqlx::Result<Vec<(PublicUser, DateTime<Ut
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| (PublicUser::new(r.id, r.username, r.avatar_url), r.suspended_at))
-        .collect())
+    Ok(rows.into_iter().map(|r| (PublicUser::new(r.id, r.username, r.avatar_url), r.suspended_at)).collect())
 }

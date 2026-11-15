@@ -75,7 +75,8 @@ pub async fn place(db: &PgPool, boards: &[(Uuid, HalfVector)]) -> sqlx::Result<(
     if centroids.is_empty() || boards.is_empty() {
         return Ok(());
     }
-    let places: Vec<Place> = boards.iter().map(|(board, vector)| place_of(*board, &centroids, &prefix(vector))).collect();
+    let places: Vec<Place> =
+        boards.iter().map(|(board, vector)| place_of(*board, &centroids, &prefix(vector))).collect();
     db::space_order::set_places(db, MODEL_ID, &places).await
 }
 
@@ -89,15 +90,18 @@ pub async fn rebuild(db: &PgPool) -> sqlx::Result<usize> {
         usage.into_iter().filter_map(|(board, used)| as_shares(&used).map(|shares| (board, shares))).collect();
     let everyone = average(shares.values().map(Vec::as_slice));
 
-    let mut clusters = vec![NewCluster { number: 0, centroid: Vec::new(), boards: shares.len() as i32, shares: everyone.clone() }];
+    let mut clusters =
+        vec![NewCluster { number: 0, centroid: Vec::new(), boards: shares.len() as i32, shares: everyone.clone() }];
     let mut places = Vec::new();
     if boards.len() >= MIN_BOARDS {
         let points: Vec<Vec<f32>> = boards.iter().map(|(_, vector)| prefix(vector)).collect();
         let k = (boards.len() / BOARDS_PER_CLUSTER).clamp(2, MAX_CLUSTERS);
         // From last night's centres when there are as many, so clusters
         // keep their numbers and settle quickly.
-        let previous: Vec<Vec<f32>> = db::space_order::centroids(db, MODEL_ID).await?.into_iter().map(|(_, centroid)| centroid).collect();
-        let start = if previous.len() == k && previous.iter().all(|c| c.len() == DIMS) { previous } else { seeds(&points, k) };
+        let previous: Vec<Vec<f32>> =
+            db::space_order::centroids(db, MODEL_ID).await?.into_iter().map(|(_, centroid)| centroid).collect();
+        let start =
+            if previous.len() == k && previous.iter().all(|c| c.len() == DIMS) { previous } else { seeds(&points, k) };
         let (centres, assigned) = kmeans(&points, start);
         for (c, centre) in centres.iter().enumerate() {
             let members: Vec<&[(SpaceKind, f32)]> = boards
@@ -113,7 +117,8 @@ pub async fn rebuild(db: &PgPool) -> sqlx::Result<usize> {
                 shares: evened(&members, &everyone),
             });
         }
-        let numbered: Vec<(i16, Vec<f32>)> = centres.into_iter().enumerate().map(|(c, centre)| (c as i16 + 1, centre)).collect();
+        let numbered: Vec<(i16, Vec<f32>)> =
+            centres.into_iter().enumerate().map(|(c, centre)| (c as i16 + 1, centre)).collect();
         places = boards.iter().zip(&points).map(|((board, _), point)| place_of(*board, &numbered, point)).collect();
     }
     db::space_order::replace_clusters(db, MODEL_ID, &clusters, &places).await?;
@@ -195,11 +200,12 @@ pub fn seeds(points: &[Vec<f32>], k: usize) -> Vec<Vec<f32>> {
         let total: f32 = far.iter().sum();
         let pick = if total > 0.0 {
             let mut left = random.unit() * total;
-            far.iter().position(|d| {
-                left -= d;
-                left <= 0.0
-            })
-            .unwrap_or(points.len() - 1)
+            far.iter()
+                .position(|d| {
+                    left -= d;
+                    left <= 0.0
+                })
+                .unwrap_or(points.len() - 1)
         } else {
             random.below(points.len())
         };
@@ -250,7 +256,9 @@ fn average<'a>(boards: impl Iterator<Item = &'a [(SpaceKind, f32)]>) -> Vec<(Spa
 /// worth of `everyone`'s.
 fn evened(members: &[&[(SpaceKind, f32)]], everyone: &[(SpaceKind, f32)]) -> Vec<(SpaceKind, f32)> {
     let n = members.len() as f32;
-    let of = |shares: &[(SpaceKind, f32)], kind: SpaceKind| shares.iter().filter(|(k, _)| *k == kind).map(|(_, s)| *s).sum::<f32>();
+    let of = |shares: &[(SpaceKind, f32)], kind: SpaceKind| {
+        shares.iter().filter(|(k, _)| *k == kind).map(|(_, s)| *s).sum::<f32>()
+    };
     in_order(SpaceKind::ALL.iter().map(|&kind| {
         let sum: f32 = members.iter().map(|shares| of(shares, kind)).sum();
         (kind, (sum + PRIOR * of(everyone, kind)) / (n + PRIOR))

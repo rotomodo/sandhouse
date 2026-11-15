@@ -247,7 +247,9 @@ pub async fn remove_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
     let theirs = db::boards::member_access(&state.db, id, member).await.found_or("they aren't on this board")?;
     mine.can_handle(&theirs).or_forbidden(refusal(&theirs))?;
     db::boards::remove(&state.db, id, member).await.found_or("they aren't on this board")?;
-    db::channels::leave_board_voice(&state.db, id, member).await.or_internal()?;
+    if let Some(channel) = db::channels::leave_board_voice(&state.db, id, member).await.or_internal()? {
+        state.voice.hang_up(channel, member).await;
+    }
     Ok(())
 }
 
@@ -476,7 +478,7 @@ pub async fn kept_board(id: Uuid) -> Result<(Board, BoardNav), HttpError> {
 async fn nav_of(state: &AppState, id: Uuid, user: Uuid) -> Result<BoardNav, HttpError> {
     Ok(BoardNav {
         channels: db::channels::list_for(&state.db, id, user).await.or_internal()?,
-        voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
+        voice: db::channels::voice_members(&state.db, id, user).await.or_internal()?,
         spaces: db::spaces::list(&state.db, id, user).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
         space_order: backend::space_order::order(&state.db, id).await.or_internal()?,

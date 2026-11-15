@@ -11,9 +11,7 @@ pub const SESSION_DAYS: i32 = 365;
 
 /// A new guest.
 pub async fn create(db: &PgPool) -> sqlx::Result<User> {
-    sqlx::query_as!(User, "INSERT INTO users (email, is_guest) VALUES ('', true) RETURNING *")
-        .fetch_one(db)
-        .await
+    sqlx::query_as!(User, "INSERT INTO users (email, is_guest) VALUES ('', true) RETURNING *").fetch_one(db).await
 }
 
 /// Starts a board for `guest` (`boards::create`), private and by invite
@@ -29,9 +27,7 @@ pub async fn create_board(db: &PgPool, guest: Uuid, name: &str) -> sqlx::Result<
 /// Moves everything `guest` made to `account` and deletes the guest; for
 /// signing in or up on a guest's device.
 pub async fn merge(db: &PgPool, guest: Uuid, account: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("SELECT merge_guest($1, $2)", guest, account)
-        .execute(db)
-        .await?;
+    sqlx::query!("SELECT merge_guest($1, $2)", guest, account).execute(db).await?;
     Ok(())
 }
 

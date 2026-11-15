@@ -120,8 +120,9 @@ echo "$TOKEN" | docker login ghcr.io -u <github user> --password-stdin
 Run it next to a `pgvector/pgvector:pg17` database, behind a reverse proxy
 (it has no TLS or rate limiting of its own; see `build/dev/nginx/`). The
 proxy must pass websocket upgrades through (`Upgrade` and `Connection`
-headers, as `build/dev/nginx/conf.d/proxy_params.inc` does): voice calls run
-over one. It must also pass `/.well-known/` through (MCP clients find
+headers, as `build/dev/nginx/conf.d/proxy_params.inc` does): the gateway
+and live presentations run over one. Voice calls need LiveKit beside it,
+reached at `/livekit/` through the proxy (see [Voice](voice.md#setting-it-up)). It must also pass `/.well-known/` through (MCP clients find
 where to sign in there; see [MCP](mcp.md#oauth)), which a rule hiding
 dotfiles would block.
 
@@ -180,21 +181,22 @@ share the work:
   against the new schema for a minute, so a migration must not break the
   code before it (add a column first, drop the old one a deploy later).
 
-**Voice calls and live presentations** don't share yet: their rooms live in
-the memory of the copy that holds them (`backend::voice::VoiceHub`,
-`backend::presenting::PresentHub`). So the proxy sends every request that
-opens, reads or ends a room to one copy, with the other as its backup. Those
+**Voice calls** share through LiveKit, one container every copy reaches
+([Voice](voice.md)), so any copy serves them. **Live presentations** don't
+share yet: their rooms live in the memory of the copy that holds them
+(`backend::presenting::PresentHub`). So the proxy sends every request that
+opens, reads or ends one to one copy, with the other as its backup. Those
 are the routes under:
 
 | Path | Touches |
 |---|---|
-| `/api/voice/…` | leaving a call |
-| `/api/boards/{board}/channels/…` | the call itself (`…/voice/call`), deleting a channel |
 | `/api/boards/{board}/presenting`, `/api/boards/{board}/presentations/…` | who's presenting, presenting and following, trashing or deleting a presentation |
 | `/api/boards/{board}/spaces/{space}/trash` | trashing a space ends its presentations |
 
-A new server function that calls `state.voice` or `state.presenting` must
-sit under one of these, or the proxy's list must grow.
+A new server function that calls `state.presenting` must sit under one of
+these, or the proxy's list must grow. (The proxy's list may still carry
+`/api/voice/…` and `/api/boards/{board}/channels/…` from when calls were
+held in memory too; they can go.)
 
 To deploy a new image, `deploy-sandhouse.sh` in the `containers` repo pulls
 it and replaces one copy at a time, waiting for each to report healthy. CI
@@ -293,8 +295,9 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | For Sign in with Apple and pushes to the iOS app | The team, and the one `.p8` key with Sign in with Apple and APNs on it (one line, `\n` for its breaks, or only its base64). The worker needs them too: it runs the push job. See [notifications.md](notifications.md). Off without them |
 | `APPLE_CLIENT_ID` | For Sign in with Apple in the apps | `app.sandhouse` |
 | `APPLE_SERVICES_ID` | For Sign in with Apple in the Mac app | The Services ID its browser sign-in goes through (`app.sandhouse.signin`); see [native-apps.md](native-apps.md#apple-in-the-mac-app-the-browser) |
-| `VOICE_STUN_URLS` | No | STUN servers for voice calls, comma-separated. Default Google's `stun:stun.l.google.com:19302`; empty for none |
-| `VOICE_TURN_URLS`, `VOICE_TURN_USERNAME`, `VOICE_TURN_PASSWORD` | No | A TURN relay (coturn, say) for calls between browsers that can't reach each other directly; see [voice.md](voice.md) |
+| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | For voice | LiveKit's key, on the apps and the worker. Without them nobody can join a voice channel; see [voice.md](voice.md#setting-it-up) |
+| `LIVEKIT_URL` | No | LiveKit's API on the private network. Default `http://livekit:7880` |
+| `LIVEKIT_PUBLIC_URL` | No | Where browsers reach LiveKit. Default `PUBLIC_URL`'s `/livekit` as `wss://` |
 | `RUST_LOG` | No | Default `info` |
 
 ## Email DNS

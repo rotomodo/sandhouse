@@ -26,7 +26,6 @@ use axum::{
 use axum_extra::extract::CookieJar;
 use serde::{Deserialize, Serialize};
 
-use models::auth::AuthError;
 use super::auth::{AppFinishForm, AppLoginParams, back_to_signin, finish_app_sign_in, finish_sign_in};
 use crate::{
     auth::{
@@ -38,6 +37,7 @@ use crate::{
     error::ApiError,
     state::AppState,
 };
+use models::auth::AuthError;
 
 /// Binds a sealed `state` to this use.
 const STATE_NAME: &str = "ant_apple_state";
@@ -74,7 +74,8 @@ pub(super) async fn native(
 ) -> Result<(CookieJar, Redirect), ApiError> {
     let apple = apple(&state)?;
     let client = apple.app_client();
-    let user = match sign_in(&state, apple, client, &form.identity_token, &form.nonce, &form.authorization_code).await? {
+    let user = match sign_in(&state, apple, client, &form.identity_token, &form.nonce, &form.authorization_code).await?
+    {
         Ok(user) => user,
         Err(err) => return Ok((jar, back_to_signin(err))),
     };
@@ -121,7 +122,10 @@ pub(super) struct CallbackForm {
 
 /// Apple's answer for the Mac app: checked like the sheet's, then handed
 /// to the app as a code at its port. The browser itself isn't signed in.
-pub(super) async fn callback(State(state): State<AppState>, Form(form): Form<CallbackForm>) -> Result<Redirect, ApiError> {
+pub(super) async fn callback(
+    State(state): State<AppState>,
+    Form(form): Form<CallbackForm>,
+) -> Result<Redirect, ApiError> {
     let apple = apple(&state)?;
     let now = now();
     let flow: WebFlow = form

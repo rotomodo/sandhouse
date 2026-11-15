@@ -3,12 +3,12 @@
 
 use uuid::Uuid;
 
-use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
+use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
+use crate::db::{self, spaces::Holder};
 use models::{
     app::{MAX_KEYS, MAX_TOTAL, SetOutcome, validate_key, validate_source, validate_value},
     board::Permission,
 };
-use crate::db::{self, spaces::Holder};
 
 /// Saves the app's HTML (empty or blank takes it back to unwritten), and
 /// returns its new version. Writing the app is a space setting

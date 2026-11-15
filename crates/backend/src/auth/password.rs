@@ -16,14 +16,12 @@ use crate::error::ApiError;
 /// Each hash holds ~19 MiB and a core for tens of milliseconds; capping how
 /// many run at once keeps a burst of sign-ins from exhausting memory or the
 /// blocking thread pool. Extra requests queue.
-static HASHING: LazyLock<Semaphore> = LazyLock::new(|| {
-    Semaphore::new(thread::available_parallelism().map_or(2, |n| n.get()))
-});
+static HASHING: LazyLock<Semaphore> =
+    LazyLock::new(|| Semaphore::new(thread::available_parallelism().map_or(2, |n| n.get())));
 
 /// Checked against when an email has no password, so an unknown email takes
 /// as long as a wrong password and timing doesn't reveal who has an account.
-static DUMMY_HASH: LazyLock<String> =
-    LazyLock::new(|| hash_now("not anyone's password").expect("hashing a constant"));
+static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| hash_now("not anyone's password").expect("hashing a constant"));
 
 /// Builds the dummy hash up front, so the first unknown-email sign-in isn't
 /// the slow one.
