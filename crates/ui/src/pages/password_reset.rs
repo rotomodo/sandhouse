@@ -34,7 +34,7 @@ pub fn ForgotPassword(sent: String) -> Element {
                 // The same whether or not there's an account: the page never
                 // says who has one.
                 p { class: "form-saved", role: "status",
-                    "If there's an account with that email, a reset link is on its way. It works for an hour; check your spam folder too."
+                    "A reset link has been sent to your email. It works for an hour."
                 }
             }
             BackToSignIn {}
