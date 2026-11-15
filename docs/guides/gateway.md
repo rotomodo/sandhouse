@@ -116,8 +116,10 @@ trigger's `WHEN` lists the column.
   when you read a channel; members at Only @mentions or Nothing hear
   nothing, as their inbox doesn't change. A mention or a reply in a thread
   you're in (`channel_mentions`) announces itself, and opening a thread
-  (`thread_reads`) does too. An open thread listens on its channel's
-  topic, as replies change it.
+  (`thread_reads`) does too. Reading either again with nothing new since
+  writes nothing (`db::channels::mark_read`), so an open chat's refetches
+  don't set your badges refetching. An open thread listens on its
+  channel's topic, as replies change it.
 - **Being active, and dropping out of voice by timeout**, change nothing in
   the database, so they show on the next nav fetch, not at once.
 - **Voice presence over the gateway**: being in a voice channel is still a

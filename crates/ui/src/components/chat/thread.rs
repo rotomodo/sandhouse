@@ -24,7 +24,10 @@ use crate::{
     error_text,
     gateway::use_topic,
 };
-use models::{channel::ChannelMessage, gateway::Topic};
+use models::{
+    channel::{ChannelMessage, ChannelThread},
+    gateway::Topic,
+};
 
 /// Down to the newest reply (the scroller's class is sent), once it's on
 /// screen; or with `true` sent after, only for a reader near it already.
@@ -39,13 +42,15 @@ fn scroll_end(follow: bool) {
     let _ = eval.send(follow);
 }
 
-/// The thread under `root`, a message in the chat called `name`. `onpick`
-/// hears that the reaction picker (the chat's) was opened for one of its
-/// messages; `onclose`, that it was closed.
+/// The thread under `root`, a message in the chat called `name`, starting
+/// on `first` if it's this thread (as it came with the chat), which it
+/// takes. `onpick` hears that the reaction picker (the chat's) was opened
+/// for one of its messages; `onclose`, that it was closed.
 #[component]
 pub(super) fn ThreadPane(
     name: String,
     root: Uuid,
+    first: CopyValue<Option<ChannelThread>>,
     offset: FixedOffset,
     onpick: EventHandler<(Uuid, MessageList)>,
     onitem: Option<EventHandler<ChannelMessage>>,
@@ -55,8 +60,15 @@ pub(super) fn ThreadPane(
     let (id, me) = (chat.channel, chat.me);
     // The message the thread is under, then its replies; `None` while
     // loading, and an error if it couldn't.
-    let messages = use_signal(Vec::<ChannelMessage>::new);
-    let mut loaded = use_signal(|| None::<Result<(), String>>);
+    let given = use_hook(move || {
+        let mut first = first;
+        first.write().take().filter(|thread| thread.root.id == root)
+    });
+    let had = given.is_some();
+    let messages = use_signal(move || {
+        given.map(|thread| std::iter::once(thread.root).chain(thread.replies).collect()).unwrap_or_default()
+    });
+    let mut loaded = use_signal(|| had.then_some(Ok::<(), String>(())));
     let error = use_signal(|| None::<String>);
     let gone = use_signal(Vec::<Uuid>::new);
     let editing = use_signal(|| None::<Uuid>);
@@ -65,9 +77,9 @@ pub(super) fn ThreadPane(
 
     let news = use_topic(Topic::Channel(id));
     use_future(move || async move {
-        let mut first = true;
+        let mut now = !had;
         loop {
-            if !std::mem::take(&mut first) {
+            if !std::mem::take(&mut now) {
                 news.changed(POLL_MS).await;
             }
             match api::chats::chat_thread(id, root).await {

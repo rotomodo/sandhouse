@@ -5,22 +5,23 @@ use super::super::{
     channel_menu::{ChannelMenu, has_menu, menu_id},
     ctx::use_board,
 };
+use crate::{
+    Route,
+    cache::{Key as CacheKey, use_cache},
+    components::{
+        Avatar, ErrorLine,
+        icon::{self, Icon},
+        open_menu, use_mutation,
+    },
+    shell::use_me,
+    voice::use_voice,
+};
 use models::{
     board::Permission,
     channel::{Channel, ChannelKind},
     notify::NotifyLevel,
 };
 use uuid::Uuid;
-use crate::{
-    Route,
-    components::{
-        Avatar, ErrorLine, open_menu,
-        icon::{self, Icon},
-        use_mutation,
-    },
-    shell::use_me,
-    voice::use_voice,
-};
 
 /// Text or voice channels (not chats: `ChatSection`), with a + for the
 /// owner to add one: a voice channel by name, right here; a text channel
@@ -183,14 +184,36 @@ fn Quiet(channel: Uuid) -> Element {
 
 /// A channel's or chat's row: its link (`children` inside), and its ⋯
 /// menu, which right-clicking the row opens too, if it has one for you.
+/// Pointing at a text channel's link fetches its messages, if they aren't
+/// kept, so it opens on them: without marking it read.
 #[component]
 fn ChannelRow(channel: Channel, on: bool, onerror: EventHandler<String>, children: Element) -> Element {
     let ctx = use_board();
     let id = channel.id;
     let menu = has_menu(ctx, &channel);
+    let cache = use_cache();
+    let mut asked = use_hook(|| CopyValue::new(false));
+    let text = channel.kind == ChannelKind::Text;
+    let mut prefetch = move || {
+        let key = CacheKey::Channel(id);
+        if !text || on || *asked.peek() || cache.has(&key) {
+            return;
+        }
+        asked.set(true);
+        spawn(async move {
+            if let Ok(opened) = api::chats::peek_chat(id).await
+                && !cache.has(&key)
+            {
+                cache.put(key, opened);
+            }
+            asked.set(false);
+        });
+    };
     rsx! {
         div {
             class: "bw-tree-row",
+            onmouseenter: move |_| prefetch(),
+            onpointerdown: move |_| prefetch(),
             oncontextmenu: move |event| {
                 if menu {
                     event.prevent_default();

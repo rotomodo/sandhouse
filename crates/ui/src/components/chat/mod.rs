@@ -45,8 +45,12 @@ use crate::{
     error_text,
     gateway::use_topic,
 };
-use api::chats::{chat_messages, chat_read_at};
-use models::{channel::ChannelMessage, gateway::Topic, user::PublicUser};
+use api::chats::{chat_messages, open_chat};
+use models::{
+    channel::{ChannelMessage, ChannelThread, ChatOpen},
+    gateway::Topic,
+    user::PublicUser,
+};
 
 use composer::Composer;
 use message::{MessageList, MessageRow};
@@ -223,7 +227,8 @@ pub(crate) fn use_chat() -> ChatCtx {
 /// (a message request). With `onitem`, a message's bar offers making a work
 /// item of it. `stale`: shown from the cache, so fetched again at once.
 /// `read_at`: when you'd last read it, for the "New" line. `thread`: one to
-/// open beside it from the start (a link to it).
+/// open beside it from the start (a link to it); `opened_thread`, that
+/// thread as it came with the messages, if it did.
 #[component]
 pub(crate) fn ChatView(
     name: String,
@@ -232,6 +237,7 @@ pub(crate) fn ChatView(
     read_at: Option<DateTime<Utc>>,
     #[props(default)] stale: bool,
     thread: Option<Uuid>,
+    #[props(default)] opened_thread: Option<ChannelThread>,
     start: Callback<bool, Element>,
     #[props(default)] banner: Option<Element>,
     #[props(default)] onitem: Option<EventHandler<ChannelMessage>>,
@@ -253,6 +259,9 @@ pub(crate) fn ChatView(
     let mut active = use_signal(|| None::<Uuid>);
     // The thread open beside the chat; a link to another opens that.
     let mut open_thread = use_signal(|| thread);
+    // The thread as it came with the messages, for its pane to start on
+    // (once: opened again, it fetches).
+    let first_thread = use_hook(|| CopyValue::new(if stale { None } else { opened_thread }));
     use_effect(use_reactive!(|thread| {
         if thread.is_some() {
             open_thread.set(thread);
@@ -286,19 +295,22 @@ pub(crate) fn ChatView(
     let mut new_since = use_signal(|| if stale { None } else { read_at });
 
     // Shown from the cache: straight away, then when the gateway says.
+    // Each fetch is the chat as it opens, so it's read; the first after
+    // the cache also says where the "New" line goes.
     let news = use_topic(Topic::Channel(id));
     use_future(move || async move {
-        if stale {
-            new_since.set(chat_read_at(id).await.ok().flatten());
-        }
         let mut now = stale;
         loop {
-            if !std::mem::take(&mut now) {
+            let first = std::mem::take(&mut now);
+            if !first {
                 news.changed(POLL_MS).await;
             }
-            let Ok(mut latest) = chat_messages(id, None, None).await else {
+            let Ok(ChatOpen { read_at, messages: mut latest, .. }) = open_chat(id, None).await else {
                 continue;
             };
+            if first {
+                new_since.set(read_at);
+            }
             latest.retain(|message| !gone.peek().contains(&message.id));
             // A whole page, none of it shown: more came in while this was
             // away (from the cache) than a page holds. Start again from
@@ -317,14 +329,15 @@ pub(crate) fn ChatView(
         }
     });
     // What's shown is what's kept, so coming back shows the latest: only
-    // the newest page, as the first load has it, not the scrollback. (Only
-    // where the page keeps one: a board's channels.)
+    // the newest page, as the first load has it, not the scrollback, and
+    // no thread (its pane fetches its own).
     let cache = use_cache();
     use_effect(move || {
         let newest_first: Vec<ChannelMessage> =
             messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
-        cache.update::<(Uuid, Vec<ChannelMessage>, Option<DateTime<Utc>>)>(&CacheKey::Channel(id), |kept| {
-            kept.1 = newest_first;
+        cache.update::<ChatOpen>(&CacheKey::Channel(id), |kept| {
+            kept.messages = newest_first;
+            kept.thread = None;
         });
     });
 
@@ -453,6 +466,7 @@ pub(crate) fn ChatView(
                     key: "{root}",
                     name: name.clone(),
                     root,
+                    first: first_thread,
                     offset,
                     onpick: move |pick| picking.set(Some(pick)),
                     onitem,

@@ -21,11 +21,11 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::{ActionError, ActionResult, Actor, Found, Via, invalid};
+use crate::db::{self, direct::Standing};
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, ChannelThread, Reaction, too_many_pins},
+    channel::{Channel, ChannelKind, ChannelMessage, ChannelThread, ChatOpen, Reaction, too_many_pins},
     notify::NotifyLevel,
 };
-use crate::db::{self, direct::Standing};
 
 /// Messages per page of `messages`.
 pub const PAGE_SIZE: i64 = 50;
@@ -132,6 +132,27 @@ pub async fn messages(
     Ok(db::channels::messages(db, channel, before, PAGE_SIZE).await?)
 }
 
+/// The chat as it opens (`ChatOpen`), after one access check: when they'd
+/// last read it, its newest page (`messages`'), and with `thread`, that
+/// thread (`thread`'s), in two rounds of queries at once rather than a
+/// request each. With `mark`, the chat (and the thread) is read now; a
+/// look ahead of opening it (hovering its link) leaves it unread.
+pub async fn open(
+    actor: &Actor<'_>,
+    on: Option<Uuid>,
+    channel: Uuid,
+    thread: Option<Uuid>,
+    mark: bool,
+) -> ActionResult<ChatOpen> {
+    actor.chat(on, channel, ChatNeed::Read).await?.text()?;
+    let opened = db::channels::open(&actor.state.db, channel, actor.user, thread, mark, PAGE_SIZE).await?;
+    Ok(ChatOpen {
+        read_at: opened.read_at,
+        messages: opened.messages,
+        thread: opened.thread.map(|(root, replies)| ChannelThread { root, replies }),
+    })
+}
+
 /// When they last read it, if ever, before opening it now: where its "New"
 /// line goes. Ask before `messages`, which marks it read.
 pub async fn read_at(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid) -> ActionResult<Option<DateTime<Utc>>> {
@@ -231,7 +252,13 @@ pub async fn react(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: 
 }
 
 /// Takes their `emoji` reaction off a message, if it's on it.
-pub async fn unreact(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: Uuid, emoji: &str) -> ActionResult<()> {
+pub async fn unreact(
+    actor: &Actor<'_>,
+    on: Option<Uuid>,
+    channel: Uuid,
+    message: Uuid,
+    emoji: &str,
+) -> ActionResult<()> {
     actor.chat(on, channel, ChatNeed::Own).await?.text()?;
     Ok(db::channels::unreact(&actor.state.db, channel, message, actor.user, emoji.trim()).await?)
 }
@@ -257,7 +284,12 @@ pub async fn pins(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid) -> ActionR
 /// How much of it reaches them when they're not looking, set apart from
 /// its board; `None` has it follow the board again (a direct chat: back to
 /// everything).
-pub async fn set_notify(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, level: Option<NotifyLevel>) -> ActionResult<()> {
+pub async fn set_notify(
+    actor: &Actor<'_>,
+    on: Option<Uuid>,
+    channel: Uuid,
+    level: Option<NotifyLevel>,
+) -> ActionResult<()> {
     let chat = actor.chat(on, channel, ChatNeed::Read).await?.text()?;
     db::notify::set_channel(&actor.state.db, chat.channel.board_id, channel, actor.user, level)
         .await?
@@ -324,7 +356,9 @@ mod tests {
 
     #[test]
     fn accepted_or_friends_may_do_anything() {
-        for chat in [standing(false, true, true, true), standing(true, true, false, true), standing(true, false, false, false)] {
+        for chat in
+            [standing(false, true, true, true), standing(true, true, false, true), standing(true, false, false, false)]
+        {
             for need in [ChatNeed::Read, ChatNeed::Send, ChatNeed::Act, ChatNeed::Own] {
                 assert!(allowed(chat, need), "{chat:?} {need:?}");
             }

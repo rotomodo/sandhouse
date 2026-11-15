@@ -1,9 +1,12 @@
 //! `db::channels`: the channels a board starts with, messages, and who's in
 //! voice.
 
-use backend::db::{
-    boards,
-    channels::{self, Pinned},
+use backend::{
+    actions::{Actor, chats},
+    db::{
+        boards,
+        channels::{self, Pinned},
+    },
 };
 use models::{
     channel::{ChannelKind, MAX_PINS, Reaction, VOICE_TIMEOUT_SECS},
@@ -11,7 +14,10 @@ use models::{
 };
 use sqlx::{PgPool, types::Uuid};
 
-use crate::user;
+use crate::{
+    actions::{board_with, signed_in, state},
+    statements, user,
+};
 
 /// The voice channel a new board starts with.
 async fn lounge(pool: &PgPool, board: Uuid) -> Uuid {
@@ -232,6 +238,108 @@ async fn the_last_read_is_kept_for_the_new_line(pool: PgPool) {
     let first = channels::read_at(&pool, general, maya.id).await.unwrap().unwrap();
     channels::mark_read(&pool, general, maya.id).await.unwrap();
     assert!(channels::read_at(&pool, general, maya.id).await.unwrap().unwrap() >= first);
+}
+
+#[sqlx::test]
+async fn reading_again_with_nothing_new_leaves_the_last_read_be(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let message = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
+
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    let first = channels::read_at(&pool, general, jonah.id).await.unwrap().unwrap();
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    assert_eq!(channels::read_at(&pool, general, jonah.id).await.unwrap(), Some(first), "nothing came since");
+
+    // A reply in a thread moves it, as it always has.
+    channels::send_in(&pool, general, Some(message.id), maya.id, "And level 4", &[]).await.unwrap().unwrap();
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    assert!(channels::read_at(&pool, general, jonah.id).await.unwrap().unwrap() > first);
+}
+
+#[sqlx::test]
+async fn opening_a_chat_is_a_few_queries_however_long_it_is(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let app = || Actor::app(&state, &signed_in(jonah.clone()));
+    let root = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap().id;
+    channels::send_in(&pool, general, Some(root), jonah.id, "Nice", &[]).await.unwrap().unwrap();
+    channels::react(&pool, general, root, jonah.id, "🎉").await.unwrap();
+    // Warms the connections: their first use of a type looks it up.
+    chats::open(&app(), None, general, Some(root), true).await.unwrap();
+
+    let (few, small) = statements(chats::open(&app(), None, general, None, true)).await;
+    let few = few.unwrap();
+    assert_eq!(few.messages.len(), 1, "replies stay in their thread");
+    assert_eq!(few.messages[0].reactions.len(), 1);
+    assert_eq!(few.messages[0].thread.as_ref().map(|thread| thread.count), Some(1));
+
+    for _ in 0..60 {
+        channels::send(&pool, general, maya.id, "More", &[]).await.unwrap().unwrap();
+    }
+    let (many, large) = statements(chats::open(&app(), None, general, None, true)).await;
+    assert_eq!(many.unwrap().messages.len() as i64, chats::PAGE_SIZE);
+    assert_eq!(large, small, "its queries don't grow with its messages");
+    // The access check (the channel, then the board), the last read
+    // (marking it) beside the page, then what's on the page beside each
+    // other: files, reactions and threads.
+    assert!(small <= 7, "opening a chat sent {small} statements");
+
+    // A thread asked for with it comes in the same two rounds: its
+    // messages, and marking it read.
+    let (with_thread, threaded) = statements(chats::open(&app(), None, general, Some(root), true)).await;
+    let thread = with_thread.unwrap().thread.expect("the thread");
+    assert_eq!((thread.root.id, thread.replies.len()), (root, 1));
+    assert_eq!(thread.root.reactions.len(), 1, "the thread's message is complete too");
+    assert!(threaded <= small + 2, "opening a chat with its thread sent {threaded} statements");
+}
+
+#[sqlx::test]
+async fn opening_a_chat_says_when_it_was_last_read_and_reads_it(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let app = || Actor::app(&state, &signed_in(jonah.clone()));
+    channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
+
+    // A look ahead (pointing at its link) leaves it unread.
+    let peeked = chats::open(&app(), None, general, None, false).await.unwrap();
+    assert_eq!((peeked.read_at, peeked.messages.len()), (None, 1));
+    assert_eq!(channels::read_at(&pool, general, jonah.id).await.unwrap(), None);
+
+    // Opening it says it was never read, and reads it.
+    let opened = chats::open(&app(), None, general, None, true).await.unwrap();
+    assert_eq!(opened.read_at, None);
+    let read = channels::read_at(&pool, general, jonah.id).await.unwrap().expect("read");
+
+    // Again, with nothing new: the last read, and nothing written.
+    let again = chats::open(&app(), None, general, None, true).await.unwrap();
+    assert_eq!(again.read_at, Some(read));
+    assert_eq!(channels::read_at(&pool, general, jonah.id).await.unwrap(), Some(read));
+
+    // Something new moves it.
+    channels::send(&pool, general, maya.id, "Level 4 too", &[]).await.unwrap().unwrap();
+    let after = chats::open(&app(), None, general, None, true).await.unwrap();
+    assert_eq!((after.read_at, after.messages.len()), (Some(read), 2));
+    assert!(channels::read_at(&pool, general, jonah.id).await.unwrap().unwrap() > read);
+
+    // A reply's id isn't a thread; the rest still comes.
+    let reply =
+        channels::send_in(&pool, general, Some(after.messages[0].id), maya.id, "Hm", &[]).await.unwrap().unwrap();
+    let odd = chats::open(&app(), None, general, Some(reply.id), true).await.unwrap();
+    assert!(odd.thread.is_none());
+    assert_eq!(odd.messages.len(), 2);
+
+    // Someone not on the board gets nothing.
+    let vic = user(&pool, "vic").await;
+    assert!(chats::open(&Actor::app(&state, &signed_in(vic)), None, general, None, true).await.is_err());
 }
 
 #[sqlx::test]

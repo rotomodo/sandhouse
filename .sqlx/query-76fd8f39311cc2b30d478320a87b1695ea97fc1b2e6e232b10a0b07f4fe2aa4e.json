@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,\n                  m.pinned_at, m.pinned_by,\n                  u.id AS user_id, u.username, u.avatar_url\n           FROM channel_messages m JOIN users u ON u.id = m.author_id\n           WHERE m.channel_id = $1 AND m.thread_id IS NULL\n             AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2, $3::uuid))\n           ORDER BY m.created_at DESC, m.id DESC\n           LIMIT $4",
+  "query": "SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,\n                          m.pinned_at, m.pinned_by,\n                          u.id AS user_id, u.username, u.avatar_url\n                   FROM channel_messages m JOIN users u ON u.id = m.author_id\n                   WHERE m.channel_id = $1 AND m.thread_id IS NULL\n                   ORDER BY m.created_at DESC, m.id DESC\n                   LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -67,8 +67,6 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Timestamptz",
-        "Uuid",
         "Int8"
       ]
     },
@@ -87,5 +85,5 @@
       true
     ]
   },
-  "hash": "b6a3b322fb72a3a3988694dfcfc080cc32769783ffac29590642a3cec78e9b08"
+  "hash": "76fd8f39311cc2b30d478320a87b1695ea97fc1b2e6e232b10a0b07f4fe2aa4e"
 }

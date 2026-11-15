@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO thread_reads (user_id, thread_id) VALUES ($1, $2)\n         ON CONFLICT (user_id, thread_id) DO UPDATE SET read_at = now()\n         WHERE EXISTS (\n             SELECT 1 FROM channel_messages r WHERE r.thread_id = $2 AND r.created_at > thread_reads.read_at\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab7b7c637aab23868c4b5b42311e5b22ed434683bc738ee487d5fc6d959d04a8"
+}
