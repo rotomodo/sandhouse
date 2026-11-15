@@ -261,35 +261,54 @@ fn parse(source: &str) -> Vec<Event<'_>> {
 /// Pictures' alt text and titles as `models::files::picture_alt` has them:
 /// the file's name (and size), never the folders, bucket or key an
 /// assistant or an import may have written there. Not embeds
-/// (`![…](item:…)`), whose words are the thing's title.
+/// (`![…](item:…)`), whose words are the thing's title. One whose alt text
+/// gives its size (`photo.jpg|800x600`, `models::files::picture_size`)
+/// gets it as its `width` and `height`, so the page keeps its place before
+/// it loads.
 fn picture_names<'a>(events: impl Iterator<Item = Event<'a>>) -> Vec<Event<'a>> {
     let mut out = Vec::new();
-    // Inside a picture: its alt text so far.
-    let mut alt: Option<String> = None;
+    // Inside a picture: where it goes, its title, and its alt text so far.
+    let mut open: Option<(LinkType, CowStr<'a>, CowStr<'a>, CowStr<'a>)> = None;
+    let mut alt = String::new();
     for event in events {
         match event {
             Event::Start(Tag::Image { link_type, dest_url, title, id })
-                if alt.is_none() && ItemRef::parse(&dest_url).is_none() =>
+                if open.is_none() && ItemRef::parse(&dest_url).is_none() =>
             {
                 let title = if title.is_empty() { title } else { CowStr::from(models::files::picture_alt(&title)) };
-                out.push(Event::Start(Tag::Image { link_type, dest_url, title, id }));
-                alt = Some(String::new());
+                open = Some((link_type, dest_url, title, id));
+                alt.clear();
             }
-            Event::End(TagEnd::Image) if alt.is_some() => {
-                let words = models::files::picture_alt(&alt.take().unwrap_or_default());
-                if !words.is_empty() {
-                    out.push(Event::Text(words.into()));
+            Event::End(TagEnd::Image) if open.is_some() => {
+                let Some((link_type, dest_url, title, id)) = open.take() else { continue };
+                let (words, size) = models::files::picture_size(&alt);
+                let words = models::files::picture_alt(words);
+                match size {
+                    Some((width, height)) if !dest_url.is_empty() => {
+                        let title =
+                            if title.is_empty() { String::new() } else { format!(r#" title="{}""#, escape(&title)) };
+                        out.push(Event::InlineHtml(
+                            format!(
+                                r#"<img src="{}" alt="{}"{title} width="{width}" height="{height}">"#,
+                                escape(&dest_url),
+                                escape(&words),
+                            )
+                            .into(),
+                        ));
+                    }
+                    _ => {
+                        out.push(Event::Start(Tag::Image { link_type, dest_url, title, id }));
+                        if !words.is_empty() {
+                            out.push(Event::Text(words.into()));
+                        }
+                        out.push(Event::End(TagEnd::Image));
+                    }
                 }
-                out.push(Event::End(TagEnd::Image));
             }
-            Event::Text(piece) | Event::Code(piece) if alt.is_some() => {
-                if let Some(alt) = alt.as_mut() {
-                    alt.push_str(&piece);
-                }
-            }
+            Event::Text(piece) | Event::Code(piece) if open.is_some() => alt.push_str(&piece),
             // Anything else in the brackets (emphasis, …) only counts for
             // its words.
-            _ if alt.is_some() => {}
+            _ if open.is_some() => {}
             other => out.push(other),
         }
     }
@@ -950,6 +969,19 @@ mod tests {
         assert!(!html.contains("<script"));
         assert!(html.contains(r##"href="#""##));
         assert!(html.contains(r#"href="/w/s/1""#));
+    }
+
+    #[test]
+    fn a_picture_given_its_size_keeps_its_place() {
+        let html = to_html("![photo.jpg|800x600](https://example.com/p.jpg \"a <b>\")", None);
+        assert!(
+            html.contains(
+                r#"<img src="https://example.com/p.jpg" alt="photo.jpg" title="a &lt;b&gt;" width="800" height="600">"#
+            ),
+            "{html}"
+        );
+        let unsafe_one = to_html("![x|8x6](javascript:alert(1))", None);
+        assert!(!unsafe_one.contains("javascript") && !unsafe_one.contains("width"), "{unsafe_one}");
     }
 
     #[test]

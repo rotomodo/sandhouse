@@ -201,6 +201,47 @@ class CheckWidget extends WidgetType {
   }
 }
 
+// Pictures' sizes in pixels, for those whose Markdown doesn't give them
+// (`![name|800x600](…)`, as uploads now do): noted on this device the first
+// time each loads, so it keeps its place from then on rather than moving
+// the text when it comes. Kept for the newest `MAX_SIZES`.
+const SIZES_KEY = "sh-picture-sizes";
+const MAX_SIZES = 500;
+let sizes = null;
+function pictureSizes() {
+  if (!sizes) {
+    sizes = new Map();
+    try {
+      for (const [src, w, h] of JSON.parse(localStorage.getItem(SIZES_KEY) || "[]")) sizes.set(src, [w, h]);
+    } catch {}
+  }
+  return sizes;
+}
+function notePictureSize(src, w, h) {
+  const known = pictureSizes();
+  known.delete(src);
+  known.set(src, [w, h]);
+  while (known.size > MAX_SIZES) known.delete(known.keys().next().value);
+  try {
+    localStorage.setItem(SIZES_KEY, JSON.stringify([...known].map(([s, [kw, kh]]) => [s, kw, kh])));
+  } catch {}
+}
+// Each picture in `el` without a size: given the one noted, or noted once
+// it loads.
+function sizePictures(el) {
+  for (const img of el.querySelectorAll("img:not([width])")) {
+    const src = img.getAttribute("src");
+    if (!src) continue;
+    const known = pictureSizes().get(src);
+    if (known) {
+      img.width = known[0];
+      img.height = known[1];
+    } else {
+      img.addEventListener("load", () => notePictureSize(src, img.naturalWidth, img.naturalHeight), { once: true });
+    }
+  }
+}
+
 // What the app rendered for a piece of Markdown: an equation, a picture, a
 // link to something on the board. A link in it follows as any link showing
 // as one does (links.js); any other click puts the cursor in it, which
@@ -220,6 +261,7 @@ class RenderedWidget extends WidgetType {
     el.className = `${this.block ? "cm-md-render cm-md-render-block" : "cm-md-render"} ${FOLLOWS}`;
     // Made safe by the app's renderer, as on a page being read.
     el.innerHTML = this.html;
+    sizePictures(el);
     // An equation, set by KaTeX as on a page being read; its height may
     // change.
     typesetWithin(el, () => view.requestMeasure());

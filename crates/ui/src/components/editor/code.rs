@@ -497,9 +497,9 @@ pub(super) fn CodeEditor(
         picture_error.set(None);
         spawn(async move {
             match target.upload(file).await {
-                Ok(url) => {
+                Ok((url, size)) => {
                     if let Some(js) = *js.peek() {
-                        let _ = js.send(ToJs::Picture { markdown: picture_markdown(&name, &url) });
+                        let _ = js.send(ToJs::Picture { markdown: picture_markdown(&name, &url, size) });
                     }
                 }
                 Err(why) => picture_error.set(Some(why)),
