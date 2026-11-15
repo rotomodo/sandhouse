@@ -19,7 +19,7 @@ pub const MARKDOWN: Options = Options::ENABLE_TABLES
 /// The one piece of raw HTML that Markdown means: `<br>` (`<br/>`,
 /// `<br />`, in any case), a line break, which is how a table's cell holds
 /// one. Everything else people type as HTML shows as text, on screen
-/// (`ui::components::markdown`) and in PDFs (`ant-pdf`).
+/// (`markdown`) and in PDFs (`ant-pdf`).
 pub fn is_line_break(raw: &str) -> bool {
     matches!(raw.trim().to_ascii_lowercase().as_str(), "<br>" | "<br/>" | "<br />")
 }
@@ -317,7 +317,7 @@ pub fn sort_by_reading(pages: &[PageSummary], picked: &mut [PageSummary]) {
     picked.sort_by_key(|page| order.iter().position(|id| *id == page.id).unwrap_or(usize::MAX));
 }
 
-/// Where each title's links go, for rendering (`components::markdown`):
+/// Where each title's links go, for rendering (the `markdown` crate):
 /// `(title_key, href)`, the first page in reading order winning a shared
 /// title, as `resolve` has it. Untitled pages can't be linked to.
 pub fn link_table(pages: &[PageSummary], href: impl Fn(&PageSummary) -> String) -> Vec<(String, String)> {

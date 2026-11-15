@@ -69,7 +69,7 @@ async fn upload_image(ctx: &Ctx<'_>, args: UploadImage) -> ToolResult {
     let url = actions::images::upload(&ctx.actor, args.board_id, thing, upload).await?;
     Ok(json!({
         "url": url,
-        "markdown": models::files::picture_markdown(&args.alt, &url),
+        "markdown": models::files::picture_markdown(&args.alt, &url, None),
         "absolute_url": ctx.url(url.clone()),
     }))
 }

@@ -36,8 +36,10 @@ pub fn size_label(bytes: i64) -> String {
 /// the brackets of `![…]`, and on one line.
 ///
 /// So `Bucket: dropbox-files, Key: users/123/files/photo.jpg, Size: 4.2 MB`
-/// reads `photo.jpg · 4.2 MB`, and `A chart of sales` stays as it is.
+/// reads `photo.jpg · 4.2 MB`, and `A chart of sales` stays as it is. A
+/// size in pixels at the end (`picture_size`) isn't part of it.
 pub fn picture_alt(text: &str) -> String {
+    let text = picture_size(text).0;
     let flat: String = text.chars().map(|c| if matches!(c, '[' | ']') || c.is_control() { ' ' } else { c }).collect();
     let words: Vec<&str> = flat.split_whitespace().collect();
     let trim = |word: &str| {
@@ -73,9 +75,32 @@ pub fn picture_alt(text: &str) -> String {
 }
 
 /// The Markdown that shows a picture at `url`, its alt text from `name`
-/// (`picture_alt`).
-pub fn picture_markdown(name: &str, url: &str) -> String {
-    format!("![{}]({url})", picture_alt(name))
+/// (`picture_alt`), and its `size` in pixels if known (`picture_size`).
+pub fn picture_markdown(name: &str, url: &str, size: Option<(u32, u32)>) -> String {
+    let alt = picture_alt(name);
+    match size {
+        Some((width, height)) => format!("![{alt}|{width}x{height}]({url})"),
+        None => format!("![{alt}]({url})"),
+    }
+}
+
+/// A picture's size in pixels as its alt text ends with it, Obsidian's way
+/// (`photo.jpg|800x600`), and the alt text before it: so a page can keep
+/// its place before it loads, and never moves when it does.
+pub fn picture_size(alt: &str) -> (&str, Option<(u32, u32)>) {
+    let parsed = alt.rsplit_once('|').and_then(|(before, size)| {
+        let (width, height) = size.trim().split_once('x')?;
+        let digits = |s: &str| !s.is_empty() && s.len() <= 5 && s.bytes().all(|b| b.is_ascii_digit());
+        if !digits(width) || !digits(height) {
+            return None;
+        }
+        let (width, height) = (width.parse().ok()?, height.parse().ok()?);
+        (width > 0 && height > 0).then_some((before.trim_end(), (width, height)))
+    });
+    match parsed {
+        Some((before, size)) => (before, Some(size)),
+        None => (alt, None),
+    }
 }
 
 /// A size written in `words` ("4.2 MB", "34KB", "812 bytes"), as written.
@@ -145,7 +170,20 @@ mod tests {
 
     #[test]
     fn picture_markdown_uses_the_name() {
-        assert_eq!(picture_markdown("photo.jpg", "/api/card-images/x"), "![photo.jpg](/api/card-images/x)");
+        assert_eq!(picture_markdown("photo.jpg", "/api/card-images/x", None), "![photo.jpg](/api/card-images/x)");
+        assert_eq!(
+            picture_markdown("photo.jpg", "/api/card-images/x", Some((800, 600))),
+            "![photo.jpg|800x600](/api/card-images/x)"
+        );
+    }
+
+    #[test]
+    fn a_size_ends_the_alt_text() {
+        assert_eq!(picture_size("photo.jpg|800x600"), ("photo.jpg", Some((800, 600))));
+        assert_eq!(picture_size("a | b"), ("a | b", None));
+        assert_eq!(picture_size("x|0x5"), ("x|0x5", None));
+        assert_eq!(picture_size("x|800x"), ("x|800x", None));
+        assert_eq!(picture_alt("photo.jpg|800x600"), "photo.jpg");
     }
 
     #[test]

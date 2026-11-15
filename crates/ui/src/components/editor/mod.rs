@@ -1,5 +1,6 @@
-//! The Markdown editor, for board pages, work item descriptions and flash
-//! cards: CodeMirror, Obsidian style (`code`). The text stays Markdown,
+//! The Markdown editor, for board pages, wiki pages, work item
+//! descriptions and flash cards, and the reader of them all too (read only,
+//! so the text never looks two ways): CodeMirror, Obsidian style (`code`). The text stays Markdown,
 //! shown styled as it's typed, with its marks (`## `, `**`, a link's
 //! address) hidden but where the cursor is.
 //!
@@ -45,20 +46,21 @@ pub mod code;
 pub mod commands;
 pub mod format;
 pub(crate) mod shared_text;
-pub mod table;
+pub use markdown::table;
 pub mod templates;
 pub(crate) mod text_sync;
 
 use dioxus::prelude::*;
 
 use self::shared_text::SharedText;
-use crate::components::markdown::{Markdown, WikiMarkdown};
 
 /// What an empty page says while it's being written.
 pub const PLACEHOLDER: &str = "Write in markdown. Type '/' for commands.";
 
-/// The editor, or for someone who can't edit (`editable` false) just the
-/// text, rendered, with `empty` if there's none.
+/// The editor; read only (`editable` false), the same editor, so the
+/// text looks the same whether or not it can be edited, and never changes
+/// look as editing becomes possible. Every page, wiki page, work item and
+/// version of one is shown through it.
 #[component]
 pub fn LiveEditor(
     /// The root element's id.
@@ -73,10 +75,16 @@ pub fn LiveEditor(
     #[props(default)]
     on_change: EventHandler<String>,
     #[props(default)] on_leave: EventHandler<()>,
-    /// A wiki's `[[links]]` (see `WikiMarkdown`); `None` outside wikis.
+    /// A wiki's `[[links]]` (`models::wiki::link_table`); `None` outside wikis.
     #[props(default)]
     wiki_links: Option<Vec<(String, String)>>,
-    #[props(default)] empty: String,
+    /// What it says empty; blank, the placeholder.
+    #[props(default)]
+    empty: String,
+    /// The headings' anchors (`models::wiki::headings`), for a reader's
+    /// "On this page" to go to.
+    #[props(default)]
+    anchors: Option<Vec<String>>,
     /// Bumped to put the cursor at the top (Enter in a page's title).
     #[props(default)]
     start: Option<Signal<u64>>,
@@ -84,11 +92,19 @@ pub fn LiveEditor(
     #[props(default)]
     autofocus: bool,
 ) -> Element {
-    if !editable {
-        return match wiki_links {
-            Some(links) => rsx! { WikiMarkdown { source, links, empty } },
-            None => rsx! { Markdown { source, empty } },
-        };
+    rsx! {
+        code::CodeEditor {
+            id,
+            source,
+            editable,
+            empty,
+            anchors,
+            on_change,
+            on_leave,
+            wiki_links,
+            start,
+            autofocus,
+            shared,
+        }
     }
-    rsx! { code::CodeEditor { id, source, on_change, on_leave, wiki_links, start, autofocus, shared } }
 }

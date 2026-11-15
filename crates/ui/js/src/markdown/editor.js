@@ -5,10 +5,11 @@
 // `## ` makes the line a heading there and then.
 //
 // Equations (`$…$`, `$$…$$`), pictures and links to other things on the
-// board (`[](item:…)`) show rendered while the cursor's elsewhere: the app
-// renders them (`onRender`, answered with `setRendered`), the same way it
-// renders a page for reading, and they're kept here once it has. A task's
-// `[ ]` is a checkbox to tick, and in a wiki `[[Page title]]` is a link.
+// board (`[](item:…)`) show rendered while the cursor's elsewhere, drawn
+// with their line: equations by KaTeX (math.js), the rest by the app's own
+// Markdown renderer in Rust, as wasm here (`crates/editor-core`, loaded
+// with KaTeX by `preload`), called directly. A task's `[ ]` is a checkbox
+// to tick, and in a wiki `[[Page title]]` is a link.
 //
 // Bundled to crates/ui/assets/markdown/editor.js; the Dioxus UI loads it
 // through components/editor/cm_bridge.js and drives it through the handle
@@ -33,17 +34,19 @@ import {
   placeholder,
   showTooltip,
 } from "@codemirror/view";
-import { Language, ParseContext, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { Language, ParseContext, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { parseCode } from "@lezer/markdown";
 import { classHighlighter } from "@lezer/highlight";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import { SEARCH_THEME } from "../shared/search.js";
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
-import { findLanguage } from "./code.js";
+import { codeLanguages, findLanguage } from "./code.js";
 import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
-import { TYPESETTING, typesetWithin } from "./typeset.js";
+import { typesetWithin } from "./typeset.js";
 import { nextNumber, renumber } from "./lists.js";
 
 // ---------------------------------------------------------------- language
@@ -122,13 +125,19 @@ const WikiSyntax = {
 };
 
 // A code block's language, from its fence (```python): parsed inside it,
-// for highlighting. Each one's fetched the first time it's needed
-// (code.js), and the block parsed again once it's come, as
-// `@codemirror/lang-markdown` does.
+// for highlighting. All of them are loaded as the app starts (`preload`);
+// one needed sooner is fetched then, the block parsed again once it's
+// come, as `@codemirror/lang-markdown` does, and the editor counts as
+// still drawing meanwhile (`languagesLoading`).
+const languagesLoading = new Set();
 function codeParser(info) {
   const desc = findLanguage(info);
   if (!desc) return null;
-  return desc.support ? desc.support.language.parser : ParseContext.getSkippingParser(desc.load());
+  if (desc.support) return desc.support.language.parser;
+  const loading = desc.load();
+  languagesLoading.add(loading);
+  loading.catch(() => {}).finally(() => languagesLoading.delete(loading));
+  return ParseContext.getSkippingParser(loading);
 }
 
 // GFM (tables, strikethrough, task lists) and the above, without
@@ -200,7 +209,48 @@ class CheckWidget extends WidgetType {
   }
 }
 
-// What the app rendered for a piece of Markdown: an equation, a picture, a
+// Pictures' sizes in pixels, for those whose Markdown doesn't give them
+// (`![name|800x600](…)`, as uploads now do): noted on this device the first
+// time each loads, so it keeps its place from then on rather than moving
+// the text when it comes. Kept for the newest `MAX_SIZES`.
+const SIZES_KEY = "sh-picture-sizes";
+const MAX_SIZES = 500;
+let sizes = null;
+function pictureSizes() {
+  if (!sizes) {
+    sizes = new Map();
+    try {
+      for (const [src, w, h] of JSON.parse(localStorage.getItem(SIZES_KEY) || "[]")) sizes.set(src, [w, h]);
+    } catch {}
+  }
+  return sizes;
+}
+function notePictureSize(src, w, h) {
+  const known = pictureSizes();
+  known.delete(src);
+  known.set(src, [w, h]);
+  while (known.size > MAX_SIZES) known.delete(known.keys().next().value);
+  try {
+    localStorage.setItem(SIZES_KEY, JSON.stringify([...known].map(([s, [kw, kh]]) => [s, kw, kh])));
+  } catch {}
+}
+// Each picture in `el` without a size: given the one noted, or noted once
+// it loads.
+function sizePictures(el) {
+  for (const img of el.querySelectorAll("img:not([width])")) {
+    const src = img.getAttribute("src");
+    if (!src) continue;
+    const known = pictureSizes().get(src);
+    if (known) {
+      img.width = known[0];
+      img.height = known[1];
+    } else {
+      img.addEventListener("load", () => notePictureSize(src, img.naturalWidth, img.naturalHeight), { once: true });
+    }
+  }
+}
+
+// A piece of Markdown as the app's renderer has it: a picture, a
 // link to something on the board. A link in it follows as any link showing
 // as one does (links.js); any other click puts the cursor in it, which
 // shows its Markdown to change.
@@ -219,6 +269,7 @@ class RenderedWidget extends WidgetType {
     el.className = `${this.block ? "cm-md-render cm-md-render-block" : "cm-md-render"} ${FOLLOWS}`;
     // Made safe by the app's renderer, as on a page being read.
     el.innerHTML = this.html;
+    sizePictures(el);
     // An equation, set by KaTeX as on a page being read; its height may
     // change.
     typesetWithin(el, () => view.requestMeasure());
@@ -236,18 +287,71 @@ class RenderedWidget extends WidgetType {
   }
 }
 
-// A Mermaid diagram, drawn (mermaid.js, loaded the first time one shows),
-// in place of its code block; or, if it can't be, its code and why.
-// Clicking it puts the cursor in it, which shows the code to change.
+// KaTeX (math.js), with its fonts: loaded before the editor draws any
+// equation, so each one is drawn set, at once, never in another font
+// first. `preload` has it loaded before any editor opens; an editor that
+// opens sooner shows its equations' LaTeX until it's in.
+let math = null;
+let mathLoading = null;
+function loadMath() {
+  return (mathLoading ||= import("./math.js").then(async (mod) => {
+    await mod.ready();
+    math = mod;
+  }));
+}
+
+// Equations set, by their source (`$…$` or `$$…$$`): the same one on
+// another line or page isn't set again. Null for one KaTeX can't read.
+const mathSet = new Map();
+function setMath(src, display) {
+  if (!mathSet.has(src)) {
+    const tex = display ? src.slice(2, -2) : src.slice(1, -1);
+    mathSet.set(src, math.renderTex(tex, display));
+    if (mathSet.size > MAX_RENDERED) mathSet.delete(mathSet.keys().next().value);
+  }
+  return mathSet.get(src);
+}
+
+// The editor's Rust (`crates/editor-core`, wasm beside this file in
+// core/): its pictures, links to other things and table changes, answered
+// in the same call. Loaded once, as KaTeX is.
+let core = null;
+let coreLoading = null;
+function loadCore() {
+  return (coreLoading ||= (async () => {
+    const dir = new URL("./core/", import.meta.url);
+    const mod = await import(new URL("ant_editor_core.js", dir).href);
+    await mod.default({ module_or_path: new URL("ant_editor_core_bg.wasm", dir) });
+    core = mod;
+  })());
+}
+
+// Has everything the editor draws with loaded and kept, so every editor
+// opened is drawn whole at once, whatever's in it: its Rust and KaTeX with
+// all its fonts first (most pages need them), then the diagram drawer and
+// every code language. The app calls it soon after it starts.
+export function preload() {
+  const first = Promise.all([loadMath().catch(() => {}), loadCore().catch(() => {})]);
+  return first.then(() =>
+    Promise.all([loadMermaid().catch(() => {}), ...codeLanguages.map((desc) => desc.load().catch(() => {}))]),
+  );
+}
+
+// Whether something an editor's drawing needs is still loading (only before
+// `preload`'s done): it shows once it isn't, so never drawn one way and then
+// another.
+const stillLoading = () =>
+  (coreLoading && !core) || (mathLoading && !math) || (mermaidLoading && !mermaid) || languagesLoading.size > 0;
+
+// A Mermaid diagram, drawn (mermaid.js) in place of its code block; or, if
+// it can't be, its code and why. Clicking it puts the cursor in it, which
+// shows the code to change. Each one's drawn once (mermaid.js keeps them).
 let mermaid = null;
 let mermaidLoading = null;
-function loadMermaid(store) {
-  if (!mermaidLoading) {
-    mermaidLoading = import("./mermaid.js").then((mod) => {
-      mermaid = mod;
-    });
-  }
-  mermaidLoading.then(() => store.redraw?.()).catch(() => {});
+function loadMermaid() {
+  return (mermaidLoading ||= import("./mermaid.js").then((mod) => {
+    mermaid = mod;
+  }));
 }
 
 class MermaidWidget extends WidgetType {
@@ -363,14 +467,27 @@ function decorate(state, store) {
       pos = l.to + 1;
     }
   };
-  // `from..to` shown as the app renders `src`, once it has; until then, or
-  // with the cursor in it, as itself.
-  const rendered = (from, to, src, block) => {
-    const html = store.rendered(src);
-    if (html == null) return false;
+  // `from..to` shown as `html`: on a line of its own (`block`), as a
+  // block.
+  const shown = (from, to, html, block) => {
     const whole = block && from === doc.lineAt(from).from && to === doc.lineAt(to).to;
     const deco = Decoration.replace({ widget: new RenderedWidget(html, whole, store), block: whole });
     return replace(from, to, deco);
+  };
+  // `from..to` shown as the app's renderer has `src` (its Rust, here); as
+  // itself until that's loaded, or with the cursor in it.
+  const rendered = (from, to, src, block) => {
+    const html = store.rendered(src);
+    return html != null && shown(from, to, html, block);
+  };
+  // An equation, set by KaTeX here and now, once it's loaded.
+  const equation = (from, to, src, display) => {
+    if (!math) {
+      loadMath().then(() => store.redraw?.()).catch(() => {});
+      return false;
+    }
+    const html = setMath(src, display);
+    return html != null && shown(from, to, html, display);
   };
 
   syntaxTree(state).iterate({
@@ -407,7 +524,7 @@ function decorate(state, store) {
       if (name === "InlineMath" || name === "DisplayMath") {
         const display = name === "DisplayMath";
         const touched = display ? at.onLines(node.from, node.to) : at.touches(node.from, node.to);
-        if (touched || !rendered(node.from, node.to, doc.sliceString(node.from, node.to), display)) {
+        if (touched || !equation(node.from, node.to, doc.sliceString(node.from, node.to), display)) {
           ranges.push(MATH_SOURCE.range(node.from, node.to));
         }
         return false;
@@ -499,7 +616,7 @@ function decorate(state, store) {
 }
 
 // A ```mermaid block, not nested in anything and the cursor not in it:
-// drawn, once mermaid.js is here (it's sent for until then).
+// drawn, once mermaid.js is here (`preload`; sent for if it isn't yet).
 function mermaidBlock(block, doc, at, replace, store) {
   const info = block.getChild("CodeInfo");
   if (!info || !/^mermaid$/i.test(doc.sliceString(info.from, info.to))) return false;
@@ -507,7 +624,7 @@ function mermaidBlock(block, doc, at, replace, store) {
   const last = doc.lineAt(block.to);
   if (block.from !== first.from || block.to !== last.to || at.onLines(block.from, block.to)) return false;
   if (!mermaid) {
-    loadMermaid(store);
+    loadMermaid().then(() => store.redraw?.()).catch(() => {});
     return false;
   }
   const code = block.getChild("CodeText");
@@ -660,7 +777,7 @@ function markdownLink(link, doc, store) {
 function openLinks(store) {
   return EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (!follows(event, !!event.target.closest?.(".cm-md-live"))) return false;
+      if (!follows(event, !!event.target.closest?.(".cm-md-live"), view.state.readOnly)) return false;
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (pos == null) return false;
       const link = linkAt(view.state, pos, store);
@@ -1035,7 +1152,35 @@ const hangingIndents = ViewPlugin.fromClass(
 
 // ------------------------------------------------------------------- theme
 
+// Ctrl+F (Cmd+F on a Mac) finds in the text, all of it, read only or not:
+// the browser's own find only sees what CodeMirror has drawn, the lines on
+// screen and near it. Caught for the whole page, as a read-only editor never
+// has focus: it goes to the editor that has it, or else the first one
+// showing, unless you're typing somewhere else. Shift+Ctrl+F is left alone.
+const openViews = new Set();
+let findInstalled = false;
+function installFind() {
+  if (findInstalled) return;
+  findInstalled = true;
+  addEventListener(
+    "keydown",
+    (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f") return;
+      const active = document.activeElement;
+      const inField = active && active.matches?.("input, textarea, select, [contenteditable='true']");
+      let view = [...openViews].find((v) => v.hasFocus || v.dom.contains(active));
+      if (!view && inField) return;
+      view ||= [...openViews].find((v) => v.dom.isConnected && v.dom.getClientRects().length);
+      if (!view) return;
+      event.preventDefault();
+      openSearchPanel(view);
+    },
+    true,
+  );
+}
+
 const theme = EditorView.theme({
+  ...SEARCH_THEME,
   // Its size is the app's (editor.css).
   "&": { color: "var(--text)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
@@ -1058,6 +1203,20 @@ const theme = EditorView.theme({
 
 const external = Annotation.define();
 
+// Pieces of Markdown rendered (pictures; equations are in `mathSet`), by
+// source: kept for every editor this page opens, so going back to a page,
+// or to one with the same pieces, doesn't render them again. Links to
+// other things depend on who's reading (their titles), so each editor
+// keeps those itself (`mountMarkdown`'s `own`). The oldest go past
+// `MAX_RENDERED`.
+const MAX_RENDERED = 2000;
+const rendered = new Map();
+function keep(key, html) {
+  rendered.delete(key);
+  rendered.set(key, html);
+  if (rendered.size > MAX_RENDERED) rendered.delete(rendered.keys().next().value);
+}
+
 // Mounts the editor in `parent`. Options:
 //   text         the Markdown to start with
 //   readOnly     whether it can be changed
@@ -1069,24 +1228,25 @@ const external = Annotation.define();
 //                   each (shared/text.js `Typing`): never what the app put
 //                   in (applyChanges, setText)
 //   onBlur()        focus left the editor
-//   onRender([{ key, src }])  Markdown to render (equations, pictures,
-//                   links to things on the board); answer with setRendered
-//   onOpen(href)    a link to follow (Ctrl/Cmd+click)
+//   items        its links to other things, as the app has them looked
+//                up (`markdown::ItemLinks`); null, as their words. Later
+//                ones with setItems
+//   onOpen(href)    a link to follow (Ctrl/Cmd+click); not `#anchor`s,
+//                   which go to their heading here
+//   anchors      the headings' anchors, in order (`models::wiki::headings`):
+//                what `#anchor` links and `goto` go to
 //   ops          [[slug, label], …]: the table menu
-//   onTable({ key, src, op, row, col, to })  a change to a table for the
-//                   app to make; answer with tableDone
 //   onAsk(msg)      a question for the app about a menu (menu.js), with a
 //                   `seq` to answer with answer(seq, value)
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
-// Returns { settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setRendered, clearRendered,
-// setWiki, tableDone, answer, insertPicture, focusStart, focus, destroy }.
+// Returns { isSettled, settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setItems,
+// setWiki, setAnchors, goto, answer, insertPicture, focusStart, focus, destroy }.
+// `parent.shGoto(anchor)` is `goto`, for the reader's "On this page".
 export function mountMarkdown(parent, options = {}) {
   let onChanges = options.onChanges || null;
   let onBlur = options.onBlur || null;
-  let onRender = options.onRender || null;
   let onOpen = options.onOpen || null;
-  let onTable = options.onTable || null;
   let onAsk = options.onAsk || null;
   let onPicture = options.onPicture || null;
   // Questions for the app, by seq, until it answers.
@@ -1099,39 +1259,56 @@ export function mountMarkdown(parent, options = {}) {
   let destroyed = false;
   let view = null;
 
-  // What the app has rendered, by source; what's been asked for and not
-  // come yet; and what to ask for next, sent together.
-  const cache = new Map();
-  const asked = new Set();
-  let wanted = [];
-  // Table changes sent to the app, by key, until they come back.
-  const tableAsks = new Map();
-  let nextAsk = 0;
+  // Its pieces' renderer, with its links to other things; and those links,
+  // rendered (pictures go in `rendered`, shared).
+  const own = new Map();
+  let pieces = null;
+  let items = options.items ?? null;
+  const renderer = () => {
+    if (!pieces && core) {
+      pieces = new core.Pieces();
+      pieces.setItems(items == null ? null : JSON.stringify(items));
+    }
+    return pieces;
+  };
   const store = {
     wiki: toWiki(options.wiki),
-    // Bumped as renders come in, for the grids' cells.
+    // Bumped on each redraw (links' titles or the wiki changed), for the
+    // grids' cells to render again.
     version: 0,
     // The grids on screen, by where their table starts.
     tables: new Map(),
     ops: Array.isArray(options.ops) ? options.ops : [],
+    // A change to a table (table.js), made at once: its new Markdown and
+    // the cell to go to.
     tableOp(request) {
-      const key = String(++nextAsk);
-      tableAsks.set(key, request);
-      if (onTable) onTable({ key, ...request });
+      if (!core || destroyed) return;
+      const { src, op, row, col, to } = request;
+      const done = core.tableOp(src, op, row, col, to ?? undefined);
+      if (done == null) return;
+      const [markdown, toRow, toCol] = JSON.parse(done);
+      applyTableOp(view, store, request, markdown, toRow, toCol);
     },
     // A table as its Markdown: the cursor into it, which shows it so.
     asMarkdown(from) {
       view.dispatch({ selection: { anchor: from } });
       view.focus();
     },
+    // `src` as HTML, now; null only until the editor's Rust has loaded
+    // (an editor opened before `preload` was done), drawn again then.
     rendered(src) {
-      if (cache.has(src)) return cache.get(src);
-      if (!asked.has(src)) {
-        asked.add(src);
-        if (!wanted.length) queueMicrotask(sendWanted);
-        wanted.push(src);
+      const linked = src.includes("item:");
+      const kept = linked ? own.get(src) : rendered.get(src);
+      if (kept != null) return kept;
+      const by = renderer();
+      if (!by) {
+        loadCore().then(() => store.redraw?.()).catch(() => {});
+        return null;
       }
-      return null;
+      const html = by.render(src);
+      if (linked) own.set(src, html);
+      else keep(src, html);
+      return html;
     },
     ask(msg) {
       return new Promise((resolve) => {
@@ -1164,8 +1341,16 @@ export function mountMarkdown(parent, options = {}) {
         if (wrap) focusCell(wrap, 0, 0);
       });
     },
+    readOnly() {
+      return !!view && view.state.readOnly;
+    },
+    anchors: Array.isArray(options.anchors) ? options.anchors : [],
     open(href) {
       if (!href) return;
+      if (href.startsWith("#")) {
+        goto(decodeURIComponent(href.slice(1)));
+        return;
+      }
       if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(location.origin)) {
         window.open(href, "_blank", "noopener");
       } else if (onOpen) {
@@ -1173,11 +1358,36 @@ export function mountMarkdown(parent, options = {}) {
       }
     },
   };
-  const sendWanted = () => {
-    const items = wanted.map((src) => ({ key: src, src }));
-    wanted = [];
-    if (items.length && onRender) onRender(items);
-  };
+  // Scrolls the heading with `anchor` (one of `store.anchors`) to the top,
+  // clear of what's sticky up there (the CSS `--wr-sticky` in a reader):
+  // the nth heading in the text, as Rust counted them. Off screen it isn't
+  // in the page, so this rather than its element's own scrolling.
+  function goto(anchor) {
+    if (destroyed || !view) return false;
+    const n = store.anchors.indexOf(anchor);
+    if (n < 0) return false;
+    const tree = ensureSyntaxTree(view.state, view.state.doc.length, 200) || syntaxTree(view.state);
+    let seen = 0;
+    let at = -1;
+    tree.iterate({
+      enter(node) {
+        if (at >= 0) return false;
+        if (/^(ATXHeading|SetextHeading)\d$/.test(node.name)) {
+          if (seen++ === n) at = node.from;
+          return false;
+        }
+      },
+    });
+    if (at < 0) return false;
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;height:var(--wr-sticky, 16px)";
+    parent.appendChild(probe);
+    const sticky = probe.offsetHeight;
+    probe.remove();
+    view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start", yMargin: sticky }) });
+    return true;
+  }
+  parent.shGoto = goto;
   const menus = createMenus(store);
   store.menus = menus;
   let docT = null;
@@ -1274,7 +1484,8 @@ export function mountMarkdown(parent, options = {}) {
           ...markdownKeymap,
         ]),
       ),
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      search({ top: true }),
+      keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       renumberLists,
       hangingIndents,
       tableGap,
@@ -1316,18 +1527,22 @@ export function mountMarkdown(parent, options = {}) {
   });
 
   view = new EditorView({ state, parent });
+  openViews.add(view);
+  installFind();
 
-  return {
-    // Resolves once what it shows first is all in: the pieces the app
-    // renders, their equations set, and links' titles looked up; or after
-    // `ms`, whichever is first. Until then it can still change shape, so
-    // the app keeps it out of sight.
+  const handle = {
+    // Whether it's drawn as it'll stay: what it draws with is in, which
+    // `preload` has seen to unless it opened very soon after the app.
+    // Links whose titles are still coming from the server don't count:
+    // they show their own words meanwhile.
+    isSettled() {
+      return destroyed || !stillLoading();
+    },
+    // Resolves once it's settled (`isSettled`), or after `ms` at most.
     settled(ms) {
       const until = performance.now() + ms;
-      const busy = () =>
-        asked.size || wanted.length || parent.querySelector(`${TYPESETTING}, .item-pending`);
       return new Promise((resolve) => {
-        const check = () => (destroyed || !busy() || performance.now() >= until ? resolve() : setTimeout(check, 16));
+        const check = () => (handle.isSettled() || performance.now() >= until ? resolve() : setTimeout(check, 16));
         check();
       });
     },
@@ -1373,29 +1588,18 @@ export function mountMarkdown(parent, options = {}) {
       // Grids and checkboxes, made again to match.
       redraw();
     },
-    // [{ key, html }]: what onRender asked for, rendered.
-    setRendered(items) {
-      if (destroyed) return;
-      for (const { key, html } of items || []) {
-        cache.set(key, String(html ?? ""));
-        asked.delete(key);
-      }
-      redraw();
+    setAnchors(list) {
+      store.anchors = Array.isArray(list) ? list : [];
     },
-    // Forgets what's been rendered, to ask again: links' titles came in or
-    // changed.
-    clearRendered() {
+    goto,
+    // Its links to other things, as the app has them looked up now
+    // (`markdown::ItemLinks`, or null: as their words): they're drawn again.
+    setItems(list) {
       if (destroyed) return;
-      cache.clear();
-      asked.clear();
+      items = list ?? null;
+      pieces?.setItems(items == null ? null : JSON.stringify(items));
+      own.clear();
       redraw();
-    },
-    // A table change the app made: its new Markdown, and the cell to go to.
-    tableDone(key, src, row, col) {
-      if (destroyed) return;
-      const request = tableAsks.get(String(key));
-      tableAsks.delete(String(key));
-      if (request) applyTableOp(view, store, request, String(src ?? ""), row, col);
     },
     // What the app answered to question `seq`.
     answer(seq, value) {
@@ -1438,12 +1642,17 @@ export function mountMarkdown(parent, options = {}) {
       if (destroyed) return;
       flush();
       destroyed = true;
-      onChanges = onBlur = onRender = onOpen = onTable = onAsk = onPicture = null;
+      onChanges = onBlur = onOpen = onAsk = onPicture = null;
+      pieces?.free();
+      pieces = null;
+      if (parent.shGoto === goto) delete parent.shGoto;
       menus.close();
       answers.clear();
+      openViews.delete(view);
       view.destroy();
     },
   };
+  return handle;
 }
 
 function toWiki(list) {

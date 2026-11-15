@@ -6,13 +6,14 @@
 //   follows on a plain click.
 // - Ctrl+click (Cmd on a Mac) follows any link, even one being edited.
 // - On a touch screen a tap doesn't follow: it puts the cursor in, and the
-//   link's card (editor.js, `linkCard`) has an Open button.
+//   link's card (editor.js, `linkCard`) has an Open button. Read only,
+//   there's no cursor to put in, so a tap follows.
 // - Shift and Alt clicks, and other buttons, are left to select text.
 //
 // Following one goes through `store.open`: a new tab for somewhere else,
 // the app's router for the rest.
 
-// The class on anything showing HTML the app rendered (a rendered piece, a
+// The class on anything showing HTML the app's renderer made (a piece, a
 // table cell's text): its links follow by `followRendered`, and editor.css
 // gives them their look and cursor by it, so every place that follows
 // links this way also looks like it does.
@@ -22,19 +23,20 @@ export const FOLLOWS = "cm-md-follows";
 export const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 
 // Whether `event`, a mousedown on a link, follows it. `showing` says the
-// link shows as one (not its Markdown, being edited).
-export function follows(event, showing) {
+// link shows as one (not its Markdown, being edited); `readOnly`, that the
+// text can't be edited.
+export function follows(event, showing, readOnly = false) {
   if (event.button !== 0 || event.shiftKey || event.altKey) return false;
   if (event.ctrlKey || event.metaKey) return true;
-  return showing && !coarse();
+  return showing && (readOnly || !coarse());
 }
 
-// For HTML the app rendered (a rendered piece, a table cell not being
+// For HTML the app's renderer made (a piece, a table cell not being
 // typed in): if `event` is a mousedown on an `<a>` in it that `follows`,
 // follows it and says so; the caller leaves the click alone otherwise.
 export function followRendered(event, store) {
   const link = event.target.closest?.("a[href]");
-  if (!link || !follows(event, true)) return false;
+  if (!link || !follows(event, true, !!store.readOnly?.())) return false;
   event.preventDefault();
   event.stopPropagation();
   store.open(link.getAttribute("href") || "");

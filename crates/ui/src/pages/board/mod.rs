@@ -87,6 +87,7 @@ mod templates;
 mod trash;
 mod visibility;
 mod voice;
+mod warm;
 mod wiki;
 mod work_item;
 mod work_items;
@@ -271,6 +272,8 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         expanded,
         renaming,
     });
+    // What its links lead to, fetched as the pointer rests on them.
+    warm::use_warm_links();
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -327,10 +330,16 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         cache.forget(&Key::Board(id));
     });
     // Who's in voice: straight after you join or leave, and when the
-    // gateway says for everyone else.
+    // gateway says for everyone else. Not as the board opens: the side
+    // panel just came with it.
+    let voice_seen = use_hook(|| CopyValue::new(*voice.changed.peek()));
     use_effect(move || {
-        let _ = voice.changed.read();
-        ctx.refresh_nav();
+        let now = *voice.changed.read();
+        let mut seen = voice_seen;
+        if *seen.peek() != now {
+            seen.set(now);
+            ctx.refresh_nav();
+        }
     });
     // Fetching the nav is also what keeps you active on the board, so it
     // keeps its pace even while the gateway's connected (which only makes

@@ -6,16 +6,18 @@
 //! changes (`on_shown`): one that comes while there's typing it hasn't
 //! heard yet waits for it.
 //!
-//! Equations, pictures and links to other things on the board show in the
-//! editor as this side renders them (`render_piece`), with the same
-//! renderer, rules and link titles as a page being read; it asks, and
-//! asks again when the titles change. In a wiki, it's told the wiki's
-//! pages for its `[[links]]`.
+//! Pictures and links to other things on the board show as the app's own
+//! renderer has them (`markdown::piece_html`), which the editor calls
+//! itself, as wasm beside it (`crates/editor-core`), with the link titles
+//! this side tells it (`ItemLinks`, again when they change). Equations it
+//! sets with KaTeX. In a wiki, it's told the wiki's pages for its
+//! `[[links]]`.
 //!
 //! Tables show as a grid (in `js/src/markdown/table.js`) whose cells are
 //! typed in there; changes to the grid itself (rows and columns added,
 //! moved or deleted, sorting, a checkbox column) are `table::TableOp`s,
-//! done here on the table's Markdown (`table_op`), which goes back.
+//! which the editor runs on the table's Markdown the same way
+//! (`markdown::table::run_op`, in its wasm).
 //!
 //! Its menus (`/` commands, emoji, the link and template pickers, formatting) are
 //! worked out here (`menus`) for the editor to show and make. `/image` uploads the file picked here, and
@@ -33,14 +35,14 @@ use super::{
     PLACEHOLDER,
     format::Format,
     shared_text::{Hooks, SharedText},
-    table::{TABLE_OPS, Table, TableOp},
+    table::{TABLE_OPS, TableOp},
     templates::TemplateSource,
 };
 use crate::{
     components::{
         emoji,
         item_links::LinkSource,
-        markdown::{ItemLinks, Markdown, WikiMarkdown, to_html, use_item_links},
+        markdown::{ItemLinks, to_html, to_wiki_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
         take_picked_files,
     },
@@ -56,15 +58,17 @@ const BRIDGE: &str = include_str!("cm_bridge.js");
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
 // bundle from its next rebuild (a change to Rust code, or a restart). It
 // also bundles each script's chunks back into it, so a path relative to a
-// chunk can't be counted on (see `math.js`'s fonts). Pages being read load its `reader.js` too (`markdown::watch_code_blocks`).
+// chunk can't be counted on (see `math.js`'s fonts). The app loads its
+// `reader.js` and `editor.js` as it starts (`markdown::start_markdown`).
 pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
 /// How long typing in the link picker pauses before it searches, in
 /// milliseconds; and the longest search it keeps open for.
 const LINK_SEARCH_MS: u32 = 150;
 const MAX_LINK_SEARCH: usize = 80;
-/// How long the editor can take to load, in milliseconds, before the text
-/// shows as it reads meanwhile. Sooner, it would show twice, one look
-/// after the other.
+/// How long the editor waits for its first look to come in (equations,
+/// pictures and links' titles drawn), in milliseconds, before it shows as
+/// it is. Nothing else ever draws the text meanwhile (read only too, it's
+/// this editor), so it never changes look.
 const SLOW_LOAD_MS: u32 = 1000;
 
 /// What the bridge is told.
@@ -77,8 +81,15 @@ enum ToJs<'a> {
         text: &'a str,
         /// The text's rev (`text_sync`): what its first typing is at.
         rev: u64,
+        /// Not to be typed in: read only, or a shared text still opening.
+        #[serde(rename = "readOnly")]
+        read_only: bool,
         placeholder: &'a str,
         wiki: Option<&'a [(String, String)]>,
+        /// The headings' anchors, for a reader's "On this page".
+        anchors: Option<&'a [String]>,
+        /// Its links to other things, as looked up so far.
+        items: Option<&'a ItemLinks>,
         /// The table menu: `[slug, label]` each.
         ops: Vec<(&'static str, &'static str)>,
     },
@@ -89,21 +100,15 @@ enum ToJs<'a> {
         rev: u64,
         changes: &'a [Change],
     },
+    /// Whether it can be typed in.
+    #[serde(rename = "readonly")]
+    ReadOnly {
+        on: bool,
+    },
     /// The text to start over from, at `rev`, dropping typing not sent.
     Reset {
         text: &'a str,
         rev: u64,
-    },
-    Rendered {
-        items: Vec<Rendered>,
-    },
-    /// A table op done: the table's new Markdown (empty: it's gone), and
-    /// the cell to go to.
-    Tabled {
-        key: String,
-        src: String,
-        row: usize,
-        col: usize,
     },
     /// A menu asked for with `seq`.
     Menu {
@@ -119,31 +124,26 @@ enum ToJs<'a> {
     Picture {
         markdown: String,
     },
-    Flush,
+    /// Its links to other things, as looked up now (`None`: as words).
+    Items {
+        items: Option<&'a ItemLinks>,
+    },
     Wiki {
         links: Option<&'a [(String, String)]>,
     },
+    Anchors {
+        list: &'a [String],
+    },
     Start,
     Destroy,
-}
-
-/// A piece of Markdown it asked to have rendered, and the HTML.
-#[derive(Serialize)]
-struct Rendered {
-    key: String,
-    html: String,
-}
-
-#[derive(Deserialize)]
-struct ToRender {
-    key: String,
-    src: String,
 }
 
 /// What it says.
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 enum FromJs {
+    /// In its box (not yet showing: `Ready`).
+    Mounted,
     Ready,
     /// Typing since the last, as changes to the text at `rev`.
     Typed {
@@ -154,21 +154,8 @@ enum FromJs {
     Shown {
         seq: u64,
     },
-    Render {
-        items: Vec<ToRender>,
-    },
     Open {
         href: String,
-    },
-    /// A table op (`TableOp::slug`, or `move_row` with `to`) on table `src`
-    /// from the cell at `row`, `col`; `key` matches the answer to it.
-    Table {
-        key: String,
-        src: String,
-        op: String,
-        row: usize,
-        col: usize,
-        to: Option<usize>,
     },
     /// A menu to show: what it lists at `place`.
     Menu {
@@ -200,6 +187,10 @@ enum FromJs {
 pub(super) fn CodeEditor(
     id: String,
     source: String,
+    editable: bool,
+    /// What it says empty: the placeholder if blank.
+    empty: String,
+    anchors: Option<Vec<String>>,
     on_change: EventHandler<String>,
     on_leave: EventHandler<()>,
     wiki_links: Option<Vec<(String, String)>>,
@@ -218,8 +209,12 @@ pub(super) fn CodeEditor(
     // The token `shared.attach` gave, to detach with.
     let mut attached = use_signal(|| 0u64);
     let mut ready = use_signal(|| false);
+    // In its box, if not showing yet.
+    let mut mounted = use_signal(|| false);
     // Still not ready after `SLOW_LOAD_MS`.
     let mut slow = use_signal(|| false);
+    // Shared, it can't be typed in until the text's open.
+    let read_only = !editable || shared.is_some_and(|shared| !(shared.ready)());
     use_hook(|| {
         spawn(async move {
             sleep(SLOW_LOAD_MS).await;
@@ -252,6 +247,8 @@ pub(super) fn CodeEditor(
         let mount = mount.clone();
         let text = source.clone();
         let wiki = wiki_links.clone();
+        let anchors = anchors.clone();
+        let empty = empty.clone();
         // Shared, it hears others' changes, and starts over from the text
         // when it's opened again.
         let offer = use_callback(move |offer: super::text_sync::Offer| {
@@ -276,8 +273,11 @@ pub(super) fn CodeEditor(
                 base: MODULES.to_string(),
                 text: &text,
                 rev: at,
-                placeholder: PLACEHOLDER,
+                read_only,
+                placeholder: if empty.is_empty() { PLACEHOLDER } else { &empty },
                 wiki: wiki.as_deref(),
+                anchors: anchors.as_deref(),
+                items: items_now.peek().as_ref(),
                 ops: TABLE_OPS
                     .iter()
                     .filter(|op| **op != TableOp::AsMarkdown)
@@ -292,6 +292,7 @@ pub(super) fn CodeEditor(
                 let mut eval = eval;
                 while let Ok(msg) = eval.recv::<FromJs>().await {
                     match msg {
+                        FromJs::Mounted => mounted.set(true),
                         FromJs::Ready => ready.set(true),
                         FromJs::Typed { rev: at, changes } => match shared {
                             Some(shared) => shared.typed(at, changes),
@@ -309,19 +310,6 @@ pub(super) fn CodeEditor(
                         FromJs::Shown { seq } => {
                             if let Some(shared) = shared {
                                 shared.took(seq);
-                            }
-                        }
-                        FromJs::Render { items } => {
-                            let links = items_now.peek().clone();
-                            let items = items
-                                .into_iter()
-                                .map(|item| Rendered { html: render_piece(&item.src, links.as_ref()), key: item.key })
-                                .collect();
-                            let _ = eval.send(ToJs::Rendered { items });
-                        }
-                        FromJs::Table { key, src, op, row, col, to } => {
-                            if let Some((src, row, col)) = table_op(&src, &op, row, col, to) {
-                                let _ = eval.send(ToJs::Tabled { key, src, row, col });
                             }
                         }
                         FromJs::Menu { seq, kind, place } => {
@@ -438,13 +426,37 @@ pub(super) fn CodeEditor(
         }
     }));
 
+    // Typing allowed once a shared text is open.
+    let was_read_only = use_hook(|| CopyValue::new(read_only));
+    use_effect(use_reactive!(|read_only| {
+        let mut was = was_read_only;
+        if *was.peek() != read_only {
+            was.set(read_only);
+            if let Some(js) = *js.peek() {
+                let _ = js.send(ToJs::ReadOnly { on: read_only });
+            }
+        }
+    }));
+
     // Links' titles came in or changed: rendered again.
     use_effect(use_reactive!(|items| {
         if *items_now.peek() != items {
-            items_now.set(items);
             if let Some(js) = *js.peek() {
-                let _ = js.send(ToJs::Flush);
+                let _ = js.send(ToJs::Items { items: items.as_ref() });
             }
+            items_now.set(items);
+        }
+    }));
+
+    // The text's headings changed: their anchors again.
+    let anchors_now = use_hook(|| CopyValue::new(anchors.clone()));
+    use_effect(use_reactive!(|anchors| {
+        let mut anchors_now = anchors_now;
+        if *anchors_now.peek() != anchors {
+            if let (Some(js), Some(list)) = (*js.peek(), anchors.as_deref()) {
+                let _ = js.send(ToJs::Anchors { list });
+            }
+            anchors_now.set(anchors);
         }
     }));
 
@@ -485,9 +497,9 @@ pub(super) fn CodeEditor(
         picture_error.set(None);
         spawn(async move {
             match target.upload(file).await {
-                Ok(url) => {
+                Ok((url, size)) => {
                     if let Some(js) = *js.peek() {
-                        let _ = js.send(ToJs::Picture { markdown: picture_markdown(&name, &url) });
+                        let _ = js.send(ToJs::Picture { markdown: picture_markdown(&name, &url, size) });
                     }
                 }
                 Err(why) => picture_error.set(Some(why)),
@@ -509,23 +521,16 @@ pub(super) fn CodeEditor(
     rsx! {
         div { id: "{id}", class: "le le-code",
             // CodeMirror's, run by the bridge; never by Dioxus. Out of
-            // sight until it's ready, but laid out, so it can draw itself
-            // and the page keeps its height; out of the way, too, if the
-            // text shows meanwhile.
+            // sight until its first look is in (or that's slow and it's
+            // in its box: then as it is), but laid out, so it can draw
+            // itself and the page keeps its height. Rendered on the
+            // server, it holds the text as HTML for whatever reads pages
+            // without running them (search engines), never shown: the
+            // bridge empties it.
             div {
                 id: "{mount}",
-                class: match (ready(), slow()) {
-                    (true, _) => "le-code-mount markdown",
-                    (false, false) => "le-code-mount le-code-waiting markdown",
-                    (false, true) => "le-code-mount le-code-waiting le-code-behind markdown",
-                },
-            }
-            // Slow to load: the text as it reads, until it's in.
-            if !ready() && slow() {
-                match wiki_links {
-                    Some(links) => rsx! { WikiMarkdown { source: source.clone(), links, empty: PLACEHOLDER } },
-                    None => rsx! { Markdown { source: source.clone(), empty: PLACEHOLDER } },
-                }
+                class: if ready() || (slow() && mounted()) { "le-code-mount markdown" } else { "le-code-mount le-code-waiting markdown" },
+                dangerous_inner_html: server_html(&source, wiki_links.as_deref()),
             }
             if pictures.is_some() {
                 // `/image`'s file box, opened by the editor.
@@ -559,77 +564,15 @@ pub(super) fn CodeEditor(
     }
 }
 
-/// `src`, a piece of a page's Markdown (an equation, a picture, a link to
-/// something on the board), as a page being read shows it, without the
-/// paragraph around it. An embed shows as a link to what it embeds, here.
-fn render_piece(src: &str, items: Option<&ItemLinks>) -> String {
-    let src = match src.strip_prefix('!') {
-        Some(link) if link.contains("](item:") => link,
-        _ => src,
-    };
-    let html = to_html(src, items);
-    let html = html.trim_end();
-    html.strip_prefix("<p>").and_then(|inner| inner.strip_suffix("</p>")).unwrap_or(html).to_owned()
-}
-
-/// Table `src` changed by op `slug` from the cell at `row`, `col` (the
-/// header is row 0), or `move_row` to row `to`: its new Markdown (empty
-/// when it's deleted, or its last row or column was) and the cell to go
-/// to. `None` if it isn't a table, or the op's unknown or does nothing.
-fn table_op(src: &str, slug: &str, row: usize, col: usize, to: Option<usize>) -> Option<(String, usize, usize)> {
-    let mut table = Table::parse(src)?;
-    let (row, col) = match (slug, to) {
-        ("move_row", Some(to)) => {
-            if !table.move_row(row, to) {
-                return None;
-            }
-            (to, col)
-        }
-        _ => match TableOp::from_slug(slug)? {
-            TableOp::DeleteTable => return Some((String::new(), 0, 0)),
-            op => op.apply(&mut table, row, col)?,
-        },
-    };
-    let src = if table.is_empty() { String::new() } else { table.to_markdown() };
-    Some((src, row, col))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_ops_rewrite_the_tables_markdown() {
-        let src = "| a | b |\n| --- | ---: |\n| 2 | x |\n| 10 | y |\n| 1 | z |";
-        let (sorted, row, col) = table_op(src, "sort_descending", 2, 0, None).unwrap();
-        assert_eq!(sorted, "| a | b |\n| --- | ---: |\n| 10 | y |\n| 2 | x |\n| 1 | z |");
-        assert_eq!((row, col), (0, 0));
-        let (moved, row, _) = table_op(src, "move_row", 3, 0, Some(1)).unwrap();
-        assert!(moved.contains("| a | b |\n| --- | ---: |\n| 1 | z |\n| 2 | x |\n| 10 | y |"), "{moved}");
-        assert_eq!(row, 1);
-        let (wider, _, col) = table_op(src, "column_right", 1, 1, None).unwrap();
-        assert!(wider.starts_with("| a | b |  |"), "{wider}");
-        assert_eq!(col, 2);
-        assert_eq!(table_op(src, "delete_table", 0, 0, None).unwrap().0, "");
-        assert!(table_op(src, "move_row", 0, 0, Some(2)).is_none(), "the header stays put");
-        assert!(table_op("not a table", "row_below", 0, 0, None).is_none());
-        assert!(table_op(src, "as_markdown", 0, 0, None).is_none());
+/// The text as HTML in the editor's box, rendered on the server, for what
+/// reads pages without running them; in the browser and the apps, nothing
+/// (the editor draws it).
+fn server_html(source: &str, wiki: Option<&[(String, String)]>) -> String {
+    if !cfg!(feature = "server") {
+        return String::new();
     }
-
-    #[test]
-    fn pieces_render_as_a_page_does_without_their_paragraph() {
-        let math = render_piece("$x^2$", None);
-        assert!(math.starts_with(r#"<span class="md-math""#) && !math.contains("<p>"), "{math}");
-        let display = render_piece("$$\\frac{a}{b}$$", None);
-        assert!(display.contains(r#"display="block""#), "{display}");
-        let picture = render_piece("![A cat](https://example.com/cat.png)", None);
-        assert!(picture.starts_with("<img") && picture.contains(r#"alt="A cat""#), "{picture}");
-    }
-
-    #[test]
-    fn unsafe_pictures_are_dropped_and_embeds_are_links() {
-        assert!(!render_piece("![x](javascript:alert(1))", None).contains("javascript"));
-        let embed = render_piece("![](item:page/6fbd1ffb-2261-4a17-8d27-3cd7f4f12f4a)", None);
-        assert!(!embed.contains("<!--") && !embed.contains("item:"), "{embed}");
+    match wiki {
+        Some(links) => to_wiki_html(source, links, None),
+        None => to_html(source, None),
     }
 }

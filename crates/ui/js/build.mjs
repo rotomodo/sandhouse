@@ -12,9 +12,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "../assets/latex");
 const md = join(here, "../assets/markdown");
 mkdirSync(out, { recursive: true });
-// Chunks are named by their content: last build's go.
-rmSync(md, { recursive: true, force: true });
+// Chunks are named by their content: last build's go. Not `core/`, the
+// editor's wasm, which crates/editor-core/build.sh writes.
 mkdirSync(md, { recursive: true });
+for (const entry of readdirSync(md)) {
+  if (entry !== "core") rmSync(join(md, entry), { recursive: true, force: true });
+}
 
 const common = {
   bundle: true,

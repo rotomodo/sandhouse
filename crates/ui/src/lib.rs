@@ -566,7 +566,7 @@ pub fn App() -> Element {
     components::use_site_url_provider();
     // Code blocks highlighted and diagrams drawn, on every page that has
     // rendered Markdown. Effects only run in the browser and the apps.
-    use_effect(components::markdown::watch_code_blocks);
+    use_effect(components::markdown::start_markdown);
     use_page_lang();
     rsx! {
         // Pages give their own description (`components::PageMeta`); one
@@ -586,7 +586,7 @@ pub fn App() -> Element {
         for href in STYLESHEETS {
             document::Stylesheet { href: *href }
         }
-        // Equations' font (see `components::markdown::math`), only fetched
+        // Equations' font (see `markdown::math`), only fetched
         // once a page has one, and only if the system hasn't got it.
         document::Style {
             "@font-face {{ font-family: 'Latin Modern Math'; src: local('Latin Modern Math'), local('LatinModernMath-Regular'), url({MATH_FONT}) format('woff2'); font-display: swap; }}"

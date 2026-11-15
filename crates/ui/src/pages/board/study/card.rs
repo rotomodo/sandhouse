@@ -6,7 +6,8 @@
 //! diagram editor (`diagram::DiagramCanvas`).
 //!
 //! - `CardSide`: one side, as the deck's tiles, studying and quizzes show
-//!   it.
+//!   it; the card being studied (or asked) through the editor, read only,
+//!   so it looks as it did being written.
 //! - `CardDialog`: adding or changing a card, in a popup about the size of
 //!   the card when studying, one side at a time.
 
@@ -33,13 +34,24 @@ use models::{
     study::{Card, CardFile, CardInput, DeckFile, MAX_BACK, MAX_FRONT},
 };
 
-/// One side of a card: its Markdown, then its drawing.
+/// One side of a card: its Markdown, then its drawing. With an `editor`
+/// id, the Markdown is drawn by the editor, read only, as pages are: for
+/// the one card open at a time. A deck's many tiles draw it as HTML.
 #[component]
-pub(super) fn CardSide(text: String, diagram: Option<DiagramDoc>, #[props(default)] class: &'static str) -> Element {
+pub(super) fn CardSide(
+    text: String,
+    diagram: Option<DiagramDoc>,
+    #[props(default)] class: &'static str,
+    #[props(default)] editor: Option<String>,
+) -> Element {
     rsx! {
         div { class: "st-side {class}",
             if !text.is_empty() {
-                Markdown { source: text }
+                if let Some(id) = editor {
+                    LiveEditor { id, source: text, editable: false }
+                } else {
+                    Markdown { source: text }
+                }
             }
             if let Some(doc) = diagram {
                 div { class: "st-side-drawing", DiagramThumb { doc } }

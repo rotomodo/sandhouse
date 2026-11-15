@@ -523,8 +523,6 @@ fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
     use_links_in(item_links, text.shown.read().clone());
     // Where `/image` keeps its pictures.
     use_pictures(PictureTarget::WorkItem { board: editor.board, number: editor.number });
-    // Read only until its document's in.
-    let ready = (text.ready)();
 
     rsx! {
         div { class: "wi-desc",
@@ -534,7 +532,9 @@ fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
             LiveEditor {
                 id: "wi-desc",
                 source: text.shown.read().clone(),
-                editable: editable && ready,
+                // The editor from the start, read only until its
+                // document's in, so the text never changes look.
+                editable,
                 empty: "No description.",
                 shared: text,
             }

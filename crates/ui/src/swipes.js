@@ -13,9 +13,12 @@
 //
 // Left alone, so the page gets it: drags that start on something that
 // scrolls or drags sideways itself (kanban columns, wide tables, code,
-// diagrams, draggable cards, text fields), mostly vertical ones, and ones
-// that select text. In a browser, also ones from the screen's edges, which
-// Safari keeps for back and forward.
+// diagrams, draggable cards, text fields being typed in), mostly vertical
+// ones, and ones that select text. A page's text (CodeMirror's
+// contenteditable) only counts while it has focus: most of a page is text,
+// so otherwise a swipe could hardly start anywhere on it. In a browser,
+// also ones from the screen's edges, which Safari keeps for back and
+// forward.
 //
 // Installed once per page; a second install only points it at the newest
 // channel to Rust (the shell remounts after signing in or out in the app).
@@ -42,7 +45,7 @@
   const DRAWER_MS = 300;
   const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
   const PARALLAX = 0.3;
-  const OWN = '[draggable="true"], input, textarea, select, [contenteditable="true"], .dg-canvas, .no-swipe';
+  const OWN = '[draggable="true"], input, textarea, select, .dg-canvas, .no-swipe';
 
   const can = (way) => Boolean(window.shSwipeCan && window.shSwipeCan[way]);
   const clamp = (n) => Math.min(1, Math.max(0, n));
@@ -50,6 +53,7 @@
   const handledByPage = (el) => {
     for (; el && el !== document.documentElement; el = el.parentElement) {
       if (el.matches && el.matches(OWN)) return true;
+      if (el.isContentEditable && el.contains(document.activeElement)) return true;
       if (el.scrollWidth > el.clientWidth + 1) {
         const x = getComputedStyle(el).overflowX;
         if (x === 'auto' || x === 'scroll') return true;

@@ -55,7 +55,9 @@
 .md-mermaid-failed { font-size: var(--fs-sm); color: var(--muted); text-align: left; }
 .markdown pre + .md-mermaid-failed { margin-top: -6px; }
 .markdown hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
-.markdown img { max-width: 100%; border-radius: var(--radius-sm); }
+/* A picture with its size (`![name|800x600](…)`) keeps its shape when
+   narrowed. */
+.markdown img { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
 .markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
 .markdown th, .markdown td { border: 1px solid var(--border-strong); padding: 6px 10px; text-align: left; }
 .markdown th { background: var(--layer); font-weight: 600; }

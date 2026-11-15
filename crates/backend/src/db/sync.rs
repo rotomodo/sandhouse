@@ -37,8 +37,9 @@ pub async fn marks(db: &PgPool, user: Uuid, boards: &[Uuid]) -> sqlx::Result<Vec
 pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid], only: Option<&[Uuid]>) -> sqlx::Result<Vec<DocMeta>> {
     let rows = sqlx::query!(
         r#"SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.summary, d.size, d.position, d.head, d.updated_at,
-                  d.trashed_at, d.trashed_by, d.created_by, d.updated_by
+                  d.trashed_at, d.trashed_by, d.created_by, d.updated_by, w.number AS "number?"
            FROM space_docs d
+           LEFT JOIN work_items w ON w.id = d.id
            WHERE d.board_id = $1 AND d.space_id = ANY($2) AND ($3::uuid[] IS NULL OR d.id = ANY($3))
            ORDER BY d.space_id, d.position, d.created_at, d.id"#,
         board,
@@ -64,6 +65,7 @@ pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid], only: Option<&[Uui
             created_by: row.created_by,
             updated_by: row.updated_by,
             trashed_by: row.trashed_by,
+            number: row.number,
         })
         .collect())
 }

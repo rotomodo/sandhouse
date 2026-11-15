@@ -15,7 +15,8 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        Avatar, EmptyState, ErrorLine, LoadError, Loading, Markdown, NotHere, ago,
+        Avatar, EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
+        editor::LiveEditor,
         icon::{self, Icon},
         not_found, use_mutation,
     },
@@ -242,7 +243,7 @@ fn RevisionPane(
                 if preview() {
                     div { class: "hs-preview",
                         h1 { class: "wk-title-static", "{display_title(&view.title)}" }
-                        Markdown { source: view.body.clone(), empty: "This version was empty." }
+                        LiveEditor { id: "history-body", source: view.body.clone(), editable: false, empty: "This version was empty." }
                     }
                 } else if !changed {
                     p { class: "feed-note", "The text didn't change." }

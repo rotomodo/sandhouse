@@ -30,7 +30,7 @@ the app needs no Node), sharing one set of CodeMirror packages:
   CodeMirror legacy mode, in a chunk of its own, the first time a page has
   one. The editor parses code blocks with it; `src/markdown/reader.js` →
   `markdown/reader.js` (`watchCode()`, called once by the app:
-  `components::markdown::watch_code_blocks`) highlights the
+  `components::markdown::start_markdown`) highlights the
   `<pre><code class="language-…">` blocks of rendered Markdown with the
   same parsers. Both put out @lezer/highlight's `tok-*` classes, coloured
   in `assets/styles/markdown.css` from the `--code-*` tokens in `base.css`.
@@ -54,7 +54,8 @@ the app needs no Node), sharing one set of CodeMirror packages:
   page from math.js, and `build.mjs` copies its woff2 fonts (and licence)
   to `markdown/katex/`. Untrusted input: `trust` is off, so no links,
   pictures or HTML attributes. One KaTeX can't read keeps its MathML.
-- `src/shared/`: what the editors share, like turning a whole new text into
+- `src/shared/`: what the editors share: find's look (`search.js`), and
+  turning a whole new text into
   the smallest changes (co-editing).
 
 The API is documented at the top of each function in `src/`. The LaTeX
@@ -66,6 +67,12 @@ the app's CSS variables (`--text`, `--bg`, `--layer`, `--accent`, `--down`,
 Rebuild after changing `src/` or bumping a package:
 
     npm ci && npm run build
+
+The Markdown editor's Rust (`crates/editor-core`: pictures, links to other
+things, table changes, which `src/markdown/editor.js` calls directly) is
+wasm in `markdown/core/`, built by `crates/editor-core/build.sh`, which
+`npm run build` leaves alone. The app loads it with KaTeX soon after it
+starts (`editor.js` `preload`).
 
 `dx serve` copies `assets/` when it builds the app, not when a bundle in
 it changes, so a running dev server picks the new one up at its next

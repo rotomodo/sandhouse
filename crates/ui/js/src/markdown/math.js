@@ -1,10 +1,16 @@
-// Equations set by KaTeX (MIT), as Notion sets them. The app renders each
-// one as MathML in a `span.md-math` that carries its LaTeX (`data-tex`;
-// `md-math-block` for one on its own line: ui::components::markdown::math),
-// which is what shows first; this sets it again from the LaTeX. One KaTeX
-// can't read keeps its MathML (or its marked LaTeX).
+// Equations set by KaTeX (MIT), as Notion sets them.
 //
-// Loaded by typeset.js the first time a page shows an equation. Bundled into
+// In the editor (which every page shows through), `renderTex` sets each one
+// as it's drawn, at once: the editor loads this, and the fonts, before it
+// draws any (editor.js `preload`, which the app runs soon after it starts).
+//
+// Rendered Markdown elsewhere (chat, comments, cards) has each one as
+// MathML in a `span.md-math` that carries its LaTeX (`data-tex`;
+// `md-math-block` for one on its own line: ui::components::markdown::math),
+// which is what shows first; `typeset` sets it again from the LaTeX. One
+// KaTeX can't read keeps its MathML (or its marked LaTeX).
+//
+// Loaded by typeset.js the first time rendered Markdown shows an equation. Bundled into
 // a chunk of crates/ui/assets/markdown/, with KaTeX's fonts beside it in
 // markdown/katex/ (build.mjs).
 
@@ -40,17 +46,32 @@ function addStyles() {
   document.head.append(style);
 }
 
-// The faces nearly every equation uses, loaded before the first one's
-// swapped in, so it doesn't go blank while they come (KaTeX's faces are
-// `font-display: block`). The rest load as an equation needs them.
+// Every one of KaTeX's faces (~300 KB of woff2), loaded before the first
+// equation is set, so none goes blank while its font comes (they're
+// `font-display: block`) or moves once it has: a `\mathcal` sets as it
+// stays, the same as an `x`. Loaded once, as the app starts (editor.js
+// `preload`).
 let fontsReady = null;
-function ready() {
+export function ready() {
   if (!fontsReady) {
     addStyles();
-    const faces = ["1em KaTeX_Main", "italic 1em KaTeX_Math", "1em KaTeX_Size1", "1em KaTeX_AMS"];
-    fontsReady = Promise.all(faces.map((face) => document.fonts.load(face))).catch(() => {});
+    const faces = [...document.fonts].filter((face) => face.family.replace(/["']/g, "").startsWith("KaTeX_"));
+    fontsReady = Promise.all(faces.map((face) => face.load().catch(() => {}))).then(() => {});
   }
   return fontsReady;
+}
+
+// `tex` set by KaTeX, inline or on its own (`display`), in the span rendered
+// Markdown has it in (marked as set, so `typeset` leaves it); null if KaTeX
+// can't read it. Its HTML is KaTeX's own: see `typeset`.
+export function renderTex(tex, display) {
+  let html;
+  try {
+    html = katex.renderToString(tex, { ...OPTIONS, displayMode: display, macros: {} });
+  } catch {
+    return null;
+  }
+  return `<span class="${display ? "md-math md-math-block" : "md-math"}" data-md-math="set">${html}</span>`;
 }
 
 // Sets every span in `spans` (`span.md-math`) with KaTeX.

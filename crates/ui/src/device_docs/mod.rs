@@ -162,6 +162,9 @@ struct Board {
     /// Open documents whose edits the gateway couldn't bring in order (one
     /// missed, or folded away): fetched again.
     behind: HashSet<Uuid>,
+    /// Being fetched ahead of opening (`DeviceDocs::warm`): opening one
+    /// waits for that rather than asking again.
+    warming: HashSet<Uuid>,
     /// Something changed on the server that lists show: pull the list at
     /// once.
     relist: bool,
@@ -266,6 +269,7 @@ impl Board {
             created_by: None,
             updated_by: None,
             trashed_by: None,
+            number: None,
         });
         held.new = Some(new);
         self.held.insert(id, held);
@@ -896,6 +900,37 @@ impl DeviceDocs {
         self.with(board, |board| board.open(id));
     }
 
+    /// Fetches document `id` on `board` ahead of its being opened (a link
+    /// to it pointed at: `pages::board::warm`), if it isn't here or on its
+    /// way: so it opens at once. Opening it meanwhile waits for this; if
+    /// this fails, opening asks again.
+    pub(crate) fn warm(self, board: Uuid, id: Uuid) {
+        let start = self.with(board, |board| {
+            if board.held.contains_key(&id) || board.warming.contains(&id) {
+                return false;
+            }
+            board.warming.insert(id)
+        });
+        if start != Some(true) {
+            return;
+        }
+        spawn(async move {
+            let opened = api::sync::open_docs(board, vec![id]).await;
+            let changed = self.with(board, |board| {
+                board.warming.remove(&id);
+                let changed = opened.map(|opened| board.take_opened(opened)).unwrap_or(false);
+                // Opened meanwhile and still not here: ask again.
+                if board.open.contains_key(&id) && !board.held.contains_key(&id) {
+                    board.want();
+                }
+                changed
+            });
+            if changed == Some(true) {
+                self.changed();
+            }
+        });
+    }
+
     /// The documents open here, on every board, that the server has: each
     /// at the edit it has, for the gateway to send what comes after.
     fn open_docs(self) -> Vec<DocAt> {
@@ -1002,7 +1037,7 @@ impl DeviceDocs {
             board
                 .open
                 .keys()
-                .filter(|id| !board.held.contains_key(id) || behind.contains(id))
+                .filter(|id| (!board.held.contains_key(id) && !board.warming.contains(id)) || behind.contains(id))
                 .copied()
                 .take(MAX_OPEN)
                 .collect::<Vec<_>>()

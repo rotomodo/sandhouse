@@ -227,8 +227,21 @@ pub const CARD_IMAGE_HOURLY_LIMIT: i64 = 60;
 /// How big a card's picture is kept, on its longer side.
 pub const CARD_IMAGE_SIDE: u32 = 1600;
 /// Where a card's picture is served from; Markdown may show pictures from
-/// here as well as from https (`ui::components::markdown`).
+/// here as well as from https (the `markdown` crate).
 pub const CARD_IMAGE_PATH: &str = "/api/card-images/";
+
+/// A picture `width` by `height` as it's kept (`CARD_IMAGE_SIDE` a side at
+/// most, its shape kept), for the size its Markdown gives it before the
+/// upload's done (`files::picture_size`).
+pub fn card_image_size(width: u32, height: u32) -> (u32, u32) {
+    let side = CARD_IMAGE_SIDE;
+    if width <= side && height <= side {
+        return (width, height);
+    }
+    let scale = f64::from(side) / f64::from(width.max(height));
+    let fit = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
+    (fit(width), fit(height))
+}
 
 pub fn card_image_url(id: Uuid) -> String {
     format!("{CARD_IMAGE_PATH}{id}")

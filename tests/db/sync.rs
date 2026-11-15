@@ -8,10 +8,12 @@ use models::{
     board::{Role, RoleRef},
     collab::Bytes,
     folder::FOLDER,
+    page::PAGE,
     space::SpaceKind,
     space_doc::{self, Kind},
     study::DECK,
     sync::{DocPlace, Known, NewDoc, PushDoc, Pushed},
+    work_item::{WorkItemInput, WorkItemState},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -484,4 +486,26 @@ async fn an_edit_is_pushed_in_a_few_queries(pool: PgPool) {
     assert!(push(&ids[..1], "one").await <= 5);
     // Each more document: may they, it, its write.
     assert!(push(&ids, "three").await <= 5 + 2 * 3);
+}
+
+#[sqlx::test]
+async fn a_work_items_list_entry_carries_its_number(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let todo = space_of(&pool, board, SpaceKind::Todo).await;
+    let notes = space_of(&pool, board, SpaceKind::Pages).await;
+    let owner = Actor::app(&state, &signed_in(maya));
+    let item =
+        actions::work_items::create(&owner, board, todo, WorkItemInput::new("Fix it".into(), WorkItemState::Todo))
+            .await
+            .unwrap();
+    let page =
+        actions::space_docs::create(&owner, board, notes, None, &PAGE, json!({ "title": "Notes" })).await.unwrap();
+
+    // So a link to it can go to `#<number>` from what's on the device.
+    let metas = backend::db::sync::metas(&pool, board, &[todo, notes], None).await.unwrap();
+    let number = |id: Uuid| metas.iter().find(|meta| meta.id == id).map(|meta| meta.number);
+    assert_eq!(number(item.id), Some(Some(item.number)));
+    assert_eq!(number(page), Some(None), "a page has none");
 }

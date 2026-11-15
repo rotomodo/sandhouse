@@ -63,12 +63,15 @@ desktop = [
 [dependencies]
 models = { package = "ant-models", path = "../models" }
 api = { package = "ant-api", path = "../api" }
+markdown = { package = "ant-markdown", path = "../markdown" }
 
 chrono.workspace = true
 dioxus = { workspace = true, features = ["fullstack"] }
 emojis.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
+# A picture's size from its header, before it's uploaded (components::pictures).
+imagesize.workspace = true
 loro.workspace = true
 pulldown-cmark.workspace = true
 pulldown-latex.workspace = true

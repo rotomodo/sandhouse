@@ -47,6 +47,10 @@
   routes, ...). `crates/api` (`api`): server functions; `server` feature
   pulls in `backend`. `crates/ui` (`ui`): router, pages, components, and
   `crates/ui/assets/` (`asset!` paths must be inside the crate using them).
+  `crates/markdown` (`markdown`): Markdown to HTML, no Dioxus.
+  `crates/editor-core` (`ant-editor-core`): the Markdown editor's Rust as
+  wasm, called directly by its JS; rebuild with its `build.sh` after
+  changing it or what it uses in `markdown`.
   `crates/worker` (`ant-worker`): a binary running only the background
   jobs (`backend::jobs`). `crates/pdf` (`ant-pdf`): the PDF service, a
   binary of its own (Typst) that the app calls to export pages; see

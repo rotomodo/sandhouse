@@ -3,7 +3,7 @@
 // and passes messages between it and Rust, which owns the text. Like the
 // LaTeX space's bridge (pages/board/latex/bridge.js).
 //
-// Rust sends { t: "init", mount, base, text, rev, placeholder, wiki }
+// Rust sends { t: "init", mount, base, text, rev, readOnly, placeholder, wiki, anchors, items }
 // first, then:
 //   offer     { seq, rev, changes }: others' changes to the text as of
 //             `rev` (text_sync.rs). Taken in if the editor's still at
@@ -11,28 +11,28 @@
 //             and Rust offers again.
 //   reset     { text, rev }: start over from `text`, typing not sent
 //             dropped
-//   rendered  { items: [{ key, html }] }: what a render asked for
-//   flush     forget what's been rendered (links' titles came in)
+//   readonly  { on }: whether it can be typed in
+//   anchors   { list }: the headings' anchors, as the text has them now
+//   items     { items }: its links to other things, as looked up now
 //   wiki      { links: [[titleKey, href], …] | null }
-//   tabled    { key, src, row, col }: a table change done
 //   menu      { seq, menu }: what a menu lists
 //   edit      { seq, edit }: what a menu choice or shortcut does
 //   picture   { markdown }: `/image`'s picture, uploaded
 //   start     put the cursor at the top
 //   destroy
 // and hears back:
-//   ready     the editor's in its box, its first look in: show it
+//   mounted   the editor's in its box (out of sight until `ready`)
+//   ready     its first look is in: show it
 //   typed     { rev, changes }: typing since the last, as changes to the
 //             text at `rev` ([from, to, insert] each, UTF-16 units)
 //   shown     { seq } an offer the editor took in
-//   render    { items: [{ key, src }] }: Markdown to render
 //   open      { href }: a link in the app to follow
-//   table     { key, src, op, row, col, to }: a change to a table to make
 //   menu, pick, shortcut  { seq, … }: questions about the menus
 //                         (code/menus.rs), answered by seq
 //   leave     focus left it
 //   failed    { message } the editor couldn't load
-// The longest the editor stays out of sight for its first look to come in.
+// The longest the editor stays out of sight for what it draws with (KaTeX,
+// its Rust) to load, when it opens before they have.
 const SETTLE_MS = 500;
 const init = await dioxus.recv();
 const send = (msg) => { try { dioxus.send(msg); } catch (_) {} };
@@ -72,24 +72,32 @@ let rev = init.rev || 0;
 const editor = mod.mountMarkdown(el, {
   text: init.text,
   placeholder: init.placeholder,
+  readOnly: init.readOnly,
   onChanges: (changes) => {
     send({ t: "typed", rev, changes });
     rev += 1;
   },
   wiki: init.wiki,
+  items: init.items,
+  anchors: init.anchors,
   onBlur: () => send({ t: "leave" }),
-  onRender: (items) => send({ t: "render", items }),
   onOpen: (href) => send({ t: "open", href }),
   ops: init.ops,
-  onTable: (request) => send({ t: "table", ...request }),
   onAsk: (msg) => send(msg),
   // `/image`: the file box Rust put next to the editor.
   onPicture: () => document.getElementById(init.mount + "-picture")?.click(),
 });
-// Ready (and shown) once its first look is in, so it doesn't show half
-// drawn and then change: what Rust renders for it comes through the loop
-// below meanwhile.
-editor.settled(SETTLE_MS).then(() => send({ t: "ready" }));
+// Shown once it's drawn as it'll stay (`isSettled`): at once, unless what it
+// draws with is still loading. It shows itself, in the frame it's drawn in,
+// rather than waiting on Rust to; Rust hears it's ready after.
+send({ t: "mounted" });
+const show = () => {
+  el.style.visibility = "visible";
+  el.style.pointerEvents = "auto";
+  send({ t: "ready" });
+};
+if (editor.isSettled()) show();
+else editor.settled(SETTLE_MS).then(show);
 
 while (true) {
   const msg = await dioxus.recv();
@@ -102,21 +110,21 @@ while (true) {
     if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
     rev += 1;
     send({ t: "shown", seq: msg.seq });
+  } else if (msg.t === "anchors") {
+    editor.setAnchors(msg.list);
+  } else if (msg.t === "readonly") {
+    editor.setReadOnly(msg.on);
   } else if (msg.t === "reset") {
     editor.setText(msg.text);
     rev = msg.rev;
-  } else if (msg.t === "rendered") {
-    editor.setRendered(msg.items);
-  } else if (msg.t === "tabled") {
-    editor.tableDone(msg.key, msg.src, msg.row, msg.col);
   } else if (msg.t === "menu") {
     editor.answer(msg.seq, msg.menu);
   } else if (msg.t === "edit") {
     editor.answer(msg.seq, msg.edit);
   } else if (msg.t === "picture") {
     editor.insertPicture(msg.markdown);
-  } else if (msg.t === "flush") {
-    editor.clearRendered();
+  } else if (msg.t === "items") {
+    editor.setItems(msg.items);
   } else if (msg.t === "wiki") {
     editor.setWiki(msg.links);
   } else if (msg.t === "start") {
