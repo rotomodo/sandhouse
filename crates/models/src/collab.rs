@@ -181,17 +181,12 @@ pub fn edit_text(text: &LoroText, new: &str) -> bool {
         return false;
     }
     // From the end back, so the offsets before each still hold.
-    for (old_range, new_range) in hunks(&old, new).into_iter().rev() {
-        let (was, now) = (&old[old_range.clone()], &new[new_range]);
-        let (start, end) = trim_common(was, now);
-        let at = old_range.start + start;
-        let removed = was.len() - end - start;
-        if removed > 0 {
-            text.delete_utf8(at, removed).expect("deleting what's there");
+    for (range, added) in crate::text_changes::edits(&old, new).into_iter().rev() {
+        if !range.is_empty() {
+            text.delete_utf8(range.start, range.len()).expect("deleting what's there");
         }
-        let added = &now[start..now.len() - end];
         if !added.is_empty() {
-            text.insert_utf8(at, added).expect("inserting where there's text");
+            text.insert_utf8(range.start, added).expect("inserting where there's text");
         }
     }
     true
@@ -201,48 +196,6 @@ impl Default for PageDoc {
     fn default() -> Self {
         PageDoc::new()
     }
-}
-
-/// Where `old` and `new` differ, as pairs of byte ranges: runs of lines
-/// that don't match up (a longest common run of lines, as `merge_text`
-/// finds them).
-fn hunks(old: &str, new: &str) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
-    let a: Vec<&str> = old.split_inclusive('\n').collect();
-    let b: Vec<&str> = new.split_inclusive('\n').collect();
-    let found = super::merge::matches(&a, &b);
-    let offsets = |lines: &[&str]| -> Vec<usize> {
-        let mut at = vec![0];
-        for line in lines {
-            at.push(at.last().copied().unwrap_or(0) + line.len());
-        }
-        at
-    };
-    let (in_a, in_b) = (offsets(&a), offsets(&b));
-    let mut out = Vec::new();
-    let (mut i0, mut j0) = (0, 0);
-    let anchors =
-        found.iter().enumerate().filter_map(|(i, j)| j.map(|j| (i, j))).chain(std::iter::once((a.len(), b.len())));
-    for (i, j) in anchors {
-        if i > i0 || j > j0 {
-            out.push((in_a[i0]..in_a[i], in_b[j0]..in_b[j]));
-        }
-        (i0, j0) = (i + 1, j + 1);
-    }
-    out
-}
-
-/// How many bytes `a` and `b` share at the start and, after that, at the
-/// end, at character boundaries.
-fn trim_common(a: &str, b: &str) -> (usize, usize) {
-    let start: usize = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum();
-    let end: usize = a[start..]
-        .chars()
-        .rev()
-        .zip(b[start..].chars().rev())
-        .take_while(|(x, y)| x == y)
-        .map(|(x, _)| x.len_utf8())
-        .sum();
-    (start, end)
 }
 
 /// Bytes on the wire, as base64 text (half the size of a JSON list of

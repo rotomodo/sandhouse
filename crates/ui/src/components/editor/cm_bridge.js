@@ -3,11 +3,14 @@
 // and passes messages between it and Rust, which owns the text. Like the
 // LaTeX space's bridge (pages/board/latex/bridge.js).
 //
-// Rust sends { t: "init", mount, base, text, placeholder, wiki } first,
-// then:
-//   offer     { text }: the text as it now is with others' changes. Shown
-//             unless there's typing Rust hasn't heard yet; then that goes
-//             instead, and Rust offers again.
+// Rust sends { t: "init", mount, base, text, rev, placeholder, wiki }
+// first, then:
+//   offer     { seq, rev, changes }: others' changes to the text as of
+//             `rev` (text_sync.rs). Taken in if the editor's still at
+//             `rev` with no typing waiting; else its typing goes instead,
+//             and Rust offers again.
+//   reset     { text, rev }: start over from `text`, typing not sent
+//             dropped
 //   rendered  { items: [{ key, html }] }: what a render asked for
 //   flush     forget what's been rendered (links' titles came in)
 //   wiki      { links: [[titleKey, href], …] | null }
@@ -19,8 +22,9 @@
 //   destroy
 // and hears back:
 //   ready     the editor's in its box, its first look in: show it
-//   typed     { text } as it now reads, after typing
-//   shown     { text } an offer the editor took in
+//   typed     { rev, changes }: typing since the last, as changes to the
+//             text at `rev` ([from, to, insert] each, UTF-16 units)
+//   shown     { seq } an offer the editor took in
 //   render    { items: [{ key, src }] }: Markdown to render
 //   open      { href }: a link in the app to follow
 //   table     { key, src, op, row, col, to }: a change to a table to make
@@ -62,15 +66,15 @@ if (!el) {
 }
 el.replaceChildren();
 
-// The text Rust last knew the editor to show: what it sent, the last offer
-// taken in, or the last typing it heard. Anything else is typing on its way.
-let known = init.text;
+// What's happened to the text, counted as Rust counts it: each set of
+// changes typed, and each offer taken in.
+let rev = init.rev || 0;
 const editor = mod.mountMarkdown(el, {
   text: init.text,
   placeholder: init.placeholder,
-  onChange: (text) => {
-    known = text;
-    send({ t: "typed", text });
+  onChanges: (changes) => {
+    send({ t: "typed", rev, changes });
+    rev += 1;
   },
   wiki: init.wiki,
   onBlur: () => send({ t: "leave" }),
@@ -90,15 +94,17 @@ editor.settled(SETTLE_MS).then(() => send({ t: "ready" }));
 while (true) {
   const msg = await dioxus.recv();
   if (msg.t === "offer") {
-    const now = editor.getText();
-    if (now !== known) {
-      known = now;
-      send({ t: "typed", text: now });
+    // Typing waiting goes first; the offer that comes back has it in.
+    if (editor.hasTyping()) {
+      editor.flush();
       continue;
     }
+    if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
+    rev += 1;
+    send({ t: "shown", seq: msg.seq });
+  } else if (msg.t === "reset") {
     editor.setText(msg.text);
-    known = editor.getText();
-    send({ t: "shown", text: msg.text });
+    rev = msg.rev;
   } else if (msg.t === "rendered") {
     editor.setRendered(msg.items);
   } else if (msg.t === "tabled") {

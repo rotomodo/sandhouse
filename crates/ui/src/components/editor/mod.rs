@@ -33,18 +33,25 @@
 //! - **`/template`** (where there's a `templates::TemplateSource`: board
 //!   pages) puts a template page's text in, its placeholders filled in.
 //!
-//! What's typed goes to `on_change` as the whole text, a moment after
-//! typing pauses; the page decides when to save. `on_leave` says focus
-//! left the editor, to save straight away.
+//! What's typed crosses from the editor as changes, a moment after typing
+//! pauses, never as the whole text. Text edited together (`shared`: pages,
+//! work items' descriptions) takes them straight into its document, and
+//! gives the editor others' changes the same way (`shared_text`,
+//! `text_sync`). Otherwise `on_change` hears the whole text as it now
+//! reads, and the page decides when to save. `on_leave` says focus left
+//! the editor, to save straight away.
 
 pub mod code;
 pub mod commands;
 pub mod format;
+pub(crate) mod shared_text;
 pub mod table;
 pub mod templates;
+pub(crate) mod text_sync;
 
 use dioxus::prelude::*;
 
+use self::shared_text::SharedText;
 use crate::components::markdown::{Markdown, WikiMarkdown};
 
 /// What an empty page says while it's being written.
@@ -58,6 +65,12 @@ pub fn LiveEditor(
     id: String,
     source: String,
     editable: bool,
+    /// Edited together: typing goes into its document, and others' edits
+    /// come from it. `source` is then only what shows while it loads.
+    #[props(default)]
+    shared: Option<SharedText>,
+    /// Not shared: the whole text, a moment after typing pauses.
+    #[props(default)]
     on_change: EventHandler<String>,
     #[props(default)] on_leave: EventHandler<()>,
     /// A wiki's `[[links]]` (see `WikiMarkdown`); `None` outside wikis.
@@ -70,11 +83,6 @@ pub fn LiveEditor(
     /// The cursor at the top as soon as it opens (a flash card's popup).
     #[props(default)]
     autofocus: bool,
-    /// Told the text when a change to `source` from outside has been taken
-    /// in and shown. One that comes while there's typing the editor hasn't
-    /// sent yet waits for it, and lands after.
-    #[props(default)]
-    on_shown: Option<EventHandler<String>>,
 ) -> Element {
     if !editable {
         return match wiki_links {
@@ -82,5 +90,5 @@ pub fn LiveEditor(
             None => rsx! { Markdown { source, empty } },
         };
     }
-    rsx! { code::CodeEditor { id, source, on_change, on_leave, wiki_links, start, autofocus, on_shown } }
+    rsx! { code::CodeEditor { id, source, on_change, on_leave, wiki_links, start, autofocus, shared } }
 }

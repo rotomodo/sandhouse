@@ -28,7 +28,7 @@ import {
 import { lintGutter, lintKeymap, setDiagnostics } from "@codemirror/lint";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { tags as t } from "@lezer/highlight";
-import { diffChanges, normalizeNewlines } from "../shared/text.js";
+import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
 
 // ---------------------------------------------------------------- languages
 
@@ -598,21 +598,20 @@ export function mountEditor(parent, options = {}) {
     path: options.path || "",
     completions: normalizeCompletions(options.completions),
   };
-  let onChange = options.onChange || null;
+  let onChanges = options.onChanges || null;
   let onSave = options.onSave || null;
   let timer = null;
-  let pending = false;
+  const typing = new Typing(external);
   let destroyed = false;
 
   const flush = () => {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (!pending) return;
-    pending = false;
-    if (onChange) onChange(view.state.doc.toString());
+    if (!typing.waiting) return;
+    const changes = typing.take();
+    if (onChanges) onChanges(changes);
   };
   const schedule = () => {
-    pending = true;
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, 150);
   };
@@ -666,7 +665,8 @@ export function mountEditor(parent, options = {}) {
       theme,
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
-        if (update.transactions.some((tr) => tr.docChanged && !tr.annotation(external))) schedule();
+        typing.note(update);
+        if (typing.waiting) schedule();
       }),
       EditorView.domEventHandlers({
         blur: () => {
@@ -680,11 +680,30 @@ export function mountEditor(parent, options = {}) {
   const view = new EditorView({ state, parent });
 
   const handle = {
+    // Whether there's typing waiting to go out (`flush` sends it).
+    hasTyping() {
+      return typing.waiting;
+    },
+    flush() {
+      if (!destroyed) flush();
+    },
+    // Takes in the app's changes (others' edits), unless there's typing
+    // waiting: false then, and nothing changes.
+    applyChanges(list) {
+      if (destroyed || typing.waiting) return false;
+      view.dispatch({
+        changes: toChanges(list),
+        annotations: [external.of(true), Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+      });
+      return true;
+    },
+    // Starts over from `text` (shown as the smallest change from what's
+    // there, so the cursor keeps its place): typing not sent is dropped.
     setText(text) {
       if (destroyed) return;
-      // A user edit still waiting for its debounce goes out first, so each
-      // onChange is the text as the user left it.
-      flush();
+      if (timer) clearTimeout(timer);
+      timer = null;
+      typing.drop();
       const changes = diffChanges(view.state.doc.toString(), normalizeNewlines(String(text ?? "")));
       if (!changes.length) return;
       view.dispatch({
@@ -747,7 +766,7 @@ export function mountEditor(parent, options = {}) {
       if (destroyed) return;
       flush();
       destroyed = true;
-      onChange = onSave = null;
+      onChanges = onSave = null;
       view.destroy();
     },
   };

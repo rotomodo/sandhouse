@@ -29,12 +29,12 @@ use super::{
     PaneHeader,
     item_comments::{Comments, use_comments},
     pages_space::when_edited,
-    shared_text::{Hooks, SharedText, use_shared_text},
     space::{SpaceIcon, space_route},
     subitems::{SubItems, use_subitems},
     use_board,
     work_items::{AssigneeSelect, CycleSelect, LabelSelect, PrioritySelect, StateSelect, is_overdue, today},
 };
+use crate::components::editor::shared_text::{Hooks, SharedText, use_shared_text};
 use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
@@ -227,7 +227,6 @@ impl Editor {
             item.set(latest);
         }
     }
-
 }
 
 /// `item`'s field that `change` changed, as it was in `before`.
@@ -537,8 +536,7 @@ fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
                 source: text.shown.read().clone(),
                 editable: editable && ready,
                 empty: "No description.",
-                on_change: move |typed: String| text.typed(typed),
-                on_shown: move |shown: String| text.took(shown),
+                shared: text,
             }
         }
     }

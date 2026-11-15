@@ -25,7 +25,6 @@ use std::{future::Future, pin::Pin};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::shared_text::{Hooks, use_shared_text};
 use super::{
     PaneHeader, new_page,
     page_actions::trash,
@@ -37,6 +36,7 @@ use super::{
     wiki::is_home,
     work_item::grow,
 };
+use crate::components::editor::shared_text::{Hooks, use_shared_text};
 use crate::{
     Route,
     components::{
@@ -467,8 +467,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                         wiki_links: is_wiki.then(|| links.clone()),
                         empty: "Nothing's been written here yet.",
                         start: to_body,
-                        on_change: move |typed: String| text.typed(typed),
-                        on_shown: move |shown: String| text.took(shown),
+                        shared: text,
                     }
                 }
 

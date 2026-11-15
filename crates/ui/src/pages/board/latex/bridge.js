@@ -4,10 +4,12 @@
 // their shared documents (page_sync.rs's DocSync).
 //
 // Rust sends { t: "init", editor, pdf, base } first, then:
-//   open       a file to edit: { path, text, readOnly } (a fresh editor)
-//   offer      everything known for the open file: { text }. Shown unless
-//              there's typing Rust hasn't heard yet; then that goes
-//              instead, and Rust offers again.
+//   open       a file to edit: { path, text, rev, readOnly } (a fresh
+//              editor)
+//   offer      { seq, rev, changes }: others' changes to the open file as
+//              of `rev` (text_sync.rs). Taken in if the editor's still at
+//              `rev` with no typing waiting; else its typing goes instead,
+//              and Rust offers again.
 //   readonly   { on }
 //   complete   { cites: [{ key, title, authors, year }], labels: [..] }
 //   diagnostics { list: [{ line, severity, message }] } for the open file
@@ -16,8 +18,9 @@
 //   zoom       { by: "in" | "out" | "fit" }
 // and hears back:
 //   ready      once the editor's modules are in
-//   typed      { text } the open file as it now reads
-//   shown      { text } an offer the editor took in
+//   typed      { rev, changes }: typing since the last, as changes to the
+//              open file at `rev` ([from, to, insert] each, UTF-16 units)
+//   shown      { seq } an offer the editor took in
 //   save       Ctrl/Cmd+S
 //   failed     { message } the modules couldn't load
 const init = await dioxus.recv();
@@ -31,15 +34,15 @@ try {
 }
 
 let editor = null;
-// The text Rust last knew the editor to show: what it sent last, or the
-// last offer taken in. Anything else in the editor is typing on its way.
-let known = "";
+// What's happened to the open file's text, counted as Rust counts it:
+// each set of changes typed, and each offer taken in.
+let rev = 0;
 let completions = { cites: [], labels: [] };
 let viewer = null;
 
-const typed = (text) => {
-  known = text;
-  send({ t: "typed", text });
+const typed = (changes) => {
+  send({ t: "typed", rev, changes });
+  rev += 1;
 };
 
 function mountPdf() {
@@ -59,25 +62,25 @@ while (true) {
     const el = document.getElementById(init.editor);
     if (!el) continue;
     el.replaceChildren();
-    known = msg.text;
+    rev = msg.rev;
     editor = editorMod.mountEditor(el, {
       text: msg.text,
       path: msg.path,
       readOnly: msg.readOnly,
       completions,
-      onChange: typed,
+      onChanges: typed,
       onSave: () => send({ t: "save" }),
     });
   } else if (msg.t === "offer") {
     if (!editor) continue;
-    const now = editor.getText();
-    if (now !== known) {
-      typed(now);
+    // Typing waiting goes first; the offer that comes back has it in.
+    if (editor.hasTyping()) {
+      editor.flush();
       continue;
     }
-    editor.setText(msg.text);
-    known = editor.getText();
-    send({ t: "shown", text: msg.text });
+    if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
+    rev += 1;
+    send({ t: "shown", seq: msg.seq });
   } else if (msg.t === "close") {
     if (editor) editor.destroy();
     editor = null;
