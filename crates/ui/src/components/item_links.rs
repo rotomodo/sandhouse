@@ -7,7 +7,10 @@
 //!
 //! Each link is looked up once (`use_links_in`), through the source's own
 //! check (`api::items`): whoever can read the source sees what its links
-//! show, and nothing past that. Embeds come with what they show in place
+//! show, and nothing past that. Except links to things on the same board
+//! that this device holds (`held`): it only holds what you may read, so
+//! they're answered from it, at once, and follow renames as they sync;
+//! the text then draws with its titles from the start. Embeds come with what they show in place
 //! (`Preview`), fetched when the page opens; they don't follow changes to
 //! what they show until it's opened again.
 
@@ -21,6 +24,7 @@ use models::{
 };
 
 use super::markdown::ItemLinks;
+use crate::device_docs::{DeviceDocs, use_device_docs};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct LinkSource {
@@ -44,7 +48,12 @@ impl LinkSource {
             self.found
                 .read()
                 .iter()
-                .map(|linked| (linked.item, linked.target.as_ref().map(|target| (target.shown_title().to_owned(), self.href(target)))))
+                .map(|linked| {
+                    (
+                        linked.item,
+                        linked.target.as_ref().map(|target| (target.shown_title().to_owned(), self.href(target))),
+                    )
+                })
                 .collect(),
         )
     }
@@ -52,7 +61,11 @@ impl LinkSource {
     /// An embed, as looked up: `None` until it is; then its target (`None`
     /// if it's not to be shown) and what it shows.
     pub fn embedded(&self, item: ItemRef) -> Option<(Option<LinkTarget>, Option<Preview>)> {
-        self.found.read().iter().find(|linked| linked.item == item).map(|linked| (linked.target.clone(), linked.preview.clone()))
+        self.found
+            .read()
+            .iter()
+            .find(|linked| linked.item == item)
+            .map(|linked| (linked.target.clone(), linked.preview.clone()))
     }
 
     /// Where a link to `target` goes from here: its public page for readers
@@ -94,7 +107,10 @@ pub fn use_link_source(board: Uuid, source: ItemRef, public: bool) -> LinkSource
 /// Looks up the links and embeds in `text` that haven't been yet, as it
 /// changes.
 pub fn use_links_in(links: LinkSource, text: String) {
+    let docs = use_device_docs();
     use_effect(use_reactive!(|text| {
+        let refs = refs_in(&text);
+        held(links, docs, &refs);
         let found = links.found.peek().clone();
         let asked = links.asked.peek().clone();
         let known = |item: &ItemRef| found.iter().any(|linked| linked.item == *item);
@@ -102,11 +118,14 @@ pub fn use_links_in(links: LinkSource, text: String) {
             .into_iter()
             .filter(|item| {
                 // Shown, with no preview yet, and not asked about already.
-                let wanted = found.iter().find(|linked| linked.item == *item).is_none_or(|linked| linked.target.is_some() && linked.preview.is_none());
+                let wanted = found
+                    .iter()
+                    .find(|linked| linked.item == *item)
+                    .is_none_or(|linked| linked.target.is_some() && linked.preview.is_none());
                 wanted && !asked.contains(item)
             })
             .collect();
-        let mut missing: Vec<ItemRef> = refs_in(&text).into_iter().filter(|item| !known(item)).collect();
+        let mut missing: Vec<ItemRef> = refs.into_iter().filter(|item| !known(item)).collect();
         for item in &embeds {
             if !missing.contains(item) {
                 missing.push(*item);
@@ -137,6 +156,65 @@ pub fn use_links_in(links: LinkSource, text: String) {
             }
         });
     }));
+}
+
+/// Of `refs`, those to things on the source's board that this device holds
+/// (not in the trash, which the server words its own way): into `found`
+/// from what's held, or brought up to date with it. Not on a public page,
+/// whose links show what anyone may see, the server's say; nor work items,
+/// whose addresses need their numbers, which aren't held. Reads the
+/// device's documents, so a rename there comes through.
+fn held(links: LinkSource, docs: DeviceDocs, refs: &[ItemRef]) {
+    if links.public {
+        return;
+    }
+    let targets: Vec<LinkTarget> = refs
+        .iter()
+        .filter(|item| item.kind != ItemKind::WorkItem)
+        .filter_map(|item| {
+            let meta = docs.meta(links.board, item.id).filter(|meta| meta.trashed_at.is_none())?;
+            Some(LinkTarget {
+                item: *item,
+                board_id: links.board,
+                space_id: meta.space,
+                title: meta.title,
+                number: None,
+                public: false,
+                board_name: None,
+            })
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let mut found = links.found;
+    let stale = {
+        let found = found.peek();
+        targets.iter().any(|target| {
+            found.iter().find(|linked| linked.item == target.item).is_none_or(|linked| {
+                linked
+                    .target
+                    .as_ref()
+                    .is_none_or(|known| known.title != target.title || known.space_id != target.space_id)
+            })
+        })
+    };
+    if !stale {
+        return;
+    }
+    let mut found = found.write();
+    for target in targets {
+        match found.iter_mut().find(|linked| linked.item == target.item) {
+            // The server's answer has more (whether it's public): only the
+            // title and space follow what's held.
+            Some(Linked { target: Some(known), .. }) => {
+                known.title = target.title;
+                known.space_id = target.space_id;
+            }
+            Some(linked) => linked.target = Some(target),
+            None => found.push(Linked { item: target.item, target: Some(target), preview: None }),
+        }
+    }
 }
 
 /// `use_link_source` and `use_links_in` together: for a text that's all
