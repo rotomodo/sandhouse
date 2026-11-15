@@ -1,7 +1,10 @@
 # Agent guidelines
 
-## Containers
-
+## Containers and Testing
+- Don't test at every turn. `cargo build`, `cargo lint`, and the database tests
+  are computationally expensive and bloat the cargo cache. After the user is
+  satisfied with your changes or is ready to merge and push, that is a good time to
+  test and fix bugs.
 - Don't build, rebuild or restart the Docker containers after making changes
   (`./build.sh`, `./start.sh`, `docker compose build` / `up`). The maintainer
   handles container builds: they're slow, and repeated rebuilds eat disk space.
@@ -74,6 +77,8 @@
 
 ## Code habits
 
+- Write Rust code the right way, not the easy way. Avoid antipatterns. Consult
+  the Rust skills in this repo if you are uncertain.
 - Formatting: `rustfmt.toml` is the house style, but not every file is in
   it yet. Format only the files you changed (`rustfmt <file>`); never
   `cargo fmt` the workspace, which reflows other sessions' uncommitted work.
