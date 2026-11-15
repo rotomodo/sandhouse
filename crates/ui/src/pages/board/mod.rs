@@ -87,6 +87,7 @@ mod templates;
 mod trash;
 mod visibility;
 mod voice;
+mod warm;
 mod wiki;
 mod work_item;
 mod work_items;
@@ -271,6 +272,8 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         expanded,
         renaming,
     });
+    // What its links lead to, fetched as the pointer rests on them.
+    warm::use_warm_links();
     let my_boards = use_my_boards();
     let voice = use_voice();
 
