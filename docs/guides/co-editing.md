@@ -11,7 +11,7 @@ Nobody's change replaces changes it never saw.
 
 | What | How | Where |
 |---|---|---|
-| Pages (pages spaces, wikis and study notes), folders, LaTeX documents | a space document each (Loro), kept on the device (`ui::device_docs`): its text (a page's body, each LaTeX text file) edited live, edits merging as they're made; its title, icon, template flag, main file and text files' names are fields of it, merged by field and by id | `models::collab`, `ui::device_docs`, `ui::pages::board::{shared_text, text_sync}`, `actions::sync` |
+| Pages (pages spaces, wikis and study notes), folders, LaTeX documents | a space document each (Loro), kept on the device (`ui::device_docs`): its text (a page's body, each LaTeX text file) edited live, edits merging as they're made; its title, icon, template flag, main file and text files' names are fields of it, merged by field and by id | `models::{collab, text_changes}`, `ui::device_docs`, `ui::components::editor::{shared_text, text_sync}`, `actions::sync` |
 | Work items' bodies | a space document each (`models::work_item::WORK_ITEM`, with the item's id), on the device as pages are: its description edited live as a page's body is; its title, checklists and sub-items are edits of it, merged by field and by id | as pages, and `db::work_items`, `db::subitems` (the server's changes) |
 | Work items' other fields | in the item's row, each field saved on its own (`WorkItemChange`), so changing one never touches the rest | `db::work_items::change`, `api::work_items::change_work_item` |
 | Decks and their saved quizzes | a space document each (Loro), kept on the device (`ui::device_docs`): the app writes changes there, and they go up as edits, merged by field and by card id, as assistants' whole files are; a quiz's questions change as a whole, so the last write of them wins | `models::space_doc`, `ui::device_docs`, `db::space_docs`, `actions::space_docs`, `actions::sync` |
@@ -55,10 +55,10 @@ the server.
 
 - **`collab::edit_text(text, new)`** turns a whole new text into edits:
   lines that match (the LCS `merge_text` uses) are kept, and within the
-  lines that don't, only the characters that changed. That's how the
-  editor (which reports whole texts) and any whole-text write
-  (`space_doc::write`) become edits, and why two people changing one
-  line both keep their words.
+  lines that don't, only the characters that changed. That's how any
+  whole-text write (`space_doc::write`) becomes edits, and why two
+  people changing one line both keep their words. Editors don't need
+  it: they report changes (below).
 - **Texts made apart merge as one.** A document can be made on a device
   (`DeviceDocs::create`), and writes go through `ensure_mergeable_text`,
   so two sides writing a text field neither had seen yet land in the
@@ -111,23 +111,40 @@ the item's body (`WORK_ITEM`):
 
 ### The editor's side
 
-`shared_text::SharedText` does the same for every kind: an editor wires it
-to its screen with `Hooks` (the text opened, new text to show) and calls
-`typed` and `took` as the editor reports. It opens once the document is
-on the device. A page's and a work item's editor pass its `shown` as the
-`LiveEditor`'s `source`; a LaTeX file's sends it to its own bridge, and
-`switch`es as files are opened.
+The text crosses between the editor (CodeMirror, in JavaScript) and Rust
+as **changes, never whole**: `[from, to, insert]` each, in UTF-16 units
+(`models::text_changes`). The editor gathers what's typed between sends
+(`js/src/shared/text.js`'s `Typing`) and sends it a moment after typing
+pauses; others' edits come back as changes for it to apply. A page that
+sent its whole text on each pause did work proportional to the page on
+every keystroke, and in the apps sent it across the webview's bridge.
+
+`components::editor::shared_text::SharedText` does this for every kind:
+it opens once the document is on the device, and an editor hears from
+it through `Hooks` (the text to start over from, and offers of others'
+changes). The Markdown editor attaches its own when it opens
+(`LiveEditor`'s `shared`: pages, work items' descriptions); a LaTeX
+file's are given at the start, and it `switch`es as files are opened.
+`shown` is the text as known, for what reads it whole (finding links,
+showing it read-only).
 
 Under it, `text_sync::DocSync` keeps the version of the document whose
-text the editor shows (`base`). Others' edits arriving move the document
-on: its text is *offered*, and the editor (`components::editor::code`,
-its bridge `cm_bridge.js`; LaTeX's `bridge.js`) takes it in as the
-smallest change, so the cursor keeps its place, and says so (`took`),
-which moves `base` to the version that text is of. Typing is made into
-edits against `base`, the text it was typed into, so it never undoes
-something the typist hadn't seen: straight into the document when
-nothing came in meanwhile, else into a fork of it at `base`, whose edits
-are then merged in.
+text the editor shows (`base`), and both sides count what's happened to
+that text (`rev`): each set of changes typed, each offer taken in.
+Others' edits move the document on, and it *offers* the editor the
+changes from what it shows, as of a `rev`. The editor (bridges
+`cm_bridge.js`, LaTeX's `bridge.js`) applies an offer only if it's still
+at that `rev` with no typing waiting; otherwise it sends its typing
+first, which moves `rev` on and brings a fresh offer with both in. So
+one offer is out at a time, and changes always land on the text they
+were made for. Typing is made into edits against `base`, the text it was
+typed into, so it never undoes something the typist hadn't seen:
+straight into the document when nothing came in meanwhile, else into a
+fork of it at `base`, whose edits are then merged in. If the two sides
+ever disagree (changes that don't fit, typing at a `rev` that's gone),
+the text is opened again and the editor starts over from it; each
+opening counts `rev` from its own range, so typing meant for the text
+before can't land on it.
 
 - The device's copy goes up with the board's next push (`PUSH_MS`), with
   everything else changed there. It's unsent while the server's version
@@ -145,7 +162,7 @@ are then merged in.
 - A page's PDF export and a LaTeX compile wait for the document to be
   sent (`DeviceDocs::until_sent`).
 - The tests in `text_sync.rs` and `device_docs/tests.rs` (and
-  `models::collab`, `tests/db/space_docs.rs`, `tests/db/latex.rs`, a work
+  `models::collab`, `models::text_changes`, `tests/db/space_docs.rs`, `tests/db/latex.rs`, a work
   item's in `tests/db/actions_files.rs`) walk through these cases; add
   one when you change the rules.
 

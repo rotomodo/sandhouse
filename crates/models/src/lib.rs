@@ -44,6 +44,7 @@ pub mod space;
 pub mod space_doc;
 pub mod sync;
 pub mod study;
+pub mod text_changes;
 pub mod theme;
 pub mod token;
 pub mod user;

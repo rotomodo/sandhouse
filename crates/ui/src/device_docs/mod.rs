@@ -8,7 +8,7 @@
 //! whole new value, which Loro turns into the smallest edits),
 //! `DeviceDocs::change` (the same, on the kind's file type) or
 //! `DeviceDocs::edit` (anything else on the Loro document itself: typing
-//! into live text, `ui::pages::board::shared_text`). Editors that keep a
+//! into live text, `ui::components::editor::shared_text`). Editors that keep a
 //! working copy of their own (diagrams, slides) keep it in step with
 //! `use_synced`. Lists read `DeviceDocs::metas`; moving a document and the
 //! trash are made here too (`place`, `trash`, kept as `pending` until the

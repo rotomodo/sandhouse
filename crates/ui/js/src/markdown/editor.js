@@ -38,7 +38,7 @@ import { parseCode } from "@lezer/markdown";
 import { classHighlighter } from "@lezer/highlight";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
-import { diffChanges, normalizeNewlines } from "../shared/text.js";
+import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
@@ -1064,8 +1064,10 @@ const external = Annotation.define();
 //   placeholder  what an empty page says
 //   wiki         [[titleKey, href], …] for a wiki's `[[links]]`; null
 //                outside wikis
-//   onChange(text)  the whole text, a moment after typing pauses (and on
-//                   blur): what the user typed, never what setText put in
+//   onChanges(changes)  what was typed since the last, a moment after
+//                   typing pauses (and on blur), as [from, to, insert]
+//                   each (shared/text.js `Typing`): never what the app put
+//                   in (applyChanges, setText)
 //   onBlur()        focus left the editor
 //   onRender([{ key, src }])  Markdown to render (equations, pictures,
 //                   links to things on the board); answer with setRendered
@@ -1077,10 +1079,10 @@ const external = Annotation.define();
 //                   `seq` to answer with answer(seq, value)
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
-// Returns { settled, getText, setText, setReadOnly, setRendered, clearRendered,
+// Returns { settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setRendered, clearRendered,
 // setWiki, tableDone, answer, insertPicture, focusStart, focus, destroy }.
 export function mountMarkdown(parent, options = {}) {
-  let onChange = options.onChange || null;
+  let onChanges = options.onChanges || null;
   let onBlur = options.onBlur || null;
   let onRender = options.onRender || null;
   let onOpen = options.onOpen || null;
@@ -1093,7 +1095,7 @@ export function mountMarkdown(parent, options = {}) {
   // Where `/image`'s picture goes, kept in place as the text changes.
   let pictureAt = null;
   let timer = null;
-  let pending = false;
+  const typing = new Typing(external);
   let destroyed = false;
   let view = null;
 
@@ -1216,12 +1218,11 @@ export function mountMarkdown(parent, options = {}) {
   const flush = () => {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (!pending) return;
-    pending = false;
-    if (onChange) onChange(view.state.doc.toString());
+    if (!typing.waiting) return;
+    const changes = typing.take();
+    if (onChanges) onChanges(changes);
   };
   const schedule = () => {
-    pending = true;
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, 120);
   };
@@ -1290,7 +1291,8 @@ export function mountMarkdown(parent, options = {}) {
           }
         }
         if (!update.docChanged) return;
-        if (update.transactions.some((tr) => tr.docChanged && !tr.annotation(external))) schedule();
+        typing.note(update);
+        if (typing.waiting) schedule();
       }),
       EditorView.domEventHandlers({
         blur: () => {
@@ -1332,11 +1334,30 @@ export function mountMarkdown(parent, options = {}) {
     getText() {
       return view.state.doc.toString();
     },
-    // Shows `text` as the smallest change from what's there, so the cursor
-    // keeps its place. Typing still waiting to go out goes first.
+    // Whether there's typing waiting to go out (`flush` sends it).
+    hasTyping() {
+      return typing.waiting;
+    },
+    flush() {
+      if (!destroyed) flush();
+    },
+    // Takes in the app's changes (others' edits), unless there's typing
+    // waiting: false then, and nothing changes.
+    applyChanges(list) {
+      if (destroyed || typing.waiting) return false;
+      view.dispatch({
+        changes: toChanges(list),
+        annotations: [external.of(true), Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+      });
+      return true;
+    },
+    // Starts over from `text` (shown as the smallest change from what's
+    // there, so the cursor keeps its place): typing not sent is dropped.
     setText(text) {
       if (destroyed) return;
-      flush();
+      if (timer) clearTimeout(timer);
+      timer = null;
+      typing.drop();
       const changes = diffChanges(view.state.doc.toString(), normalizeNewlines(String(text ?? "")));
       if (!changes.length) return;
       view.dispatch({
@@ -1417,7 +1438,7 @@ export function mountMarkdown(parent, options = {}) {
       if (destroyed) return;
       flush();
       destroyed = true;
-      onChange = onBlur = onRender = onOpen = onTable = onAsk = onPicture = null;
+      onChanges = onBlur = onRender = onOpen = onTable = onAsk = onPicture = null;
       menus.close();
       answers.clear();
       view.destroy();

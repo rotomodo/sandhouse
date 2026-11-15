@@ -1,6 +1,51 @@
-// Text helpers both editors share: turning a whole new text into the
-// smallest changes, so text arriving from others (co-editing) lands
-// without moving the cursor or undoing typing.
+// Text helpers both editors share. Text edited together crosses to and
+// from the app as changes, never whole (models::text_changes): `Typing`
+// gathers what's typed between sends, and `toChanges` turns the app's
+// [from, to, insert] lists into CodeMirror changes. `diffChanges` turns a
+// whole new text into the smallest changes, for when the app starts the
+// editor over from a text, so the cursor keeps its place.
+
+// What the user typed since it was last sent, as one set of changes to
+// the text as it read then. Changes the app made (marked `external`)
+// aren't typing; the app only makes them with nothing waiting to go.
+export class Typing {
+  constructor(external) {
+    this.external = external;
+    this.changes = null;
+  }
+
+  // Takes in an editor update's typing.
+  note(update) {
+    for (const tr of update.transactions) {
+      if (!tr.docChanged || tr.annotation(this.external)) continue;
+      this.changes = this.changes ? this.changes.compose(tr.changes) : tr.changes;
+    }
+  }
+
+  get waiting() {
+    return this.changes !== null;
+  }
+
+  // What's waiting, as [from, to, insert] each (UTF-16 units, in order,
+  // each in the coordinates of the text before any of them); none left.
+  take() {
+    const out = [];
+    if (this.changes) {
+      this.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => out.push([fromA, toA, inserted.toString()]));
+    }
+    this.changes = null;
+    return out;
+  }
+
+  drop() {
+    this.changes = null;
+  }
+}
+
+// The app's [from, to, insert] changes, for `view.dispatch`.
+export function toChanges(list) {
+  return (Array.isArray(list) ? list : []).map(([from, to, insert]) => ({ from, to, insert: String(insert ?? "") }));
+}
 
 // Splits text into lines, each keeping its "\n".
 function splitLines(text) {

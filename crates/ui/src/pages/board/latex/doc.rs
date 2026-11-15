@@ -21,15 +21,12 @@ use dioxus::{document::Eval, prelude::*};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::super::{
-    PaneHeader,
-    page::SpaceCrumb,
-    pages_space::when_edited,
-    shared_text::{Hooks, SharedText, use_shared_text},
-    space::space_route,
-    use_board,
-};
+use super::super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::space_route, use_board};
 use super::refs::RefsDialog;
+use crate::components::editor::{
+    shared_text::{Hooks, SharedText, use_shared_text},
+    text_sync::Offer,
+};
 use crate::{
     Route,
     components::{
@@ -43,6 +40,7 @@ use crate::{
     gateway::use_topic,
     sleep,
 };
+use models::text_changes::Change;
 use models::{
     board::Permission,
     collab::DocOf,
@@ -79,11 +77,17 @@ enum ToJs<'a> {
     Open {
         path: &'a str,
         text: &'a str,
+        /// The text's rev (`text_sync`): what its first typing is at.
+        rev: u64,
         #[serde(rename = "readOnly")]
         read_only: bool,
     },
+    /// Others' changes to the open file as of `rev`, to take in unless
+    /// there's typing it hasn't sent (`text_sync::Offer`).
     Offer {
-        text: &'a str,
+        seq: u64,
+        rev: u64,
+        changes: &'a [Change],
     },
     Close,
     Readonly {
@@ -128,10 +132,19 @@ struct Mark<'a> {
 #[serde(tag = "t", rename_all = "snake_case")]
 enum FromJs {
     Ready,
-    Typed { text: String },
-    Shown { text: String },
+    /// Typing since the last, as changes to the open file at `rev`.
+    Typed {
+        rev: u64,
+        changes: Vec<Change>,
+    },
+    /// Offer `seq` taken in.
+    Shown {
+        seq: u64,
+    },
     Save,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 /// The built PDF, for the PDF pane (pdf.js fetches it). A path on the
@@ -248,8 +261,8 @@ impl Work {
                     self.start_file(&path);
                 }
             }
-            FromJs::Typed { text } => self.text.typed(text),
-            FromJs::Shown { text } => self.text.took(text),
+            FromJs::Typed { rev, changes } => self.text.typed(rev, changes),
+            FromJs::Shown { seq } => self.text.took(seq),
             FromJs::Save => self.compile(),
             FromJs::Failed { message } => {
                 let mut failed = self.failed;
@@ -296,9 +309,9 @@ impl Work {
     }
 
     /// A text file's document came in: into the editor.
-    fn opened(self, text: String) {
+    fn opened(self, text: String, rev: u64) {
         let path = self.open.peek().clone().unwrap_or_default();
-        self.send(ToJs::Open { path: &path, text: &text, read_only: !*self.can_edit.peek() });
+        self.send(ToJs::Open { path: &path, text: &text, rev, read_only: !*self.can_edit.peek() });
         self.send_marks();
         self.send_completions();
         let mut goto = self.goto;
@@ -509,14 +522,14 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     // The text's hooks reach the page's `Work` through here.
     let mut built = use_signal(|| None::<Work>);
     let hooks = Hooks {
-        opened: Some(use_callback(move |text: String| {
+        opened: Some(use_callback(move |(text, rev): (String, u64)| {
             if let Some(work) = *built.peek() {
-                work.opened(text);
+                work.opened(text, rev);
             }
         })),
-        show: Some(use_callback(move |text: String| {
+        offer: Some(use_callback(move |offer: Offer| {
             if let Some(work) = *built.peek() {
-                work.send(ToJs::Offer { text: &text });
+                work.send(ToJs::Offer { seq: offer.seq, rev: offer.rev, changes: &offer.changes });
             }
         })),
     };

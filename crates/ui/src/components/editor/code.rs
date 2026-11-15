@@ -32,6 +32,7 @@ use self::menus::{Edit, Kind, Menu, Offers, Place};
 use super::{
     PLACEHOLDER,
     format::Format,
+    shared_text::{Hooks, SharedText},
     table::{TABLE_OPS, Table, TableOp},
     templates::TemplateSource,
 };
@@ -45,7 +46,10 @@ use crate::{
     },
     sleep,
 };
-use models::item::LinkTarget;
+use models::{
+    item::LinkTarget,
+    text_changes::{self, Change},
+};
 
 const BRIDGE: &str = include_str!("cm_bridge.js");
 // `dx serve` copies this folder when it builds the app, not when what's in
@@ -71,13 +75,24 @@ enum ToJs<'a> {
         mount: &'a str,
         base: String,
         text: &'a str,
+        /// The text's rev (`text_sync`): what its first typing is at.
+        rev: u64,
         placeholder: &'a str,
         wiki: Option<&'a [(String, String)]>,
         /// The table menu: `[slug, label]` each.
         ops: Vec<(&'static str, &'static str)>,
     },
+    /// Others' changes to the text as of `rev`, to take in unless there's
+    /// typing it hasn't sent (`text_sync::Offer`).
     Offer {
+        seq: u64,
+        rev: u64,
+        changes: &'a [Change],
+    },
+    /// The text to start over from, at `rev`, dropping typing not sent.
+    Reset {
         text: &'a str,
+        rev: u64,
     },
     Rendered {
         items: Vec<Rendered>,
@@ -130,11 +145,14 @@ struct ToRender {
 #[serde(tag = "t", rename_all = "snake_case")]
 enum FromJs {
     Ready,
+    /// Typing since the last, as changes to the text at `rev`.
     Typed {
-        text: String,
+        rev: u64,
+        changes: Vec<Change>,
     },
+    /// Offer `seq` taken in.
     Shown {
-        text: String,
+        seq: u64,
     },
     Render {
         items: Vec<ToRender>,
@@ -187,7 +205,7 @@ pub(super) fn CodeEditor(
     wiki_links: Option<Vec<(String, String)>>,
     start: Option<Signal<u64>>,
     autofocus: bool,
-    on_shown: Option<EventHandler<String>>,
+    shared: Option<SharedText>,
 ) -> Element {
     // The box's id, this editor's own: one closing as another opens with
     // the same `id` (another page) can still be on the page as this one's
@@ -197,6 +215,8 @@ pub(super) fn CodeEditor(
         format!("{id}-cm{}", MOUNTS.fetch_add(1, Ordering::Relaxed))
     });
     let mut js = use_signal(|| None::<Eval>);
+    // The token `shared.attach` gave, to detach with.
+    let mut attached = use_signal(|| 0u64);
     let mut ready = use_signal(|| false);
     // Still not ready after `SLOW_LOAD_MS`.
     let mut slow = use_signal(|| false);
@@ -207,9 +227,10 @@ pub(super) fn CodeEditor(
         })
     });
     let mut failed = use_signal(|| None::<String>);
-    // The text the editor was last known to show: what it started with, or
-    // last said it typed or took in.
+    // Without `shared`, the text it shows, and its rev: what it started
+    // with, changed as it's typed into (`on_change` hears it whole).
     let mut known = use_signal(|| source.clone());
+    let mut rev = use_signal(|| 0u64);
     // Links to other things, as looked up for this text so far: what the
     // editor's pieces render with.
     let items = use_item_links();
@@ -231,12 +252,30 @@ pub(super) fn CodeEditor(
         let mount = mount.clone();
         let text = source.clone();
         let wiki = wiki_links.clone();
+        // Shared, it hears others' changes, and starts over from the text
+        // when it's opened again.
+        let offer = use_callback(move |offer: super::text_sync::Offer| {
+            if let Some(js) = *js.peek() {
+                let _ = js.send(ToJs::Offer { seq: offer.seq, rev: offer.rev, changes: &offer.changes });
+            }
+        });
+        let reset = use_callback(move |(text, rev): (String, u64)| {
+            if let Some(js) = *js.peek() {
+                let _ = js.send(ToJs::Reset { text: &text, rev });
+            }
+        });
         use_hook(move || {
+            let (text, at, token) = match shared {
+                Some(shared) => shared.attach(Hooks { opened: Some(reset), offer: Some(offer) }),
+                None => (text, 0, 0),
+            };
+            attached.set(token);
             let eval = document::eval(BRIDGE);
             let _ = eval.send(ToJs::Init {
                 mount: &mount,
                 base: MODULES.to_string(),
                 text: &text,
+                rev: at,
                 placeholder: PLACEHOLDER,
                 wiki: wiki.as_deref(),
                 ops: TABLE_OPS
@@ -246,19 +285,30 @@ pub(super) fn CodeEditor(
                     .collect(),
             });
             js.set(Some(eval));
+            if let Some(shared) = shared {
+                shared.refresh();
+            }
             spawn(async move {
                 let mut eval = eval;
                 while let Ok(msg) = eval.recv::<FromJs>().await {
                     match msg {
                         FromJs::Ready => ready.set(true),
-                        FromJs::Typed { text } => {
-                            known.set(text.clone());
-                            on_change.call(text);
-                        }
-                        FromJs::Shown { text } => {
-                            known.set(text.clone());
-                            if let Some(on_shown) = on_shown {
-                                on_shown.call(text);
+                        FromJs::Typed { rev: at, changes } => match shared {
+                            Some(shared) => shared.typed(at, changes),
+                            None => {
+                                // Out of step (it started over meanwhile):
+                                // dropped, as the shared text's are.
+                                let applied =
+                                    at == *rev.peek() && text_changes::apply(&mut known.write(), &changes).is_ok();
+                                if applied {
+                                    rev += 1;
+                                    on_change.call(known.peek().clone());
+                                }
+                            }
+                        },
+                        FromJs::Shown { seq } => {
+                            if let Some(shared) = shared {
+                                shared.took(seq);
                             }
                         }
                         FromJs::Render { items } => {
@@ -375,13 +425,16 @@ pub(super) fn CodeEditor(
         });
     }
 
-    // A change from outside: offered, and taken in unless there's typing on
-    // its way, which comes back first.
+    // Not shared, a change from outside: the editor starts over from it.
+    // (Shared, `source` is just what shows while it loads.)
     use_effect(use_reactive!(|source| {
-        if source != *known.peek()
+        if shared.is_none()
+            && source != *known.peek()
             && let Some(js) = *js.peek()
         {
-            let _ = js.send(ToJs::Offer { text: &source });
+            let _ = js.send(ToJs::Reset { text: &source, rev: 0 });
+            known.set(source);
+            rev.set(0);
         }
     }));
 
@@ -445,6 +498,9 @@ pub(super) fn CodeEditor(
     };
 
     use_drop(move || {
+        if let Some(shared) = shared {
+            shared.detach(*attached.peek());
+        }
         if let Some(js) = *js.peek() {
             let _ = js.send(ToJs::Destroy);
         }
