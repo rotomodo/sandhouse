@@ -56,7 +56,8 @@ const BRIDGE: &str = include_str!("cm_bridge.js");
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
 // bundle from its next rebuild (a change to Rust code, or a restart). It
 // also bundles each script's chunks back into it, so a path relative to a
-// chunk can't be counted on (see `math.js`'s fonts). Pages being read load its `reader.js` too (`markdown::watch_code_blocks`).
+// chunk can't be counted on (see `math.js`'s fonts). The app loads its
+// `reader.js` and `editor.js` as it starts (`markdown::start_markdown`).
 pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
 /// How long typing in the link picker pauses before it searches, in
 /// milliseconds; and the longest search it keeps open for.

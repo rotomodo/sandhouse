@@ -32,7 +32,7 @@
 //! another site.
 //!
 //! Code blocks come out as `<pre><code class="language-…">`; in the
-//! browser, `watch_code_blocks` then highlights them and draws Mermaid
+//! browser, `start_markdown` then highlights them and draws Mermaid
 //! diagrams (`crates/ui/js/src/markdown/reader.js`), as the editor does.
 
 mod math;
@@ -81,12 +81,24 @@ pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
 /// From now on, has the browser highlight code blocks in rendered Markdown
 /// and draw its Mermaid diagrams, wherever they show (`reader.js`, which
 /// only fetches a language, or the diagram drawer, once a page has one).
-/// The app's root calls it once.
-pub fn watch_code_blocks() {
-    // An asset path: plain ASCII, quoted alike in Rust and JavaScript.
-    let base = super::editor::code::MODULES.to_string();
-    document::eval(&format!("try {{ (await import({base:?} + '/reader.js')).watchCode(); }} catch (e) {{}}"));
+/// And soon after, once the app's drawn, loads the editor and what it
+/// draws with (KaTeX and its fonts: `editor.js`'s `preload`), kept from
+/// then on, so every page opens drawn at once. The app's root calls it
+/// once.
+pub fn start_markdown() {
+    let start = document::eval(START_JS);
+    let _ = start.send((super::editor::code::MODULES.to_string(), PRELOAD_AFTER_MS));
 }
+
+const START_JS: &str = r#"
+const [base, after] = await dioxus.recv();
+try { (await import(base + '/reader.js')).watchCode(); } catch (e) {}
+setTimeout(() => import(base + '/editor.js').then((m) => m.preload()).catch(() => {}), after);
+"#;
+
+/// How long after the app starts it loads the editor (`start_markdown`):
+/// out of the way of the first screen.
+const PRELOAD_AFTER_MS: u32 = 300;
 
 /// How links to other things show here: as the page's `LinkSource` has
 /// them, if there's one; inside an embed, as words (embeds go one deep).

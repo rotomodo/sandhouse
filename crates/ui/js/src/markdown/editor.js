@@ -236,6 +236,37 @@ class RenderedWidget extends WidgetType {
   }
 }
 
+// KaTeX (math.js), with its fonts: loaded before the editor draws any
+// equation, so each one is drawn set, at once, never in another font
+// first. `preload` has it loaded before any editor opens; an editor that
+// opens sooner shows its equations' LaTeX until it's in.
+let math = null;
+let mathLoading = null;
+function loadMath() {
+  return (mathLoading ||= import("./math.js").then(async (mod) => {
+    await mod.ready();
+    math = mod;
+  }));
+}
+
+// Equations set, by their source (`$…$` or `$$…$$`): the same one on
+// another line or page isn't set again. Null for one KaTeX can't read.
+const mathSet = new Map();
+function setMath(src, display) {
+  if (!mathSet.has(src)) {
+    const tex = display ? src.slice(2, -2) : src.slice(1, -1);
+    mathSet.set(src, math.renderTex(tex, display));
+    if (mathSet.size > MAX_RENDERED) mathSet.delete(mathSet.keys().next().value);
+  }
+  return mathSet.get(src);
+}
+
+// Has what the editor draws with loaded, so the first editor opened is
+// drawn at once: the app calls it soon after it starts (and keeps it).
+export function preload() {
+  return loadMath().catch(() => {});
+}
+
 // A Mermaid diagram, drawn (mermaid.js, loaded the first time one shows),
 // in place of its code block; or, if it can't be, its code and why.
 // Clicking it puts the cursor in it, which shows the code to change.
@@ -363,14 +394,27 @@ function decorate(state, store) {
       pos = l.to + 1;
     }
   };
+  // `from..to` shown as `html`: on a line of its own (`block`), as a
+  // block.
+  const shown = (from, to, html, block) => {
+    const whole = block && from === doc.lineAt(from).from && to === doc.lineAt(to).to;
+    const deco = Decoration.replace({ widget: new RenderedWidget(html, whole, store), block: whole });
+    return replace(from, to, deco);
+  };
   // `from..to` shown as the app renders `src`, once it has; until then, or
   // with the cursor in it, as itself.
   const rendered = (from, to, src, block) => {
     const html = store.rendered(src);
-    if (html == null) return false;
-    const whole = block && from === doc.lineAt(from).from && to === doc.lineAt(to).to;
-    const deco = Decoration.replace({ widget: new RenderedWidget(html, whole, store), block: whole });
-    return replace(from, to, deco);
+    return html != null && shown(from, to, html, block);
+  };
+  // An equation, set by KaTeX here and now, once it's loaded.
+  const equation = (from, to, src, display) => {
+    if (!math) {
+      loadMath().then(() => store.redraw?.()).catch(() => {});
+      return false;
+    }
+    const html = setMath(src, display);
+    return html != null && shown(from, to, html, display);
   };
 
   syntaxTree(state).iterate({
@@ -407,7 +451,7 @@ function decorate(state, store) {
       if (name === "InlineMath" || name === "DisplayMath") {
         const display = name === "DisplayMath";
         const touched = display ? at.onLines(node.from, node.to) : at.touches(node.from, node.to);
-        if (touched || !rendered(node.from, node.to, doc.sliceString(node.from, node.to), display)) {
+        if (touched || !equation(node.from, node.to, doc.sliceString(node.from, node.to), display)) {
           ranges.push(MATH_SOURCE.range(node.from, node.to));
         }
         return false;
@@ -1383,7 +1427,7 @@ export function mountMarkdown(parent, options = {}) {
     settled(ms) {
       const until = performance.now() + ms;
       const busy = () =>
-        asked.size || wanted.length || parent.querySelector(`${TYPESETTING}, .item-pending`);
+        asked.size || wanted.length || (mathLoading && !math) || parent.querySelector(`${TYPESETTING}, .item-pending`);
       return new Promise((resolve) => {
         const check = () => (destroyed || !busy() || performance.now() >= until ? resolve() : setTimeout(check, 16));
         check();

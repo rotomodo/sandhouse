@@ -30,7 +30,7 @@ the app needs no Node), sharing one set of CodeMirror packages:
   CodeMirror legacy mode, in a chunk of its own, the first time a page has
   one. The editor parses code blocks with it; `src/markdown/reader.js` →
   `markdown/reader.js` (`watchCode()`, called once by the app:
-  `components::markdown::watch_code_blocks`) highlights the
+  `components::markdown::start_markdown`) highlights the
   `<pre><code class="language-…">` blocks of rendered Markdown with the
   same parsers. Both put out @lezer/highlight's `tok-*` classes, coloured
   in `assets/styles/markdown.css` from the `--code-*` tokens in `base.css`.

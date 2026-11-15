@@ -566,7 +566,7 @@ pub fn App() -> Element {
     components::use_site_url_provider();
     // Code blocks highlighted and diagrams drawn, on every page that has
     // rendered Markdown. Effects only run in the browser and the apps.
-    use_effect(components::markdown::watch_code_blocks);
+    use_effect(components::markdown::start_markdown);
     use_page_lang();
     rsx! {
         // Pages give their own description (`components::PageMeta`); one
