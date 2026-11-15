@@ -327,10 +327,16 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         cache.forget(&Key::Board(id));
     });
     // Who's in voice: straight after you join or leave, and when the
-    // gateway says for everyone else.
+    // gateway says for everyone else. Not as the board opens: the side
+    // panel just came with it.
+    let voice_seen = use_hook(|| CopyValue::new(*voice.changed.peek()));
     use_effect(move || {
-        let _ = voice.changed.read();
-        ctx.refresh_nav();
+        let now = *voice.changed.read();
+        let mut seen = voice_seen;
+        if *seen.peek() != now {
+            seen.set(now);
+            ctx.refresh_nav();
+        }
     });
     // Fetching the nav is also what keeps you active on the board, so it
     // keeps its pace even while the gateway's connected (which only makes
