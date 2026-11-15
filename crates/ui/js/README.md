@@ -54,7 +54,8 @@ the app needs no Node), sharing one set of CodeMirror packages:
   page from math.js, and `build.mjs` copies its woff2 fonts (and licence)
   to `markdown/katex/`. Untrusted input: `trust` is off, so no links,
   pictures or HTML attributes. One KaTeX can't read keeps its MathML.
-- `src/shared/`: what the editors share, like turning a whole new text into
+- `src/shared/`: what the editors share: find's look (`search.js`), and
+  turning a whole new text into
   the smallest changes (co-editing).
 
 The API is documented at the top of each function in `src/`. The LaTeX

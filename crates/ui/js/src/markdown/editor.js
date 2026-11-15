@@ -38,6 +38,8 @@ import { Language, ParseContext, ensureSyntaxTree, syntaxHighlighting, syntaxTre
 import { parseCode } from "@lezer/markdown";
 import { classHighlighter } from "@lezer/highlight";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import { SEARCH_THEME } from "../shared/search.js";
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
@@ -1136,7 +1138,35 @@ const hangingIndents = ViewPlugin.fromClass(
 
 // ------------------------------------------------------------------- theme
 
+// Ctrl+F (Cmd+F on a Mac) finds in the text, all of it, read only or not:
+// the browser's own find only sees what CodeMirror has drawn, the lines on
+// screen and near it. Caught for the whole page, as a read-only editor never
+// has focus: it goes to the editor that has it, or else the first one
+// showing, unless you're typing somewhere else. Shift+Ctrl+F is left alone.
+const openViews = new Set();
+let findInstalled = false;
+function installFind() {
+  if (findInstalled) return;
+  findInstalled = true;
+  addEventListener(
+    "keydown",
+    (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f") return;
+      const active = document.activeElement;
+      const inField = active && active.matches?.("input, textarea, select, [contenteditable='true']");
+      let view = [...openViews].find((v) => v.hasFocus || v.dom.contains(active));
+      if (!view && inField) return;
+      view ||= [...openViews].find((v) => v.dom.isConnected && v.dom.getClientRects().length);
+      if (!view) return;
+      event.preventDefault();
+      openSearchPanel(view);
+    },
+    true,
+  );
+}
+
 const theme = EditorView.theme({
+  ...SEARCH_THEME,
   // Its size is the app's (editor.css).
   "&": { color: "var(--text)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
@@ -1439,7 +1469,8 @@ export function mountMarkdown(parent, options = {}) {
           ...markdownKeymap,
         ]),
       ),
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      search({ top: true }),
+      keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       renumberLists,
       hangingIndents,
       tableGap,
@@ -1481,6 +1512,8 @@ export function mountMarkdown(parent, options = {}) {
   });
 
   view = new EditorView({ state, parent });
+  openViews.add(view);
+  installFind();
 
   const handle = {
     // Whether it's drawn as it'll stay: what it draws with (KaTeX, its
@@ -1600,6 +1633,7 @@ export function mountMarkdown(parent, options = {}) {
       if (parent.shGoto === goto) delete parent.shGoto;
       menus.close();
       answers.clear();
+      openViews.delete(view);
       view.destroy();
     },
   };
