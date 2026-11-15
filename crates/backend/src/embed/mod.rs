@@ -88,7 +88,8 @@ impl Embedder {
     }
 
     pub fn load(dir: &Path) -> anyhow::Result<Embedder> {
-        let mut tokenizer = Tokenizer::from_file(dir.join("tokenizer.json")).map_err(|err| anyhow!("tokenizer: {err}"))?;
+        let mut tokenizer =
+            Tokenizer::from_file(dir.join("tokenizer.json")).map_err(|err| anyhow!("tokenizer: {err}"))?;
         let pad_token = "<pad>";
         let pad_id = tokenizer.token_to_id(pad_token).context("tokenizer has no <pad> token")?;
         tokenizer
@@ -145,10 +146,8 @@ impl Embedder {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        let encodings = self
-            .tokenizer
-            .encode_batch(texts.to_vec(), true)
-            .map_err(|err| anyhow!("tokenizing: {err}"))?;
+        let encodings =
+            self.tokenizer.encode_batch(texts.to_vec(), true).map_err(|err| anyhow!("tokenizing: {err}"))?;
         let batch = encodings.len();
         let len = encodings.first().map_or(0, |e| e.get_ids().len());
         let mut ids = Vec::with_capacity(batch * len);
@@ -217,8 +216,14 @@ mod tests {
         let embedder = Embedder::load(&dir).unwrap();
         let texts = [
             text::query("someone to compose music for my video game"),
-            text::document("Composer wanted", "Looking for: Music, Sound design. Our pixel-art roguelike needs a soundtrack and sound effects."),
-            text::document("Cycling the Andes", "Looking for: Travel buddy. Riding from Quito to Santiago next spring, about four months on the road."),
+            text::document(
+                "Composer wanted",
+                "Looking for: Music, Sound design. Our pixel-art roguelike needs a soundtrack and sound effects.",
+            ),
+            text::document(
+                "Cycling the Andes",
+                "Looking for: Travel buddy. Riding from Quito to Santiago next spring, about four months on the road.",
+            ),
         ];
         let vectors = embedder.embed_now(&texts).unwrap();
         assert_eq!(vectors.len(), 3);

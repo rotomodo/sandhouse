@@ -82,7 +82,13 @@ impl PresentHub {
     /// another tab of the same presenter (which is told it's been
     /// replaced; followers stay). `Err` with whoever's presenting it if
     /// it's someone else.
-    pub fn start(&self, board: Uuid, presentation: Uuid, presenter: PublicUser, slide: Uuid) -> Result<Joined, PublicUser> {
+    pub fn start(
+        &self,
+        board: Uuid,
+        presentation: Uuid,
+        presenter: PublicUser,
+        slide: Uuid,
+    ) -> Result<Joined, PublicUser> {
         let mut sessions = self.sessions.lock().unwrap();
         let (joined, tx) = self.joined();
         match sessions.get_mut(&presentation) {
@@ -98,7 +104,8 @@ impl PresentHub {
                 session.tell_count();
             }
             None => {
-                let session = Session { board, presenter, conn: joined.id, to_presenter: tx, slide, followers: HashMap::new() };
+                let session =
+                    Session { board, presenter, conn: joined.id, to_presenter: tx, slide, followers: HashMap::new() };
                 session.tell_count();
                 sessions.insert(presentation, session);
             }

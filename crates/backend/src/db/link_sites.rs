@@ -15,24 +15,17 @@ pub struct LinkSite {
 
 /// Lists domains, leaving ones already there (and their icons) alone.
 pub async fn add(db: impl PgExecutor<'_>, domains: &[String]) -> sqlx::Result<()> {
-    sqlx::query!(
-        "INSERT INTO link_sites (domain) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING",
-        domains,
-    )
-    .execute(db)
-    .await?;
+    sqlx::query!("INSERT INTO link_sites (domain) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING", domains,)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
 /// `None` when nobody has linked to the domain.
 pub async fn find(db: &PgPool, domain: &str) -> sqlx::Result<Option<LinkSite>> {
-    sqlx::query_as!(
-        LinkSite,
-        "SELECT content_type, icon, fetched_at FROM link_sites WHERE domain = $1",
-        domain,
-    )
-    .fetch_optional(db)
-    .await
+    sqlx::query_as!(LinkSite, "SELECT content_type, icon, fetched_at FROM link_sites WHERE domain = $1", domain,)
+        .fetch_optional(db)
+        .await
 }
 
 /// Records a lookup: the icon found, or `None` for a site without one.

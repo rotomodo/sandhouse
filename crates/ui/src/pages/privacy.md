@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last updated October 19, 2026*
+*Last updated November 14, 2026*
 
 SandHouse is run by Rotomodo. This page says what Rotomodo collects when you use SandHouse and how we use that data. Using SandHouse is also covered by our [terms of service](/terms). Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
 
@@ -31,13 +31,11 @@ When you're signed in, we record which posts and people were shown to you, which
 
 When you study a board's flash cards, we record which cards you've studied, whether you knew them, when to show them again, and your quiz scores, so studying can pick up where you left off. The board's other members can see how far along you are with each deck.
 
-To keep the site working, we also note when you last visited a board, which channels you've read, and when you're in a voice channel, and whether you're muted.
+To keep the site working, we also note when you last visited a board, which channels you've read, and when you're in a voice channel: whether you're muted, and which of your devices you're in it from ("Mac app", "Chrome on Windows"), so your other devices can show where you're connected.
 
 ### Voice calls
 
-When you join a voice channel, your browser asks to use your microphone. What you say, and any screen you share, goes straight from your browser to the browsers of the others in the channel (peer to peer, encrypted). It doesn't pass through our servers, and nobody records it. Our servers only pass along what the browsers need to connect, and who's muted or sharing.
-
-Because the connection is direct, **the other people in a voice call can see your IP address**, as with any peer-to-peer call. To find a route between browsers, your browser also asks Google's public STUN server for its own public address, which shows Google your IP address while you're in a call.
+When you join a voice channel, your browser asks to use your microphone. What you say, and any screen you share (with its sound, if you choose to share it), goes encrypted to our media server, which passes it on to the others in the channel as it happens. Nothing is stored or recorded. The other people in a call don't see your IP address: they only connect to our server.
 
 ### When you contact us
 
@@ -63,7 +61,7 @@ If you write to us with the contact form, we get your message and the email addr
 - **Only the people in a conversation** see its messages.
 - **Only a board's members** see what's inside it: channels, work items, pages, decks, meetings and who's going to them, study progress, and who's active. A board's name and member list are public.
 - **Anyone, signed in or not, can read a wiki its board has made public**, and search engines can find it. Public wiki pages don't show who wrote or edited them.
-- **Only the people in a voice call** hear you and see a screen you share, and they can see your IP address.
+- **Only the people in a voice call** hear you and see a screen you share.
 - **Your email address is never shown to other people.**
 - **If you report something**, SandHouse's admins see your report, any note you add, and a copy of what you reported. When you report a message, that includes the message's text. Admins can't otherwise read private messages.
 
@@ -75,7 +73,7 @@ We don't sell your data or share it with advertisers. We use a few services to r
 - **PlanetScale** hosts our database, on Amazon Web Services in the United States.
 - **Cloudflare** sits in front of SandHouse: every visit passes through it, so it sees your IP address and the pages you request, and it protects the site from attacks.
 - **Resend** delivers our emails.
-- **Google** handles "Sign in with Google" if you use it, and supplies the small website icons shown next to profile links. For those icons, we send Google only the website's domain, never anything about you. Google's STUN server also sees your IP address while you're in a voice call (see "Voice calls" above).
+- **Google** handles "Sign in with Google" if you use it, and supplies the small website icons shown next to profile links. For those icons, we send Google only the website's domain, never anything about you.
 
 Some images on SandHouse load straight from other sites: Google profile photos, and images that board members put in pages and work items (including public wikis). When your browser loads one of those, that site can see your IP address, as with any website.
 

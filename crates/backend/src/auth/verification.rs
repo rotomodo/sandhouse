@@ -3,8 +3,8 @@
 //! vouches for its own addresses. Opening the link (`/api/auth/verify`) sets
 //! `users.email_verified`.
 
-use models::user::User;
 use crate::{auth::session, db, state::AppState};
+use models::user::User;
 
 /// How long a link works.
 pub const LINK_HOURS: i32 = 24;

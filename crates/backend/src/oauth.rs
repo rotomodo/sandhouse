@@ -40,21 +40,17 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use axum_extra::extract::{
-    CookieJar,
-    cookie::Cookie,
+use axum_extra::extract::{CookieJar, cookie::Cookie};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower_http::cors::{Any, CorsLayer};
 use uuid::Uuid;
 
-use models::{
-    oauth::{SCOPE_READ, SCOPE_WRITE, scope_for},
-    token::{NewToken, TokenAccess},
-};
 use crate::{
     auth::session::{self, CurrentUser, MaybeUser, hash_token, new_token},
     db::{
@@ -62,6 +58,10 @@ use crate::{
         oauth::{ACCESS_TOKEN_SECONDS, NewRequest, NewTokens, Redeemed, Refreshed},
     },
     state::AppState,
+};
+use models::{
+    oauth::{SCOPE_READ, SCOPE_WRITE, scope_for},
+    token::{NewToken, TokenAccess},
 };
 
 /// What an OAuth access token looks like: `sh_oat_` and 43 URL-safe
@@ -84,10 +84,11 @@ const REGISTRATIONS_PER_HOUR: i64 = 300;
 pub fn router() -> Router<AppState> {
     // Called by clients from anywhere, some of them in a browser (the MCP
     // Inspector). No cookies are read here, so any origin may.
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, "mcp-protocol-version".parse().expect("header name")]);
+    let cors = CorsLayer::new().allow_origin(Any).allow_methods([Method::GET, Method::POST]).allow_headers([
+        header::CONTENT_TYPE,
+        header::AUTHORIZATION,
+        "mcp-protocol-version".parse().expect("header name"),
+    ]);
     let open = Router::new()
         .route("/.well-known/oauth-protected-resource", get(resource_metadata))
         .route("/.well-known/oauth-protected-resource/mcp", get(resource_metadata))
@@ -97,10 +98,7 @@ pub fn router() -> Router<AppState> {
         .route("/oauth/token", post(token))
         .route("/oauth/revoke", post(revoke))
         .layer(cors);
-    Router::new()
-        .merge(open)
-        .route("/oauth/authorize", get(authorize))
-        .route("/api/oauth/consent", post(consent))
+    Router::new().merge(open).route("/oauth/authorize", get(authorize)).route("/api/oauth/consent", post(consent))
 }
 
 /// The MCP endpoint's URL: what tokens are for (the "resource").
@@ -149,7 +147,8 @@ async fn server_metadata(State(state): State<AppState>) -> Response {
 async fn openai_challenge() -> Response {
     match std::env::var("OPENAI_APPS_CHALLENGE") {
         Ok(token) if !token.trim().is_empty() => {
-            ([(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))], token.trim().to_owned()).into_response()
+            ([(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))], token.trim().to_owned())
+                .into_response()
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
@@ -182,14 +181,14 @@ async fn register(State(state): State<AppState>, body: Bytes) -> Response {
             return refuse("invalid_redirect_uri", &format!("{uri}: {why}"));
         }
     }
-    let grants_ok = input
-        .grant_types
-        .iter()
-        .flatten()
-        .all(|grant| grant == "authorization_code" || grant == "refresh_token");
+    let grants_ok =
+        input.grant_types.iter().flatten().all(|grant| grant == "authorization_code" || grant == "refresh_token");
     let responses_ok = input.response_types.iter().flatten().all(|kind| kind == "code");
     if !grants_ok || !responses_ok {
-        return refuse("invalid_client_metadata", "only the authorization_code and refresh_token grants, and the code response type, are supported");
+        return refuse(
+            "invalid_client_metadata",
+            "only the authorization_code and refresh_token grants, and the code response type, are supported",
+        );
     }
     let allowed = match db::rate_limits::allow(&state.db, "oauth_register", "", REGISTRATIONS_PER_HOUR).await {
         Ok(allowed) => allowed,
@@ -238,7 +237,8 @@ fn clean_name(name: &str) -> String {
 }
 
 /// Schemes a code must never be sent to.
-const REFUSED_SCHEMES: [&str; 10] = ["javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss", "mailto"];
+const REFUSED_SCHEMES: [&str; 10] =
+    ["javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss", "mailto"];
 
 /// Whether `uri` can be a redirect URI: https anywhere, http only back to
 /// this computer (RFC 8252's loopback), or an app's own scheme
@@ -313,15 +313,25 @@ async fn authorize(
     };
     let client = match db::oauth::client(&state.db, client_id).await {
         Ok(Some(client)) => client,
-        Ok(None) => return error_page("We don't know the app that sent you here. It may have been registered a while ago and removed; try removing SandHouse from the app and connecting it again."),
+        Ok(None) => {
+            return error_page(
+                "We don't know the app that sent you here. It may have been registered a while ago and removed; try removing SandHouse from the app and connecting it again.",
+            );
+        }
         Err(err) => {
             tracing::error!("looking up an OAuth client: {err}");
             return error_page("Something went wrong on our side. Try again in a moment.");
         }
     };
     let redirect_uri = match params.redirect_uri.as_deref() {
-        Some(given) if client.redirect_uris.iter().any(|registered| redirect_matches(registered, given)) => given.to_owned(),
-        Some(_) => return error_page("The app asked to send you somewhere it didn't register. For your safety, we stopped here."),
+        Some(given) if client.redirect_uris.iter().any(|registered| redirect_matches(registered, given)) => {
+            given.to_owned()
+        }
+        Some(_) => {
+            return error_page(
+                "The app asked to send you somewhere it didn't register. For your safety, we stopped here.",
+            );
+        }
         None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
         None => return error_page("The app didn't say where to send you back to (redirect_uri)."),
     };
@@ -417,7 +427,12 @@ fn redirect_with(uri: &str, params: &[(&str, &str)], issuer: &str) -> Response {
 /// read or write and which boards (`board` once per box ticked).
 type ConsentForm = Vec<(String, String)>;
 
-async fn consent(State(state): State<AppState>, user: CurrentUser, headers: HeaderMap, Form(form): Form<ConsentForm>) -> Response {
+async fn consent(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    headers: HeaderMap,
+    Form(form): Form<ConsentForm>,
+) -> Response {
     // The session cookie is SameSite=Lax, so other sites can't post this
     // signed in anyway; this says no to any that try.
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok())
@@ -510,8 +525,16 @@ async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -
             };
             let code = match db::oauth::redeem_code(&state.db, &hash_token(code)).await {
                 Ok(Redeemed::Fresh(code)) => code,
-                Ok(Redeemed::Reused) => return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that code was already used"),
-                Ok(Redeemed::Unknown) => return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that code isn't valid or has expired"),
+                Ok(Redeemed::Reused) => {
+                    return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that code was already used");
+                }
+                Ok(Redeemed::Unknown) => {
+                    return token_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_grant",
+                        "that code isn't valid or has expired",
+                    );
+                }
                 Err(err) => {
                     tracing::error!("redeeming an OAuth code: {err}");
                     return server_error();
@@ -521,17 +544,37 @@ async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -
                 return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that code was issued to another client");
             }
             if field("redirect_uri").is_some_and(|uri| uri != code.redirect_uri) {
-                return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "redirect_uri doesn't match the one the code was sent to");
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "redirect_uri doesn't match the one the code was sent to",
+                );
             }
             if !pkce_matches(verifier, &code.code_challenge) {
-                return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "code_verifier doesn't match the code_challenge");
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "code_verifier doesn't match the code_challenge",
+                );
             }
-            if field("resource").is_some_and(|asked| asked.trim_end_matches('/') != code.resource && asked.trim_end_matches('/') != state.public_url.as_str()) {
-                return token_error(StatusCode::BAD_REQUEST, "invalid_target", "tokens here are only for this site's MCP server");
+            if field("resource").is_some_and(|asked| {
+                asked.trim_end_matches('/') != code.resource && asked.trim_end_matches('/') != state.public_url.as_str()
+            }) {
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_target",
+                    "tokens here are only for this site's MCP server",
+                );
             }
             let grant = match db::oauth::create_grant(&state.db, &code).await {
                 Ok(Some(grant)) => grant,
-                Ok(None) => return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "this account can't connect apps right now"),
+                Ok(None) => {
+                    return token_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_grant",
+                        "this account can't connect apps right now",
+                    );
+                }
                 Err(err) => {
                     tracing::error!("making an OAuth grant: {err}");
                     return server_error();
@@ -546,15 +589,25 @@ async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -
             };
             match db::oauth::use_refresh_token(&state.db, &hash_token(refresh), &client_id).await {
                 Ok(Refreshed::Grant(grant)) => issue(&state, grant).await,
-                Ok(Refreshed::Reused) => token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that refresh token was already used; connect again"),
-                Ok(Refreshed::Invalid) => token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that refresh token isn't valid; connect again"),
+                Ok(Refreshed::Reused) => token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "that refresh token was already used; connect again",
+                ),
+                Ok(Refreshed::Invalid) => token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "that refresh token isn't valid; connect again",
+                ),
                 Err(err) => {
                     tracing::error!("using an OAuth refresh token: {err}");
                     server_error()
                 }
             }
         }
-        Some(_) => token_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", "use authorization_code or refresh_token"),
+        Some(_) => {
+            token_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", "use authorization_code or refresh_token")
+        }
         None => token_error(StatusCode::BAD_REQUEST, "invalid_request", "send grant_type"),
     }
 }
@@ -566,7 +619,11 @@ async fn issue(state: &AppState, grant: Uuid) -> Response {
     let (random, _) = new_token();
     let refresh_token = format!("{REFRESH_PREFIX}{random}");
     let prefix: String = access_token.chars().take(ACCESS_PREFIX.len() + 6).collect();
-    let tokens = NewTokens { access_hash: &hash_token(&access_token), prefix: &prefix, refresh_hash: &hash_token(&refresh_token) };
+    let tokens = NewTokens {
+        access_hash: &hash_token(&access_token),
+        prefix: &prefix,
+        refresh_hash: &hash_token(&refresh_token),
+    };
     match db::oauth::issue_tokens(&state.db, grant, &tokens).await {
         Ok(Some(access)) => no_store(
             StatusCode::OK,
@@ -653,7 +710,10 @@ fn error_page(message: &str) -> Response {
     );
     let headers = [
         (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-        (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"),
+        ),
     ];
     (StatusCode::BAD_REQUEST, headers, Html(page)).into_response()
 }
@@ -686,7 +746,10 @@ mod tests {
         assert!(redirect_matches("http://127.0.0.1:3000/callback", "http://127.0.0.1:4000/callback"));
         assert!(!redirect_matches("http://localhost/callback", "http://localhost:51234/other"));
         assert!(!redirect_matches("http://localhost/callback", "http://127.0.0.1:51234/callback"));
-        assert!(!redirect_matches("https://claude.ai/api/mcp/auth_callback", "https://claude.ai:8443/api/mcp/auth_callback"));
+        assert!(!redirect_matches(
+            "https://claude.ai/api/mcp/auth_callback",
+            "https://claude.ai:8443/api/mcp/auth_callback"
+        ));
         assert!(!redirect_matches("https://app.example/cb", "https://app.example/cb?x=1"));
     }
 

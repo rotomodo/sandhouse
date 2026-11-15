@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM voice_presence\n               WHERE user_id = $1 AND channel_id = $2 AND session = $3\n                 AND seen_at > now() - make_interval(secs => $4)\n           ) AS \"in!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c8e5929dff4d08282f1515458a92109543d67ecc899bab3ac9a5bfa63056d7e1"
+}

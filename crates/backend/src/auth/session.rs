@@ -1,15 +1,12 @@
 //! Cookie sessions backed by the `sessions` table.
 
-use axum::{
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{extract::FromRequestParts, http::request::Parts};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 
-use models::user::User;
 use crate::{db, error::ApiError, state::AppState};
+use models::user::User;
 
 pub const SESSION_COOKIE: &str = "ant_session";
 pub const SESSION_DAYS: i32 = 30;
@@ -127,11 +124,7 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        MaybeUser::from_request_parts(parts, state)
-            .await?
-            .0
-            .map(CurrentUser)
-            .ok_or_else(ApiError::unauthorized)
+        MaybeUser::from_request_parts(parts, state).await?.0.map(CurrentUser).ok_or_else(ApiError::unauthorized)
     }
 }
 

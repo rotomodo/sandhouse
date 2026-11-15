@@ -11,6 +11,7 @@
 
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
+use super::Affects;
 use models::{
     board::{
         Access, Board, BoardBackground, BoardImageKind, BoardLook, BoardMember, BoardPost, BoardSettings, BoardTheme,
@@ -18,7 +19,6 @@ use models::{
     },
     user::PublicUser,
 };
-use super::Affects;
 
 mod activity;
 mod discover;
@@ -67,13 +67,9 @@ fn look_from(
 /// board starts with: `#general` and a voice channel.
 pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> {
     let mut tx = db.begin().await?;
-    let id = sqlx::query_scalar!(
-        "INSERT INTO boards (owner_id, name) VALUES ($1, $2) RETURNING id",
-        owner,
-        name,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let id = sqlx::query_scalar!("INSERT INTO boards (owner_id, name) VALUES ($1, $2) RETURNING id", owner, name,)
+        .fetch_one(&mut *tx)
+        .await?;
     sqlx::query!(
         "INSERT INTO board_members (board_id, user_id, joined_at, role) VALUES ($1, $2, now(), 'owner')",
         id,
@@ -96,9 +92,7 @@ pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> 
 
 /// How many boards `owner` owns.
 pub async fn owned_count(db: &PgPool, owner: Uuid) -> sqlx::Result<i64> {
-    sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM boards WHERE owner_id = $1"#, owner)
-        .fetch_one(db)
-        .await
+    sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM boards WHERE owner_id = $1"#, owner).fetch_one(db).await
 }
 
 /// Reads what the queries here and in `posts` compute for a member row:
@@ -181,7 +175,14 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
     }
     Ok(Some(Board {
         id: board.id,
-        look: look_from(board.id, board.color, &board.theme, &board.background, board.icon_version, board.background_version),
+        look: look_from(
+            board.id,
+            board.color,
+            &board.theme,
+            &board.background,
+            board.icon_version,
+            board.background_version,
+        ),
         name: board.name,
         description: if hidden { String::new() } else { board.description },
         visibility,
@@ -309,9 +310,7 @@ pub(crate) async fn lock_board(db: &PgPool, board: Uuid) -> sqlx::Result<Transac
 /// `lock_board`, in a transaction already started (before it locks
 /// anything else, so it takes its turn as `lock_board` does).
 pub(crate) async fn hold_board(tx: &mut Transaction<'_, Postgres>, board: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
-        .fetch_optional(&mut **tx)
-        .await?;
+    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board).fetch_optional(&mut **tx).await?;
     Ok(())
 }
 

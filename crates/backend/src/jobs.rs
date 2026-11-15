@@ -3,6 +3,7 @@
 //! folding pages' edits into their snapshots, the new space menu's
 //! clusters, the match emails (with email set up), clearing out uploaded
 //! files (and moving them to R2), snapshots of boards' spaces (`history`),
+//! taking people out of voice calls they're no longer in (`voice_rooms`),
 //! and pruning what's past its time.
 //!
 //! Embedding runs in every process that takes part, side by side: its
@@ -31,6 +32,7 @@ use crate::{
     embed::{self, Embedder},
     files::{FileStore, R2},
     history, push, space_order,
+    voice::{self, Livekit},
 };
 use models::history::SnapshotKind;
 
@@ -156,7 +158,50 @@ fn start(db: &PgPool, direct: &PgPool) -> Vec<JoinHandle<()>> {
         }
         Err(err) => tracing::warn!("not clearing out uploaded files, nor keeping boards' history: {err:#}"),
     }
+    match Livekit::from_env("") {
+        Ok(livekit) if livekit.is_set_up() => jobs.push(tokio::spawn(voice_rooms(db.clone(), livekit))),
+        Ok(_) => {}
+        Err(err) => tracing::warn!("not sweeping voice calls: {err:#}"),
+    }
     jobs
+}
+
+/// Voice calls, every few seconds: takes anyone out of a channel's room
+/// (LiveKit's) who isn't in the channel as the board sees it: they left
+/// or moved and the app's hang-up didn't get through, their app stopped
+/// checking in, or they were taken off the board. So nobody listens in
+/// without showing up, for longer than this and `VOICE_TIMEOUT_SECS`.
+async fn voice_rooms(db: PgPool, livekit: Livekit) {
+    loop {
+        if let Err(err) = sweep_voice_rooms(&db, &livekit).await {
+            tracing::warn!("sweeping voice calls: {err}");
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
+async fn sweep_voice_rooms(db: &PgPool, livekit: &Livekit) -> anyhow::Result<()> {
+    let rooms: Vec<String> =
+        livekit.rooms().await?.into_iter().filter(|room| room.num_participants > 0).map(|room| room.name).collect();
+    if rooms.is_empty() {
+        return Ok(());
+    }
+    let channels: Vec<uuid::Uuid> = rooms.iter().filter_map(|room| room.parse().ok()).collect();
+    let present = db::channels::voice_present(db, &channels).await?;
+    for room in rooms {
+        let Ok(channel) = room.parse::<uuid::Uuid>() else {
+            // Not a channel's: nothing the app lets anyone into.
+            tracing::info!(%room, "ending a voice room no channel has");
+            livekit.end_room(&room).await?;
+            continue;
+        };
+        let allowed = present.get(&channel).map_or(&[][..], Vec::as_slice);
+        for identity in voice::intruders(livekit.participants(&room).await?, allowed) {
+            tracing::info!(%room, %identity, "taking someone out of a voice call they're no longer in");
+            livekit.remove_from(&room, &identity).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Boards' history (`history`), every five minutes: a snapshot of each

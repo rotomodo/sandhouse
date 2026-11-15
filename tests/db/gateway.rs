@@ -112,11 +112,12 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
     let page = pages::create(&pool, board, space, None, maya.id, "Ideas", "").await.unwrap().unwrap();
     let lounge =
         channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Voice).unwrap().id;
-    assert!(channels::join_voice(&pool, lounge, maya.id).await.unwrap());
+    let laptop = crate::channels::device(1, "Mac app");
+    channels::join_voice(&pool, lounge, maya.id, &laptop).await.unwrap();
     let mut listener = listen(&pool).await;
 
     assert!(crate::save_page(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
-    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, false).await.unwrap());
+    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, laptop.session, false).await.unwrap());
     // Only apps keeping the board's documents hear of its body.
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardDocs(board)]), "nothing the nav shows changed");
 
@@ -128,9 +129,13 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
         HashSet::from([Topic::BoardNav(board), Topic::BoardDocs(board), Topic::BoardList(board)])
     );
     // Muting shows next to your name.
-    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, true).await.unwrap());
+    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, laptop.session, true).await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
-    channels::leave_voice(&pool, lounge, maya.id).await.unwrap();
+    // So does where she's connected from.
+    let phone = crate::channels::device(2, "iPhone app");
+    channels::join_voice(&pool, lounge, maya.id, &phone).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+    channels::leave_voice(&pool, lounge, maya.id, phone.session).await.unwrap();
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
 }
 

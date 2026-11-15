@@ -5,8 +5,8 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
-use models::token::{ApiToken, NewToken, TokenAccess, TokenBoard};
 use super::Affects;
+use models::token::{ApiToken, NewToken, TokenAccess, TokenBoard};
 
 /// Adds a token for `user` and returns it as their list shows it. Callers
 /// validate the input, check the boards are theirs, and make the secret.

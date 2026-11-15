@@ -124,8 +124,10 @@ pub async fn set_places<'c, E: sqlx::PgExecutor<'c>>(db: E, model: &str, places:
     // Postgres arrays of arrays must all be the same length.
     let list = |values: Vec<String>| values.join(",");
     let boards: Vec<Uuid> = places.iter().map(|place| place.board).collect();
-    let clusters: Vec<String> = places.iter().map(|place| list(place.clusters.iter().map(i16::to_string).collect())).collect();
-    let weights: Vec<String> = places.iter().map(|place| list(place.weights.iter().map(f32::to_string).collect())).collect();
+    let clusters: Vec<String> =
+        places.iter().map(|place| list(place.clusters.iter().map(i16::to_string).collect())).collect();
+    let weights: Vec<String> =
+        places.iter().map(|place| list(place.weights.iter().map(f32::to_string).collect())).collect();
     sqlx::query!(
         "UPDATE board_embeddings e
          SET clusters = string_to_array(p.clusters, ',')::smallint[], weights = string_to_array(p.weights, ',')::real[]

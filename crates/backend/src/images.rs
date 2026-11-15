@@ -7,8 +7,7 @@
 use std::{io::Cursor, sync::LazyLock};
 
 use image::{
-    DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder,
-    imageops::FilterType,
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder, imageops::FilterType,
 };
 use tokio::sync::Semaphore;
 
@@ -51,12 +50,10 @@ pub enum ImageError {
 /// Turns an upload into the image to store.
 pub async fn process(upload: Vec<u8>, fit: Fit) -> Result<Encoded, ImageError> {
     let _permit = PROCESSING.acquire().await.expect("PROCESSING is never closed");
-    tokio::task::spawn_blocking(move || process_now(&upload, fit))
-        .await
-        .map_err(|err| {
-            tracing::error!("image processing task failed: {err}");
-            ImageError::Internal
-        })?
+    tokio::task::spawn_blocking(move || process_now(&upload, fit)).await.map_err(|err| {
+        tracing::error!("image processing task failed: {err}");
+        ImageError::Internal
+    })?
 }
 
 fn process_now(upload: &[u8], fit: Fit) -> Result<Encoded, ImageError> {
@@ -73,10 +70,7 @@ fn process_now(upload: &[u8], fit: Fit) -> Result<Encoded, ImageError> {
     let encoded = if image.has_alpha() {
         image.write_to(Cursor::new(&mut data), ImageFormat::Png).map(|()| "image/png")
     } else {
-        image
-            .to_rgb8()
-            .write_with_encoder(JpegEncoder::new_with_quality(&mut data, 85))
-            .map(|()| "image/jpeg")
+        image.to_rgb8().write_with_encoder(JpegEncoder::new_with_quality(&mut data, 85)).map(|()| "image/jpeg")
     };
     let content_type = encoded.map_err(|err| {
         tracing::error!("image encoding failed: {err}");
@@ -112,8 +106,8 @@ fn decode(upload: &[u8]) -> Option<DynamicImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use models::account::AVATAR_SIZE;
     use image::{Rgb, RgbImage, Rgba, RgbaImage};
+    use models::account::AVATAR_SIZE;
 
     fn encode(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
         let mut out = Vec::new();

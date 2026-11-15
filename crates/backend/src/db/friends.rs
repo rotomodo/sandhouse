@@ -5,11 +5,11 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
 use models::{
     friend::{Friend, FriendLists, Friendship},
     user::PublicUser,
 };
-use super::Affects;
 
 /// The pair as the table keys it, lower id first.
 fn pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
@@ -68,9 +68,7 @@ pub async fn accept(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<bool> {
 /// the two goes. The other person isn't told.
 pub async fn remove(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<()> {
     let (low, high) = pair(me, other);
-    sqlx::query!("DELETE FROM friendships WHERE user_low = $1 AND user_high = $2", low, high)
-        .execute(db)
-        .await?;
+    sqlx::query!("DELETE FROM friendships WHERE user_low = $1 AND user_high = $2", low, high).execute(db).await?;
     Ok(())
 }
 

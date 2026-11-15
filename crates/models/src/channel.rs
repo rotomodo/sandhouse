@@ -506,6 +506,14 @@ pub struct VoiceMember {
     pub user: PublicUser,
     pub muted: bool,
     pub joined_at: DateTime<Utc>,
+    /// What they're in it from ("Mac app", "Chrome on Windows"; empty if
+    /// it didn't say): for your own row, where else you're connected.
+    #[serde(default)]
+    pub device: String,
+    /// Which app or tab of yours is in it (`VoiceDevice::session`): only
+    /// on your own row, so this one can tell whether it's the one.
+    #[serde(default)]
+    pub session: Option<Uuid>,
 }
 
 /// How long, in seconds, a voice channel counts someone as in it after the

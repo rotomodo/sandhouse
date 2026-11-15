@@ -5,11 +5,11 @@
 
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
 use models::{
     oauth::ConnectedApp,
     token::{TokenAccess, TokenBoard},
 };
-use super::Affects;
 
 /// How long someone has to answer the consent page.
 const REQUEST_MINUTES: f64 = 10.0;
@@ -411,16 +411,16 @@ pub async fn prune(db: &PgPool) -> sqlx::Result<u64> {
         .execute(db)
         .await?
         .rows_affected();
-    count += sqlx::query!("DELETE FROM oauth_refresh_tokens WHERE expires_at < now()").execute(db).await?.rows_affected();
+    count +=
+        sqlx::query!("DELETE FROM oauth_refresh_tokens WHERE expires_at < now()").execute(db).await?.rows_affected();
     count += sqlx::query!("DELETE FROM api_tokens WHERE kind = 'oauth' AND expires_at < now() - interval '1 day'")
         .execute(db)
         .await?
         .rows_affected();
-    count += sqlx::query!(
-        "DELETE FROM oauth_clients WHERE approved_at IS NULL AND created_at < now() - interval '1 day'"
-    )
-    .execute(db)
-    .await?
-    .rows_affected();
+    count +=
+        sqlx::query!("DELETE FROM oauth_clients WHERE approved_at IS NULL AND created_at < now() - interval '1 day'")
+            .execute(db)
+            .await?
+            .rows_affected();
     Ok(count)
 }

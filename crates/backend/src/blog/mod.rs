@@ -148,7 +148,11 @@ mod tests {
                 post.slug
             );
             let info = post.info();
-            assert!(info.updated.is_none_or(|updated| updated > info.published), "{}: updated after published", post.slug);
+            assert!(
+                info.updated.is_none_or(|updated| updated > info.published),
+                "{}: updated after published",
+                post.slug
+            );
         }
         let published: Vec<NaiveDate> = POSTS.iter().map(|post| date(post.published)).collect();
         assert!(published.windows(2).all(|pair| pair[0] >= pair[1]), "newest first");

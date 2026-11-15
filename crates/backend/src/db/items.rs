@@ -173,10 +173,8 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
         }
     }
     // Every embedded document's contents in one go, not one by one.
-    let documents: Vec<Uuid> = [ItemKind::Diagram, ItemKind::Slides, ItemKind::Deck, ItemKind::Latex]
-        .into_iter()
-        .flat_map(&of)
-        .collect();
+    let documents: Vec<Uuid> =
+        [ItemKind::Diagram, ItemKind::Slides, ItemKind::Deck, ItemKind::Latex].into_iter().flat_map(&of).collect();
     let values: HashMap<Uuid, serde_json::Value> = match documents.is_empty() {
         true => HashMap::new(),
         false => super::space_docs::values_of(db, &documents).await?.into_iter().collect(),

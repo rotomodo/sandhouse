@@ -27,7 +27,8 @@ pub fn fuse(rankings: &[Vec<Uuid>], limit: usize) -> Vec<Uuid> {
             entry.0 += 1.0 / (K + rank as f64 + 1.0);
         }
     }
-    let mut fused: Vec<(Uuid, f64, usize)> = scores.into_iter().map(|(id, (score, first))| (id, score, first)).collect();
+    let mut fused: Vec<(Uuid, f64, usize)> =
+        scores.into_iter().map(|(id, (score, first))| (id, score, first)).collect();
     fused.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)));
     fused.into_iter().take(limit).map(|(id, ..)| id).collect()
 }
@@ -51,12 +52,8 @@ pub fn matches(hits: &[(Uuid, f64)], best_within: f64, margin: f64) -> Vec<Uuid>
 /// `weight` of `a` plus the rest of `b`, as a unit vector: a person's
 /// profile mixed with what they actually click on.
 pub fn blend(a: &HalfVector, b: &HalfVector, weight: f32) -> HalfVector {
-    let mixed: Vec<f32> = a
-        .to_vec()
-        .iter()
-        .zip(b.to_vec())
-        .map(|(x, y)| weight * x.to_f32() + (1.0 - weight) * y.to_f32())
-        .collect();
+    let mixed: Vec<f32> =
+        a.to_vec().iter().zip(b.to_vec()).map(|(x, y)| weight * x.to_f32() + (1.0 - weight) * y.to_f32()).collect();
     let norm = mixed.iter().map(|x| x * x).sum::<f32>().sqrt();
     let unit: Vec<f32> = if norm == 0.0 { mixed } else { mixed.iter().map(|x| x / norm).collect() };
     HalfVector::from_f32_slice(&unit)
@@ -120,7 +117,8 @@ mod tests {
             created_at: chrono::DateTime::UNIX_EPOCH,
             updated_at: chrono::DateTime::UNIX_EPOCH,
         };
-        let mut posts = [post(1, PostKind::Game), post(2, PostKind::Music), post(3, PostKind::Art), post(4, PostKind::Music)];
+        let mut posts =
+            [post(1, PostKind::Game), post(2, PostKind::Music), post(3, PostKind::Art), post(4, PostKind::Music)];
         kinds_first(&mut posts, &[PostKind::Music, PostKind::Art]);
         let ids: Vec<Uuid> = posts.iter().map(|post| post.id).collect();
         assert_eq!(ids, [id(2), id(3), id(4), id(1)]);

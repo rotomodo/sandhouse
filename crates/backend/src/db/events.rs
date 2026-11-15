@@ -55,11 +55,9 @@ pub async fn log(db: &PgPool, user: Uuid, kind: EventKind, post: Option<Uuid>, s
 
 /// Deletes events past `RETENTION_DAYS`. Returns how many.
 pub async fn prune(db: &PgPool) -> sqlx::Result<u64> {
-    let result = sqlx::query!(
-        "DELETE FROM events WHERE created_at < now() - make_interval(days => $1)",
-        RETENTION_DAYS,
-    )
-    .execute(db)
-    .await?;
+    let result =
+        sqlx::query!("DELETE FROM events WHERE created_at < now() - make_interval(days => $1)", RETENTION_DAYS,)
+            .execute(db)
+            .await?;
     Ok(result.rows_affected())
 }

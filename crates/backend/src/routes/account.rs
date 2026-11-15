@@ -12,7 +12,6 @@ use axum::{
 };
 use sqlx::types::Uuid;
 
-use models::account::{AVATAR_MAX_BYTES, AVATAR_SIZE, AvatarNotice};
 use crate::{
     auth::session::CurrentUser,
     db::{self, account::Avatar},
@@ -21,6 +20,7 @@ use crate::{
     images::{self, Fit, ImageError},
     state::AppState,
 };
+use models::account::{AVATAR_MAX_BYTES, AVATAR_SIZE, AvatarNotice};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -37,11 +37,7 @@ fn back_to_account(notice: AvatarNotice) -> Redirect {
     Redirect::to(&format!("/account?notice={}", notice.slug()))
 }
 
-async fn upload(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    mut form: Multipart,
-) -> Result<Redirect, ApiError> {
+async fn upload(State(state): State<AppState>, user: CurrentUser, mut form: Multipart) -> Result<Redirect, ApiError> {
     let Some(file) = read_file(&mut form).await else {
         return Ok(back_to_account(AvatarNotice::TooBig));
     };

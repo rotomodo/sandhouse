@@ -3,8 +3,8 @@
 
 use sqlx::{PgPool, types::Uuid};
 
-use models::board::{BoardMember, BuiltinRole, CustomRole, CustomRoleInput, Permissions, Role, RoleRef};
 use crate::db::Affects;
+use models::board::{BoardMember, BuiltinRole, CustomRole, CustomRoleInput, Permissions, Role, RoleRef};
 
 /// Every built-in role as the board has it, least to most.
 pub(super) async fn builtin_roles(db: &PgPool, board: Uuid, members: &[BoardMember]) -> sqlx::Result<Vec<BuiltinRole>> {
@@ -23,8 +23,10 @@ pub(super) async fn builtin_roles(db: &PgPool, board: Uuid, members: &[BoardMemb
                 (_, Some(row)) => Permissions::from_slugs(&row.permissions),
                 (_, None) => role.default_permissions(),
             };
-            let member_count =
-                members.iter().filter(|member| member.access.custom_role.is_none() && member.access.role == role).count();
+            let member_count = members
+                .iter()
+                .filter(|member| member.access.custom_role.is_none() && member.access.role == role)
+                .count();
             BuiltinRole { role, permissions, customized: custom.is_some(), member_count: member_count as i64 }
         })
         .collect())
@@ -85,7 +87,12 @@ pub async fn role_permissions(db: &PgPool, board: Uuid, role: RoleRef) -> sqlx::
 
 /// Changes what a built-in role allows on the board; back to its default,
 /// it forgets the change. Never the owner's. False for the owner.
-pub async fn set_builtin_permissions(db: &PgPool, board: Uuid, role: Role, permissions: Permissions) -> sqlx::Result<bool> {
+pub async fn set_builtin_permissions(
+    db: &PgPool,
+    board: Uuid,
+    role: Role,
+    permissions: Permissions,
+) -> sqlx::Result<bool> {
     if role == Role::Owner {
         return Ok(false);
     }
@@ -139,7 +146,12 @@ pub async fn create_custom_role(db: &PgPool, board: Uuid, input: &CustomRoleInpu
 }
 
 /// Renames one of the board's roles, or changes what it allows.
-pub async fn update_custom_role(db: &PgPool, board: Uuid, id: Uuid, input: &CustomRoleInput) -> sqlx::Result<RoleWrite> {
+pub async fn update_custom_role(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    input: &CustomRoleInput,
+) -> sqlx::Result<RoleWrite> {
     let result = sqlx::query!(
         "UPDATE board_custom_roles SET name = $3, description = $4, permissions = $5 WHERE id = $1 AND board_id = $2",
         id,
@@ -162,16 +174,11 @@ pub async fn update_custom_role(db: &PgPool, board: Uuid, id: Uuid, input: &Cust
 /// if people who join started with it, they start as viewers too.
 pub async fn delete_custom_role(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    sqlx::query!(
-        "UPDATE boards SET default_role = 'viewer' WHERE id = $1 AND default_custom_role_id = $2",
-        board,
-        id,
-    )
-    .execute(&mut *tx)
-    .await?;
-    let deleted = sqlx::query!("DELETE FROM board_custom_roles WHERE id = $1 AND board_id = $2", id, board)
-        .one(&mut *tx)
+    sqlx::query!("UPDATE boards SET default_role = 'viewer' WHERE id = $1 AND default_custom_role_id = $2", board, id,)
+        .execute(&mut *tx)
         .await?;
+    let deleted =
+        sqlx::query!("DELETE FROM board_custom_roles WHERE id = $1 AND board_id = $2", id, board).one(&mut *tx).await?;
     tx.commit().await?;
     Ok(deleted)
 }

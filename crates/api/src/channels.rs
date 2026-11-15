@@ -13,40 +13,36 @@
 //! New text messages reach the browser through the gateway
 //! (`api::gateway`), which tells it to fetch again; it still asks every so
 //! often in case a notice goes missing. Being in a voice channel is
-//! polled: the browser checks in every few seconds (`voice_heartbeat`), so
-//! someone whose tab closed drops out on their own. The call itself runs
-//! over a websocket (`voice_call`), which passes WebRTC setup between the
-//! browsers in the channel; the audio and screens go browser to browser
-//! (see `models::voice`, `backend::voice`).
+//! polled: the app or tab that joined checks in every few seconds
+//! (`voice_heartbeat`), so one that closed drops out on its own. The call
+//! itself goes through the media server (LiveKit), which joining gives a
+//! token for (see `models::voice`, `backend::voice`).
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use dioxus::fullstack::FileStream;
 use models::{
     channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, ChannelThread},
     notify::NotifyLevel,
-    voice::{ToBrowser, ToServer},
+    voice::{VoiceDevice, VoiceTicket},
 };
-use dioxus::fullstack::{FileStream, WebSocketOptions, Websocket};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_can, ensure_member};
 #[cfg(feature = "server")]
-use models::{
-    board::Permission,
-    voice::{CALL_TIMEOUT_SECS, MAX_IN_CALL, MAX_SIGNAL_BYTES},
-};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor, chats::ChatNeed},
     auth::session::{BoardUser, CurrentUser},
-    db,
+    db::{self, channels::VoiceJoin},
     error::{Found, OrInternal, bad_request},
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::{board::Permission, voice::MAX_IN_CALL};
 
 /// Messages per page of `list_channel_messages`.
 pub const PAGE_SIZE: i64 = 50;
@@ -93,7 +89,13 @@ pub async fn start_named_chat(board: Uuid, members: Vec<Uuid>, name: String) -> 
 
 /// `start_chat` and `start_named_chat`.
 #[cfg(feature = "server")]
-async fn start(state: &AppState, user: &BoardUser, board: Uuid, members: Vec<Uuid>, name: String) -> Result<Channel, HttpError> {
+async fn start(
+    state: &AppState,
+    user: &BoardUser,
+    board: Uuid,
+    members: Vec<Uuid>,
+    name: String,
+) -> Result<Channel, HttpError> {
     user.require_verified()?;
     ensure_member(state, board, user.0.id).await?;
     let name = Channel::normalize_chat_name(&name);
@@ -180,7 +182,10 @@ pub async fn add_to_chat(board: Uuid, channel: Uuid, members: Vec<Uuid>) -> Resu
 #[post("/api/boards/{board}/channels/{channel}/leave", user: BoardUser, state: Extension<AppState>)]
 pub async fn leave_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
     ensure_on(&state, board, channel, user.0.id).await?;
-    db::channels::leave(&state.db, board, channel, user.0.id).await.or_internal()?.or_bad_request("you're not in it")?;
+    db::channels::leave(&state.db, board, channel, user.0.id)
+        .await
+        .or_internal()?
+        .or_bad_request("you're not in it")?;
     Ok(())
 }
 
@@ -191,7 +196,7 @@ pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError>
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     ensure_on(&state, board, channel, user.0.id).await?;
     db::channels::delete(&state.db, board, channel).await.found_or("no such channel")?;
-    state.voice.end(channel);
+    state.voice.close(channel).await;
     Ok(())
 }
 
@@ -269,14 +274,18 @@ pub async fn channel_thread(board: Uuid, channel: Uuid, thread: Uuid) -> Result<
     Ok(actions::chats::thread(&Actor::app(&state, &user), Some(board), channel, thread).await?)
 }
 
-
 /// Uploads a file (a picture or anything else, up to
 /// `ChannelFile::MAX_BYTES`) to send in this channel: the body is the file
 /// itself, `name` what it's called. It waits, seen only by you, until a
 /// message takes it (`send_channel_message_with_files`); one that isn't
 /// sent within a day goes. Pictures are redrawn (see `backend::files`).
 #[post("/api/boards/{board}/channels/{channel}/files?name", user: BoardUser, state: Extension<AppState>)]
-pub async fn upload_channel_file(board: Uuid, channel: Uuid, name: String, file: FileStream) -> Result<ChannelFile, HttpError> {
+pub async fn upload_channel_file(
+    board: Uuid,
+    channel: Uuid,
+    name: String,
+    file: FileStream,
+) -> Result<ChannelFile, HttpError> {
     upload_file(&state, &user, Some(board), channel, name, file).await
 }
 
@@ -347,102 +356,50 @@ pub async fn set_channel_notify(board: Uuid, channel: Uuid, level: Option<Notify
     Ok(actions::chats::set_notify(&Actor::app(&state, &user), Some(board), channel, level).await?)
 }
 
-/// Puts you in a voice channel, and out of any other you're in.
+/// Puts you in a voice channel from `device`, and out of any other you're
+/// in, or from any other device: what to connect to its call with.
 #[post("/api/boards/{board}/channels/{channel}/voice/join", user: CurrentUser, state: Extension<AppState>)]
-pub async fn join_voice(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
+pub async fn join_voice(board: Uuid, channel: Uuid, device: VoiceDevice) -> Result<VoiceTicket, HttpError> {
     user.require_verified()?;
+    let device = device.validate().map_err(bad_request)?;
     ensure_member(&state, board, user.0.id).await?;
     let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
     (found.kind == ChannelKind::Voice).or_bad_request("that's a text channel")?;
-    let joined = db::channels::join_voice(&state.db, channel, user.0.id).await.or_internal()?;
-    if !joined {
-        return Err(bad_request(format!("{} is full: a voice channel holds {MAX_IN_CALL} people", found.name)));
+    state.voice.is_set_up().or_bad_request("voice isn't set up on this server")?;
+    let me = user.0.id;
+    match db::channels::join_voice(&state.db, channel, me, &device).await.or_internal()? {
+        VoiceJoin::Full => {
+            Err(bad_request(format!("{} is full: a voice channel holds {MAX_IN_CALL} people", found.name)))
+        }
+        VoiceJoin::Joined { left } => {
+            if let Some(left) = left {
+                state.voice.hang_up(left, me).await;
+            }
+            // Another device of yours in this one is let go by LiveKit, as
+            // you join it as the same person.
+            Ok(state.voice.ticket(channel, me)?)
+        }
     }
-    Ok(())
 }
 
-/// Checking in while you're in a voice channel, with whether you're muted.
-/// False once you're no longer in it (you joined another, say, in another
-/// tab): stop checking in.
+/// `session` checking in while it's in a voice channel, with whether
+/// you're muted. False once it's no longer in it (you joined another, or
+/// from another device): stop checking in, and hang up.
 ///
 /// No membership check: there's only a row to update if joining passed one.
 #[post("/api/voice/{channel}/heartbeat", user: CurrentUser, state: Extension<AppState>)]
-pub async fn voice_heartbeat(channel: Uuid, muted: bool) -> Result<bool, HttpError> {
-    db::channels::voice_heartbeat(&state.db, channel, user.0.id, muted).await.or_internal()
+pub async fn voice_heartbeat(channel: Uuid, session: Uuid, muted: bool) -> Result<bool, HttpError> {
+    db::channels::voice_heartbeat(&state.db, channel, user.0.id, session, muted).await.or_internal()
 }
 
-/// Takes you out of a voice channel (joining another already did).
+/// Takes `session` out of a voice channel (joining another, or from
+/// another device, already did).
 #[post("/api/voice/{channel}/leave", user: CurrentUser, state: Extension<AppState>)]
-pub async fn leave_voice(channel: Uuid) -> Result<(), HttpError> {
-    db::channels::leave_voice(&state.db, channel, user.0.id).await.or_internal()?;
-    state.voice.kick(channel, user.0.id);
+pub async fn leave_voice(channel: Uuid, session: Uuid) -> Result<(), HttpError> {
+    if db::channels::leave_voice(&state.db, channel, user.0.id, session).await.or_internal()? {
+        state.voice.hang_up(channel, user.0.id).await;
+    }
     Ok(())
-}
-
-/// The call in a voice channel you've joined (`join_voice`): a websocket
-/// that passes WebRTC setup between you and the others in it, and who's
-/// muted or showing their screen. It opens with `ToBrowser::Welcome`, or
-/// `Full`; ping it every `PING_SECS`. It closes once you're not in the
-/// channel any more, as the board sees it.
-#[get("/api/boards/{board}/channels/{channel}/voice/call", user: CurrentUser, state: Extension<AppState>)]
-pub async fn voice_call(
-    board: Uuid,
-    channel: Uuid,
-    options: WebSocketOptions,
-) -> Result<Websocket<ToServer, ToBrowser>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
-    let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
-    (found.kind == ChannelKind::Voice).or_bad_request("that's a text channel")?;
-    // Nobody listens in without showing up in the channel.
-    let joined = db::channels::in_voice(&state.db, channel, user.0.id).await.or_internal()?;
-    joined.or_bad_request("join the channel first")?;
-
-    let me = user.0.id;
-    Ok(options.on_upgrade(move |mut socket| async move {
-        use std::time::Duration;
-        use tokio::time::{Instant, sleep_until};
-
-        let hub = state.voice.clone();
-        let Some(mut entered) = hub.enter(channel, me) else {
-            let _ = socket.send(ToBrowser::Full).await;
-            return;
-        };
-        let welcome = ToBrowser::Welcome { you: me, ice: state.ice_servers.to_vec(), peers: entered.peers.clone() };
-        let timeout = Duration::from_secs(CALL_TIMEOUT_SECS);
-        let mut deadline = Instant::now() + timeout;
-        let mut open = socket.send(welcome).await.is_ok();
-        while open {
-            tokio::select! {
-                msg = socket.recv() => {
-                    deadline = Instant::now() + timeout;
-                    match msg {
-                        Ok(ToServer::Signal { to, data }) if data.len() <= MAX_SIGNAL_BYTES => {
-                            hub.signal(channel, me, to, data);
-                        }
-                        Ok(ToServer::Signal { .. }) => {}
-                        Ok(ToServer::Media { muted, sharing }) => hub.media(channel, me, entered.id, muted, sharing),
-                        Ok(ToServer::Ping) => {
-                            // Still in the channel? Left it, timed out or
-                            // been taken off the board: hang up.
-                            let still = db::channels::in_voice(&state.db, channel, me).await.unwrap_or(true);
-                            open = still && socket.send(ToBrowser::Pong).await.is_ok();
-                        }
-                        Err(_) => open = false,
-                    }
-                }
-                out = entered.rx.recv() => match out {
-                    Some(msg) => {
-                        let replaced = msg == ToBrowser::Replaced;
-                        open = socket.send(msg).await.is_ok() && !replaced;
-                    }
-                    // Kicked, or the channel's gone.
-                    None => open = false,
-                },
-                _ = sleep_until(deadline) => open = false,
-            }
-        }
-        hub.leave(channel, me, entered.id);
-    }))
 }
 
 /// Uploads a file to a chat, for `upload_channel_file` and

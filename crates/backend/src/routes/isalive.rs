@@ -40,8 +40,8 @@ use tokio::{
 
 use sqlx::PgPool;
 
-use models::health::{Check, Level, Report};
 use crate::{db, files::R2, jobs, mail::Mailer, state::AppState};
+use models::health::{Check, Level, Report};
 
 /// How long one check may take before it counts as down.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -93,19 +93,20 @@ async fn report(state: &AppState) -> Arc<Report> {
 }
 
 async fn check_all(state: &AppState) -> Report {
-    let (database, live, jobs, embedding, pdf, latex, files, email, search, extra) = tokio::join!(
+    let (database, live, jobs, embedding, pdf, latex, voice, files, email, search, extra) = tokio::join!(
         timed("Database", database(&state.db)),
         timed("Live updates", live_updates(state.bus.listening())),
         timed("Background jobs", background_jobs(&state.db)),
         timed("Embedding queue", embedding_queue(&state.db)),
         timed("PDF service", service(state.pdf.health_url(), "PDF_URL", "exporting to PDF")),
         timed("LaTeX service", service(state.latex.health_url(), "LATEX_URL", "compiling LaTeX")),
+        timed("Voice (LiveKit)", service(state.voice.health_url(), "LIVEKIT_API_KEY", "voice")),
         timed("File storage", file_storage(state.files.r2())),
         timed("Email", email(state.mailer.as_deref())),
         timed("Search model", search_model(state.embedder.is_some())),
         join_all(extra_checks().into_iter().map(|(name, target)| timed(name, target.check()))),
     );
-    let checks = [database, live, jobs, embedding, pdf, latex, files, email, search].into_iter().chain(extra);
+    let checks = [database, live, jobs, embedding, pdf, latex, voice, files, email, search].into_iter().chain(extra);
     Report::new(
         env::var("HOSTNAME").ok().filter(|name| !name.is_empty()),
         env!("CARGO_PKG_VERSION").to_owned(),

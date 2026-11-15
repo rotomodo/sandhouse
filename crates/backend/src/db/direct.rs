@@ -9,11 +9,11 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool, types::Uuid};
 
+use super::Affects;
 use models::{
     conversation::{ConversationSummary, Folder, InboxCounts, Message},
     user::PublicUser,
 };
-use super::Affects;
 
 /// `board_channels.direct_key` for the pair: "<lower id>:<higher id>".
 fn direct_key(a: Uuid, b: Uuid) -> String {
@@ -191,13 +191,9 @@ struct SummaryRow {
 impl From<SummaryRow> for ConversationSummary {
     fn from(row: SummaryRow) -> Self {
         let last_message = match (row.last_id, row.last_sender_id, row.last_body, row.last_created_at) {
-            (Some(id), Some(sender_id), Some(body), Some(created_at)) => Some(Message {
-                id,
-                conversation_id: row.id,
-                sender_id,
-                body,
-                created_at,
-            }),
+            (Some(id), Some(sender_id), Some(body), Some(created_at)) => {
+                Some(Message { id, conversation_id: row.id, sender_id, body, created_at })
+            }
             _ => None,
         };
         ConversationSummary {

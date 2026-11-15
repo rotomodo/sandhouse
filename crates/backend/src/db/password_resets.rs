@@ -4,9 +4,7 @@ use sqlx::{PgPool, types::Uuid};
 /// Any account with this email, matched case-insensitively like the unique
 /// index; Google-only accounts too, since a reset can give them a password.
 pub async fn find_user_by_email(db: &PgPool, email: &str) -> sqlx::Result<Option<User>> {
-    sqlx::query_as!(User, "SELECT * FROM users WHERE lower(email) = lower($1)", email)
-        .fetch_optional(db)
-        .await
+    sqlx::query_as!(User, "SELECT * FROM users WHERE lower(email) = lower($1)", email).fetch_optional(db).await
 }
 
 /// Stores a fresh link for `email`, replacing the user's previous one.
@@ -71,9 +69,7 @@ pub async fn consume(db: &PgPool, token_hash: &[u8], hash: &str) -> sqlx::Result
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.id).execute(&mut *tx).await?;
 
     tx.commit().await?;
     Ok(Some(user))

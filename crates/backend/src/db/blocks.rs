@@ -10,13 +10,9 @@ use models::user::PublicUser;
 /// ends. Blocking twice is fine.
 pub async fn block(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
-    sqlx::query!(
-        "INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        me,
-        other,
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query!("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", me, other,)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query!(
         "DELETE FROM friendships WHERE user_low = LEAST($1::uuid, $2::uuid) AND user_high = GREATEST($1::uuid, $2::uuid)",
         me,
@@ -28,9 +24,7 @@ pub async fn block(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<()> {
 }
 
 pub async fn unblock(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2", me, other)
-        .execute(db)
-        .await?;
+    sqlx::query!("DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2", me, other).execute(db).await?;
     Ok(())
 }
 
@@ -90,8 +84,5 @@ pub async fn list(db: &PgPool, me: Uuid) -> sqlx::Result<Vec<PublicUser>> {
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| PublicUser::new(r.id, r.username, r.avatar_url))
-        .collect())
+    Ok(rows.into_iter().map(|r| PublicUser::new(r.id, r.username, r.avatar_url)).collect())
 }

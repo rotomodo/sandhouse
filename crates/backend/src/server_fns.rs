@@ -94,8 +94,24 @@ impl From<ActionError> for HttpError {
 impl From<ImageError> for HttpError {
     fn from(err: ImageError) -> Self {
         match err {
-            ImageError::NotAnImage => bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF".into()),
+            ImageError::NotAnImage => {
+                bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF".into())
+            }
             ImageError::Internal => HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+        }
+    }
+}
+
+/// Voice not set up is the server's to fix, said plainly; anything else
+/// is logged, and a bare 500.
+impl From<crate::voice::VoiceError> for HttpError {
+    fn from(err: crate::voice::VoiceError) -> Self {
+        match err {
+            crate::voice::VoiceError::NotSetUp => bad_request("voice isn't set up on this server".into()),
+            err => {
+                tracing::error!("voice: {err}");
+                HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+            }
         }
     }
 }

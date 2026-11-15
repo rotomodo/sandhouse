@@ -1,12 +1,12 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
+use crate::db::direct;
 use models::{
     response::{PostResponse, ResponseFilter, ResponseInput, ResponseStatus},
     user::PublicUser,
 };
-use crate::db::direct;
-use super::Affects;
 
 struct ResponseRow {
     id: Uuid,
@@ -73,9 +73,7 @@ async fn select(
 }
 
 pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PostResponse>> {
-    Ok(select(db, Some(id), None, None, &ResponseFilter::default())
-        .await?
-        .pop())
+    Ok(select(db, Some(id), None, None, &ResponseFilter::default()).await?.pop())
 }
 
 pub async fn for_post(db: &PgPool, post: Uuid, filter: &ResponseFilter) -> sqlx::Result<Vec<PostResponse>> {
@@ -87,12 +85,7 @@ pub async fn by_responder(db: &PgPool, responder: Uuid) -> sqlx::Result<Vec<Post
 }
 
 /// None if this user has already responded to the post.
-pub async fn create(
-    db: &PgPool,
-    post: Uuid,
-    responder: Uuid,
-    input: &ResponseInput,
-) -> sqlx::Result<Option<Uuid>> {
+pub async fn create(db: &PgPool, post: Uuid, responder: Uuid, input: &ResponseInput) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!(
         "INSERT INTO post_responses (post_id, responder_id, message, attachment_url)
          VALUES ($1, $2, $3, $4)
@@ -123,13 +116,9 @@ pub async fn parties(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, Uuid)>
 /// Marks a response declined (or back to pending). Accepting goes through
 /// `accept`, which also opens the conversation.
 pub async fn set_status(db: &PgPool, id: Uuid, status: ResponseStatus) -> sqlx::Result<()> {
-    sqlx::query!(
-        "UPDATE post_responses SET status = $2 WHERE id = $1",
-        id,
-        status as ResponseStatus,
-    )
-    .execute(db)
-    .await?;
+    sqlx::query!("UPDATE post_responses SET status = $2 WHERE id = $1", id, status as ResponseStatus,)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -156,11 +145,5 @@ pub async fn accept(db: &PgPool, id: Uuid) -> sqlx::Result<Uuid> {
 
 /// Withdraws a response; only its responder can. False if it isn't theirs.
 pub async fn delete(db: &PgPool, id: Uuid, responder: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "DELETE FROM post_responses WHERE id = $1 AND responder_id = $2",
-        id,
-        responder,
-    )
-    .one(db)
-    .await
+    sqlx::query!("DELETE FROM post_responses WHERE id = $1 AND responder_id = $2", id, responder,).one(db).await
 }

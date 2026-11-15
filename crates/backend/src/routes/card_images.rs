@@ -26,7 +26,11 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/api/card-images/{id}", get(serve))
 }
 
-async fn serve(State(state): State<AppState>, user: MaybeBoardUser, Path(id): Path<Uuid>) -> Result<Response, ApiError> {
+async fn serve(
+    State(state): State<AppState>,
+    user: MaybeBoardUser,
+    Path(id): Path<Uuid>,
+) -> Result<Response, ApiError> {
     // The same answer for a picture that isn't there and one on a board
     // you're not on.
     let (content_type, key) = db::study::card_image(&state.db, id, user.0.map(|user| user.id))

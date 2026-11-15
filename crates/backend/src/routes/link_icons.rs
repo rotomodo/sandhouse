@@ -9,8 +9,8 @@ use axum::{
     routing::get,
 };
 
-use models::user::is_link_domain;
 use crate::{error::ApiError, link_icons, routes::image_response_cached, state::AppState};
+use models::user::is_link_domain;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/link-icons/{domain}", get(serve))

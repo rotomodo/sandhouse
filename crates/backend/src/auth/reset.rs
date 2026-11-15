@@ -2,8 +2,8 @@
 //! Opening it (`/reset`) lets the owner pick a new password, which also
 //! verifies the email and signs out every other session.
 
-use models::user::User;
 use crate::{auth::session, db, state::AppState};
+use models::user::User;
 
 /// How long a link works: short, since it can take over the account.
 pub const LINK_MINUTES: i32 = 60;

@@ -8,15 +8,15 @@
 use uuid::Uuid;
 
 use super::{ActionError, ActionResult, Actor, Need};
-use models::{
-    board::Permission,
-    post::POST_IMAGE_MAX_BYTES,
-    study::{CARD_IMAGE_HOURLY_LIMIT, CARD_IMAGE_SIDE, card_image_url},
-};
 use crate::{
     db::{self, spaces::Holder},
     files::keys,
     images::{self, Fit, ImageError},
+};
+use models::{
+    board::Permission,
+    post::POST_IMAGE_MAX_BYTES,
+    study::{CARD_IMAGE_HOURLY_LIMIT, CARD_IMAGE_SIDE, card_image_url},
 };
 
 /// Keeps `upload` (the file's bytes) as one of the board's pictures, for

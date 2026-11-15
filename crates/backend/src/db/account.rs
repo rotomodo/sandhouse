@@ -8,12 +8,9 @@ use models::{
 };
 
 pub async fn has_password(db: &PgPool, user_id: Uuid) -> sqlx::Result<bool> {
-    let row = sqlx::query!(
-        r#"SELECT EXISTS (SELECT 1 FROM user_passwords WHERE user_id = $1) AS "exists!""#,
-        user_id,
-    )
-    .fetch_one(db)
-    .await?;
+    let row = sqlx::query!(r#"SELECT EXISTS (SELECT 1 FROM user_passwords WHERE user_id = $1) AS "exists!""#, user_id,)
+        .fetch_one(db)
+        .await?;
     Ok(row.exists)
 }
 
@@ -121,9 +118,7 @@ pub async fn save_avatar(db: &PgPool, user_id: Uuid, avatar: &Avatar) -> sqlx::R
     .await?;
 
     let url = format!("/api/users/{user_id}/avatar?v={}", updated_at.timestamp_millis());
-    sqlx::query!("UPDATE users SET avatar_url = $2 WHERE id = $1", user_id, url)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!("UPDATE users SET avatar_url = $2 WHERE id = $1", user_id, url).execute(&mut *tx).await?;
     tx.commit().await
 }
 
@@ -131,21 +126,13 @@ pub async fn save_avatar(db: &PgPool, user_id: Uuid, avatar: &Avatar) -> sqlx::R
 /// whether it pointed at the upload or at a Google photo.
 pub async fn remove_avatar(db: &PgPool, user_id: Uuid) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
-    sqlx::query!("DELETE FROM user_avatars WHERE user_id = $1", user_id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query!("UPDATE users SET avatar_url = NULL WHERE id = $1", user_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!("DELETE FROM user_avatars WHERE user_id = $1", user_id).execute(&mut *tx).await?;
+    sqlx::query!("UPDATE users SET avatar_url = NULL WHERE id = $1", user_id).execute(&mut *tx).await?;
     tx.commit().await
 }
 
 pub async fn avatar(db: &PgPool, user_id: Uuid) -> sqlx::Result<Option<Avatar>> {
-    sqlx::query_as!(
-        Avatar,
-        "SELECT content_type, object_key FROM user_avatars WHERE user_id = $1",
-        user_id,
-    )
-    .fetch_optional(db)
-    .await
+    sqlx::query_as!(Avatar, "SELECT content_type, object_key FROM user_avatars WHERE user_id = $1", user_id,)
+        .fetch_optional(db)
+        .await
 }

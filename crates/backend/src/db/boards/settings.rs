@@ -3,8 +3,8 @@
 
 use sqlx::{PgPool, types::Uuid};
 
-use models::board::{BoardBackground, BoardImageKind, BoardTheme, JoinPolicy, Visibility};
 use crate::db::Affects;
+use models::board::{BoardBackground, BoardImageKind, BoardTheme, JoinPolicy, Visibility};
 
 /// A new name and description. False if there's no such board. Callers
 /// validate them.
@@ -111,13 +111,16 @@ pub async fn set_access(db: &PgPool, board: Uuid, visibility: Visibility, policy
 /// How people get on the board, private boards counting as invite only;
 /// `None` if there's no such board.
 pub async fn join_policy(db: &PgPool, board: Uuid) -> sqlx::Result<Option<JoinPolicy>> {
-    let row = sqlx::query!("SELECT visibility, join_policy FROM boards WHERE id = $1", board).fetch_optional(db).await?;
+    let row =
+        sqlx::query!("SELECT visibility, join_policy FROM boards WHERE id = $1", board).fetch_optional(db).await?;
     Ok(row.map(|row| JoinPolicy::from_slug(&row.join_policy).effective(Visibility::from_slug(&row.visibility))))
 }
 
 /// Whether the board is public; `None` if there's no such board.
 pub async fn is_public(db: &PgPool, board: Uuid) -> sqlx::Result<Option<bool>> {
-    sqlx::query_scalar!(r#"SELECT visibility = 'public' AS "public!" FROM boards WHERE id = $1"#, board).fetch_optional(db).await
+    sqlx::query_scalar!(r#"SELECT visibility = 'public' AS "public!" FROM boards WHERE id = $1"#, board)
+        .fetch_optional(db)
+        .await
 }
 
 /// Whether MCP clients may work in the board; `None` if there's no such

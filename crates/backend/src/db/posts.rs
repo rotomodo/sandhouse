@@ -1,13 +1,13 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
+use crate::db::boards;
 use models::{
     board::{BoardImageKind, BoardSummary, JoinPolicy, Visibility},
     post::{Post, PostInput, PostKind, PostStatus},
     user::PublicUser,
 };
-use crate::db::boards;
-use super::Affects;
 
 /// Which posts `list` returns. The default is the browse page: every open
 /// post, newest first.
@@ -152,17 +152,10 @@ async fn select(
 }
 
 pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<Option<Post>> {
-    Ok(select(db, viewer, Some(id), None, &PostFilter::default(), 1)
-        .await?
-        .pop())
+    Ok(select(db, viewer, Some(id), None, &PostFilter::default(), 1).await?.pop())
 }
 
-pub async fn list(
-    db: &PgPool,
-    viewer: Option<Uuid>,
-    filter: &PostFilter,
-    limit: i64,
-) -> sqlx::Result<Vec<Post>> {
+pub async fn list(db: &PgPool, viewer: Option<Uuid>, filter: &PostFilter, limit: i64) -> sqlx::Result<Vec<Post>> {
     select(db, viewer, None, None, filter, limit).await
 }
 
@@ -179,12 +172,7 @@ pub async fn find_many(db: &PgPool, viewer: Option<Uuid>, ids: &[Uuid]) -> sqlx:
 
 /// Open posts matching `text` by keyword, best match first: the keyword half
 /// of search, ranked for fusing with the semantic half.
-pub async fn keyword_ranked(
-    db: &PgPool,
-    text: &str,
-    kind: Option<PostKind>,
-    limit: i64,
-) -> sqlx::Result<Vec<Uuid>> {
+pub async fn keyword_ranked(db: &PgPool, text: &str, kind: Option<PostKind>, limit: i64) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar!(
         r#"SELECT p.id
            FROM posts p, websearch_to_tsquery('english', $1) q
@@ -203,12 +191,9 @@ pub async fn keyword_ranked(
 
 /// Who wrote a post and whether it's open, for permission checks.
 pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, PostStatus)>> {
-    let row = sqlx::query!(
-        r#"SELECT author_id, status AS "status: PostStatus" FROM posts WHERE id = $1"#,
-        id
-    )
-    .fetch_optional(db)
-    .await?;
+    let row = sqlx::query!(r#"SELECT author_id, status AS "status: PostStatus" FROM posts WHERE id = $1"#, id)
+        .fetch_optional(db)
+        .await?;
     Ok(row.map(|r| (r.author_id, r.status)))
 }
 
@@ -249,14 +234,9 @@ pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> s
 }
 
 pub async fn set_status(db: &PgPool, id: Uuid, author: Uuid, status: PostStatus) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE posts SET status = $3 WHERE id = $1 AND author_id = $2",
-        id,
-        author,
-        status as PostStatus,
-    )
-    .one(db)
-    .await
+    sqlx::query!("UPDATE posts SET status = $3 WHERE id = $1 AND author_id = $2", id, author, status as PostStatus,)
+        .one(db)
+        .await
 }
 
 pub async fn delete(db: &PgPool, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
@@ -265,19 +245,13 @@ pub async fn delete(db: &PgPool, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
 
 /// Idempotent: liking twice is still one like.
 pub async fn like(db: &PgPool, post: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!(
-        "INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        post,
-        user,
-    )
-    .execute(db)
-    .await?;
+    sqlx::query!("INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", post, user,)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
 pub async fn unlike(db: &PgPool, post: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2", post, user)
-        .execute(db)
-        .await?;
+    sqlx::query!("DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2", post, user).execute(db).await?;
     Ok(())
 }

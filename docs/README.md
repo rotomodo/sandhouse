@@ -79,8 +79,9 @@ second doc of a new kind shows up.
   - [Board history](guides/board-history.md): snapshots of a board's
     spaces in R2, what's in them and how they survive schema changes,
     taking and pruning them, and restoring one (and undoing that).
-  - [Voice channels](guides/voice.md): how calls go browser to browser,
-    what the server passes between them, relays, and trying it locally.
+  - [Voice channels](guides/voice.md): how calls go through LiveKit, who
+    the app lets in and takes out, one device at a time, setting it up,
+    and trying it locally.
   - [Find people](guides/matching.md): onboarding's "How will you use
     SandHouse?", the Find people profile, and who Discover's **Find
     people** lists.

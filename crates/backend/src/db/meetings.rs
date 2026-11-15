@@ -11,12 +11,12 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
 use models::{
     inbox::NoticeKind,
     meeting::{Answer, BoardMeetings, LOOKAHEAD_DAYS, Meeting, MeetingInput, Occurrence, REMIND_MINUTES, Repeat, Rsvp},
     user::PublicUser,
 };
-use super::Affects;
 
 /// How long, in days, answers, skips and finished meetings are kept once
 /// they're past.
@@ -297,10 +297,10 @@ pub async fn upcoming(db: &PgPool, board: Uuid, limit: i64) -> sqlx::Result<Boar
     .await?;
     let mut answers: HashMap<(Uuid, DateTime<Utc>), Vec<Rsvp>> = HashMap::new();
     for row in rsvps {
-        answers.entry((row.meeting_id, row.occurs_at)).or_default().push(Rsvp {
-            user: PublicUser::new(row.user_id, row.username, row.avatar_url),
-            answer: row.answer,
-        });
+        answers
+            .entry((row.meeting_id, row.occurs_at))
+            .or_default()
+            .push(Rsvp { user: PublicUser::new(row.user_id, row.username, row.avatar_url), answer: row.answer });
     }
 
     let occurrences: Vec<Occurrence> = times
@@ -343,7 +343,8 @@ pub async fn send_reminders(db: &PgPool) -> sqlx::Result<u64> {
     if due.is_empty() {
         return Ok(0);
     }
-    let (meetings, times): (Vec<Uuid>, Vec<DateTime<Utc>>) = due.iter().map(|row| (row.meeting_id, row.occurs_at)).unzip();
+    let (meetings, times): (Vec<Uuid>, Vec<DateTime<Utc>>) =
+        due.iter().map(|row| (row.meeting_id, row.occurs_at)).unzip();
     sqlx::query!(
         "INSERT INTO notifications (user_id, kind, board_id, meeting_id, occurs_at)
          SELECT bm.user_id, $3, m.board_id, m.id, d.occurs_at
@@ -369,18 +370,12 @@ pub async fn send_reminders(db: &PgPool) -> sqlx::Result<u64> {
 /// Returns how many meetings went.
 pub async fn prune(db: &PgPool) -> sqlx::Result<u64> {
     sqlx::query!("DELETE FROM meeting_reminders WHERE occurs_at < now() - interval '1 day'").execute(db).await?;
-    sqlx::query!(
-        "DELETE FROM meeting_rsvps WHERE occurs_at < now() - make_interval(days => $1)",
-        KEEP_PAST_DAYS,
-    )
-    .execute(db)
-    .await?;
-    sqlx::query!(
-        "DELETE FROM meeting_skips WHERE occurs_at < now() - make_interval(days => $1)",
-        KEEP_PAST_DAYS,
-    )
-    .execute(db)
-    .await?;
+    sqlx::query!("DELETE FROM meeting_rsvps WHERE occurs_at < now() - make_interval(days => $1)", KEEP_PAST_DAYS,)
+        .execute(db)
+        .await?;
+    sqlx::query!("DELETE FROM meeting_skips WHERE occurs_at < now() - make_interval(days => $1)", KEEP_PAST_DAYS,)
+        .execute(db)
+        .await?;
     let meetings = sqlx::query!(
         "DELETE FROM board_meetings
          WHERE COALESCE(CASE WHEN repeat = 'none' THEN starts_at END, repeat_until)

@@ -6,19 +6,19 @@ pub mod actions;
 pub mod auth;
 pub mod blog;
 pub mod bus;
-pub mod doc_stream;
-pub mod images;
-pub mod jobs;
-pub mod latex;
 pub mod citations;
 pub mod db;
 pub mod discovery;
+pub mod doc_stream;
 pub mod embed;
 pub mod equations;
 pub mod error;
 pub mod files;
 pub mod gateway;
 pub mod history;
+pub mod images;
+pub mod jobs;
+pub mod latex;
 pub mod link_icons;
 pub mod mail;
 pub mod mcp;
@@ -44,7 +44,14 @@ use sha2::{Digest, Sha512};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower_http::trace::TraceLayer;
 
-use crate::{auth::{admin_domain::AdminDomain, apple::Apple, google::Google}, bus::Bus, embed::Embedder, link_icons::IconClient, mail::Mailer, state::{AppState, Site}};
+use crate::{
+    auth::{admin_domain::AdminDomain, apple::Apple, google::Google},
+    bus::Bus,
+    embed::Embedder,
+    link_icons::IconClient,
+    mail::Mailer,
+    state::{AppState, Site},
+};
 
 /// A process's connections to postgres. Lazy: the server comes up even if
 /// postgres is still starting, and /api/health reports the connection state
@@ -140,10 +147,9 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         latex: latex::LatexClient::from_env()?,
         citations: citations::CitationClient::new()?,
         embedder,
-        voice: Default::default(),
+        voice: Arc::new(voice::Livekit::from_env(&public_url)?),
         presenting: Default::default(),
         presence: Default::default(),
-        ice_servers: Arc::new(voice::ice_servers_from_env()),
         public_url,
     })
 }
@@ -157,7 +163,9 @@ fn cookie_key() -> anyhow::Result<Key> {
     match key_from_secret(&env::var("COOKIE_KEY").unwrap_or_default())? {
         Some(key) => Ok(key),
         None => {
-            tracing::warn!("COOKIE_KEY isn't set, so this process made its own: fine for one instance, but Google sign-ins break across several");
+            tracing::warn!(
+                "COOKIE_KEY isn't set, so this process made its own: fine for one instance, but Google sign-ins break across several"
+            );
             Ok(Key::generate())
         }
     }

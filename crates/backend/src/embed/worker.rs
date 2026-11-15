@@ -238,7 +238,8 @@ pub async fn sweep(db: &PgPool) -> anyhow::Result<u64> {
     let mut queued = 0;
     queued += db::embed_jobs::queue(db, Target::Post, &db::embeddings::stale_posts(db, MODEL_ID, SWEEP).await?).await?;
     queued += db::embed_jobs::queue(db, Target::User, &db::embeddings::stale_users(db, MODEL_ID, SWEEP).await?).await?;
-    queued += db::embed_jobs::queue(db, Target::Board, &db::embeddings::stale_boards(db, MODEL_ID, SWEEP).await?).await?;
+    queued +=
+        db::embed_jobs::queue(db, Target::Board, &db::embeddings::stale_boards(db, MODEL_ID, SWEEP).await?).await?;
     let stuck = db::embed_jobs::give_up_stuck(db, MAX_ATTEMPTS).await?;
     if stuck > 0 {
         tracing::warn!(count = stuck, "gave up on embedding jobs whose worker never finished them");

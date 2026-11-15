@@ -422,33 +422,112 @@
 .vc-link { margin-top: -6px; font-size: var(--fs-xs); color: var(--muted); }
 .vc-link-failed { color: var(--down); }
 
-/* Screens being shared, above the tiles; the stage widens to fit them. */
-.vc-stage-wide { max-width: 1120px; }
-.vc-screens {
+.vc-audio { height: 36px; }
+
+/* A screen being shared: the spotlight, as in Meet or Discord. The screen
+   takes what room there is; everyone else, and any other screens, in a
+   strip under it; then the call's buttons. */
+.vc-spotlit { flex-direction: column; }
+.vc-call {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 8px;
 }
-.vc-screen { margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.vc-screen video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
-.vc-screen-caption { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: var(--fs-sm); font-weight: 500; }
-.vc-screen-caption span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vc-screen-full {
+.vc-spot { position: relative; flex: 1; min-height: 220px; margin: 0; overflow: hidden; border-radius: var(--radius); background: #000; }
+.vc-spot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.vc-spot-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 28px 14px;
+  background: linear-gradient(rgb(0 0 0 / 0.6), transparent);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease-out;
+}
+.vc-spot:hover .vc-spot-bar, .vc-spot:focus-within .vc-spot-bar { opacity: 1; }
+@media (hover: none) { .vc-spot-bar { opacity: 1; } }
+.vc-spot-label { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-spot-button {
   flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
+  background: rgb(0 0 0 / 0.45);
+  color: #fff;
   cursor: pointer;
 }
-.vc-screen-full:hover { background: var(--layer-hover); color: var(--text); }
-.vc-screen-full:focus-visible { outline: var(--focus-outline); }
+.vc-spot-button:hover { background: rgb(255 255 255 / 0.2); }
+.vc-spot-button:focus-visible { outline: var(--focus-outline); }
+.vc-spot-stop { background: var(--down); font-size: var(--fs-sm); font-weight: 600; }
+.vc-spot-stop:hover { background: var(--down); filter: brightness(1.1); }
+
+.vc-strip { flex: none; list-style: none; margin: 0; padding: 2px; display: flex; justify-content: center; gap: 8px; overflow-x: auto; }
+.vc-strip-item { flex: none; }
+.vc-strip-person {
+  width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.vc-strip-label { max-width: 100%; font-size: var(--fs-xs); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-strip-screen {
+  position: relative;
+  display: block;
+  width: 176px;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #000;
+  cursor: pointer;
+}
+.vc-strip-screen:hover { border-color: var(--border-strong); }
+.vc-strip-screen:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.vc-strip-screen video { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.vc-strip-screen .vc-strip-label { position: absolute; inset: auto 0 0; padding: 10px 8px 4px; background: linear-gradient(transparent, rgb(0 0 0 / 0.65)); color: #fff; text-align: left; }
+.vc-strip-person .vc-avatar::after { inset: -3px; border-width: 2px; }
+.vc-spot-controls { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.vc-spot-controls .vc-controls { margin-top: 0; }
+.vc-below { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px 12px; }
+.vc-below:empty { display: none; }
+
+/* Full screen: the spotlight over everything, the strip and the buttons
+   over the bottom of it, gone while the mouse rests. */
+.vc-call-full { position: fixed; inset: 0; z-index: var(--z-top); padding: 0; gap: 0; background: #000; }
+.vc-call-full .vc-spot { border-radius: 0; min-height: 0; }
+.vc-call-full .vc-spot-bar { opacity: 1; }
+.vc-call-full .vc-strip,
+.vc-call-full .vc-spot-controls { position: absolute; left: 0; right: 0; z-index: 1; transition: opacity var(--dur-fast) ease-out; }
+.vc-call-full .vc-strip { bottom: 64px; padding: 0 12px; }
+.vc-call-full .vc-spot-controls { bottom: 0; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.7)); }
+.vc-call-full .vc-controls .button-ghost { border-color: rgb(255 255 255 / 0.25); background: rgb(0 0 0 / 0.55); color: #fff; }
+.vc-call-full .vc-controls .vc-mute-on { color: var(--down); }
+.vc-call-full .vc-controls .vc-share-on { color: var(--ok); }
+.vc-call-full .vc-strip-person { border-color: transparent; background: rgb(0 0 0 / 0.55); color: #fff; }
+.vc-call-asleep { cursor: none; }
+.vc-call-asleep .vc-spot-bar,
+.vc-call-asleep .vc-strip,
+.vc-call-asleep .vc-spot-controls { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .vc-spot-bar, .vc-call-full .vc-strip, .vc-call-full .vc-spot-controls { transition: none; }
+}
 
 /* ---- Threads ---- */
 /* Under a message with replies: who, how many, and when the last came. */
@@ -591,6 +670,10 @@
   .ch-thread-count-line, .ch-thread-gone { margin-left: 12px; margin-right: 12px; }
   .vc-stage { padding: 24px 12px 32px; }
   .vc-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .vc-call { padding: 8px 8px 4px; }
+  .vc-strip { justify-content: flex-start; }
+  .vc-strip-screen { width: 132px; }
+  .vc-strip-person { width: 76px; }
 }
 
 /* A private channel's member count, for those who can't change it. */

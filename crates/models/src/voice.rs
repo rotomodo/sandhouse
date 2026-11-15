@@ -1,72 +1,70 @@
-//! Voice calls: what a browser in a voice channel and the server say to each
-//! other over the call's websocket (`api::channels::voice_call`).
+//! Voice calls: what joining a voice channel hands the browser, and the
+//! limits on it.
 //!
-//! Audio and screens go straight between the browsers in the channel
-//! (WebRTC, peer to peer). The server only passes along what the browsers
-//! need to find each other (offers, answers and ICE candidates, opaque to
-//! it) and who's muted or showing their screen.
+//! Audio and screens go through a media server (LiveKit, its own container;
+//! see docs/guides/voice.md): each browser sends its microphone and screen
+//! there once, and it passes them on to everyone else in the channel. The
+//! app only decides who may join a channel's room, with a short-lived
+//! token, and takes people out of it again.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// The most people in one voice channel. Everyone sends their audio to
-/// everyone else, so more than this gets heavy on an ordinary connection.
-pub const MAX_IN_CALL: usize = 8;
+/// The most people in one voice channel.
+pub const MAX_IN_CALL: usize = 25;
 
-/// The largest piece of WebRTC setup the server passes on. A description
-/// with audio and a screen is a few kilobytes.
-pub const MAX_SIGNAL_BYTES: usize = 64 * 1024;
-
-/// How often the browser pings, in seconds. The proxy in front closes a
-/// websocket that's been quiet for a minute, and the server one that
-/// hasn't pinged in `CALL_TIMEOUT_SECS`.
-pub const PING_SECS: u32 = 20;
-pub const CALL_TIMEOUT_SECS: u64 = 60;
-
-/// A STUN or TURN server for the browsers to find a way to each other
-/// through, as `RTCPeerConnection` takes it.
+/// What joining a voice channel gives the browser: where the media server
+/// is and the token that lets it into the channel's room. The token only
+/// lets it in for a few minutes; the server renews it once it's in.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct IceServer {
-    pub urls: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub username: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<String>,
+pub struct VoiceTicket {
+    /// The media server's websocket address (`wss://…/livekit`).
+    pub url: String,
+    pub token: String,
 }
 
-/// Someone else in the call.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CallPeer {
-    pub id: Uuid,
-    pub muted: bool,
-    pub sharing: bool,
+/// Which app or tab is in a call, and what to call it to the others.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoiceDevice {
+    /// Made fresh each time the app or tab starts: only it checks in or
+    /// leaves, so another device joining moves the call rather than both
+    /// holding it.
+    pub session: Uuid,
+    /// "Mac app", "Chrome on Windows".
+    pub label: String,
 }
 
-/// From the browser.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "snake_case")]
-pub enum ToServer {
-    /// WebRTC setup for one other person in the call.
-    Signal { to: Uuid, data: String },
-    /// Whether you're muted and showing your screen, for everyone else.
-    Media { muted: bool, sharing: bool },
-    Ping,
+impl VoiceDevice {
+    /// The longest a device's label may be, in characters.
+    pub const MAX_LABEL: usize = 40;
+
+    /// Trims the label, and checks it's short and on one line.
+    pub fn validate(mut self) -> Result<Self, String> {
+        let label = self.label.trim();
+        if label.chars().count() > Self::MAX_LABEL {
+            return Err(format!("a device's name is at most {} characters", Self::MAX_LABEL));
+        }
+        if label.chars().any(char::is_control) {
+            return Err("a device's name is one line of text".into());
+        }
+        self.label = label.to_owned();
+        Ok(self)
+    }
 }
 
-/// From the server.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "snake_case")]
-pub enum ToBrowser {
-    /// You're in: who you are, how to reach the others, and who they are.
-    Welcome { you: Uuid, ice: Vec<IceServer>, peers: Vec<CallPeer> },
-    Joined { peer: CallPeer },
-    Left { peer: Uuid },
-    Signal { from: Uuid, data: String },
-    Media { peer: CallPeer },
-    Pong,
-    /// The channel has `MAX_IN_CALL` people in it already.
-    Full,
-    /// You joined this call from somewhere else (another tab): this one's
-    /// done.
-    Replaced,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(label: &str) -> VoiceDevice {
+        VoiceDevice { session: Uuid::nil(), label: label.into() }
+    }
+
+    #[test]
+    fn device_labels_are_short_single_lines() {
+        assert_eq!(device("  Mac app ").validate().unwrap().label, "Mac app");
+        assert!(device(&"x".repeat(VoiceDevice::MAX_LABEL)).validate().is_ok());
+        assert!(device(&"x".repeat(VoiceDevice::MAX_LABEL + 1)).validate().is_err());
+        assert!(device("Mac\napp").validate().is_err());
+    }
 }

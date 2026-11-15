@@ -16,9 +16,9 @@ use crate::{
     mail::Mailer,
     pdf::PdfClient,
     presenting::PresentHub,
-    voice::VoiceHub,
+    voice::Livekit,
 };
-use models::{item::LinkTarget, voice::IceServer};
+use models::item::LinkTarget;
 
 /// What the server needs from the UI's router, which this crate can't see
 /// (the UI depends on the API, which depends on this crate). The app fills
@@ -75,8 +75,9 @@ pub struct AppState {
     /// The embedding model; `None` when its files aren't there, and then
     /// search is keywords only and nothing new gets a vector.
     pub embedder: Option<Arc<Embedder>>,
-    /// Voice calls in progress, for passing WebRTC setup between browsers.
-    pub voice: Arc<VoiceHub>,
+    /// The media server voice calls go through: who may join a voice
+    /// channel's room, and taking people out of one (`voice`).
+    pub voice: Arc<Livekit>,
     /// Presentations being presented live, and who's following along.
     pub presenting: Arc<PresentHub>,
     /// Who has which board open through this server's gateway (`presence`).
@@ -84,9 +85,6 @@ pub struct AppState {
     /// Where uploaded files keep their bytes: R2, or Postgres without it
     /// (`files`).
     pub files: Arc<FileStore>,
-    /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and
-    /// VOICE_TURN_*; see `backend::voice::ice_servers_from_env`).
-    pub ice_servers: Arc<Vec<IceServer>>,
 }
 
 impl AppState {
