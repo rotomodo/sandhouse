@@ -33,7 +33,7 @@ import {
   placeholder,
   showTooltip,
 } from "@codemirror/view";
-import { Language, ParseContext, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { Language, ParseContext, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { parseCode } from "@lezer/markdown";
 import { classHighlighter } from "@lezer/highlight";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -660,7 +660,7 @@ function markdownLink(link, doc, store) {
 function openLinks(store) {
   return EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (!follows(event, !!event.target.closest?.(".cm-md-live"))) return false;
+      if (!follows(event, !!event.target.closest?.(".cm-md-live"), view.state.readOnly)) return false;
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (pos == null) return false;
       const link = linkAt(view.state, pos, store);
@@ -1086,7 +1086,10 @@ function keep(key, html) {
 //   onBlur()        focus left the editor
 //   onRender([{ key, src }])  Markdown to render (equations, pictures,
 //                   links to things on the board); answer with setRendered
-//   onOpen(href)    a link to follow (Ctrl/Cmd+click)
+//   onOpen(href)    a link to follow (Ctrl/Cmd+click); not `#anchor`s,
+//                   which go to their heading here
+//   anchors      the headings' anchors, in order (`models::wiki::headings`):
+//                what `#anchor` links and `goto` go to
 //   ops          [[slug, label], …]: the table menu
 //   onTable({ key, src, op, row, col, to })  a change to a table for the
 //                   app to make; answer with tableDone
@@ -1095,7 +1098,8 @@ function keep(key, html) {
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
 // Returns { settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setRendered, clearRendered,
-// setWiki, tableDone, answer, insertPicture, focusStart, focus, destroy }.
+// setWiki, setAnchors, goto, tableDone, answer, insertPicture, focusStart, focus, destroy }.
+// `parent.shGoto(anchor)` is `goto`, for the reader's "On this page".
 export function mountMarkdown(parent, options = {}) {
   let onChanges = options.onChanges || null;
   let onBlur = options.onBlur || null;
@@ -1180,8 +1184,16 @@ export function mountMarkdown(parent, options = {}) {
         if (wrap) focusCell(wrap, 0, 0);
       });
     },
+    readOnly() {
+      return !!view && view.state.readOnly;
+    },
+    anchors: Array.isArray(options.anchors) ? options.anchors : [],
     open(href) {
       if (!href) return;
+      if (href.startsWith("#")) {
+        goto(decodeURIComponent(href.slice(1)));
+        return;
+      }
       if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(location.origin)) {
         window.open(href, "_blank", "noopener");
       } else if (onOpen) {
@@ -1194,6 +1206,36 @@ export function mountMarkdown(parent, options = {}) {
     wanted = [];
     if (items.length && onRender) onRender(items);
   };
+  // Scrolls the heading with `anchor` (one of `store.anchors`) to the top,
+  // clear of what's sticky up there (the CSS `--wr-sticky` in a reader):
+  // the nth heading in the text, as Rust counted them. Off screen it isn't
+  // in the page, so this rather than its element's own scrolling.
+  function goto(anchor) {
+    if (destroyed || !view) return false;
+    const n = store.anchors.indexOf(anchor);
+    if (n < 0) return false;
+    const tree = ensureSyntaxTree(view.state, view.state.doc.length, 200) || syntaxTree(view.state);
+    let seen = 0;
+    let at = -1;
+    tree.iterate({
+      enter(node) {
+        if (at >= 0) return false;
+        if (/^(ATXHeading|SetextHeading)\d$/.test(node.name)) {
+          if (seen++ === n) at = node.from;
+          return false;
+        }
+      },
+    });
+    if (at < 0) return false;
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;height:var(--wr-sticky, 16px)";
+    parent.appendChild(probe);
+    const sticky = probe.offsetHeight;
+    probe.remove();
+    view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start", yMargin: sticky }) });
+    return true;
+  }
+  parent.shGoto = goto;
   const menus = createMenus(store);
   store.menus = menus;
   let docT = null;
@@ -1389,6 +1431,10 @@ export function mountMarkdown(parent, options = {}) {
       // Grids and checkboxes, made again to match.
       redraw();
     },
+    setAnchors(list) {
+      store.anchors = Array.isArray(list) ? list : [];
+    },
+    goto,
     // [{ key, html }]: what onRender asked for, rendered.
     setRendered(items) {
       if (destroyed) return;
@@ -1457,6 +1503,7 @@ export function mountMarkdown(parent, options = {}) {
       flush();
       destroyed = true;
       onChanges = onBlur = onRender = onOpen = onTable = onAsk = onPicture = null;
+      if (parent.shGoto === goto) delete parent.shGoto;
       menus.close();
       answers.clear();
       view.destroy();

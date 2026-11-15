@@ -123,9 +123,11 @@
 /* The page. */
 .wr-title { margin: 0 0 6px; font-size: clamp(1.625rem, 4cqi, 2.125rem); line-height: 1.2; overflow-wrap: anywhere; }
 .wr-byline { margin: 0 0 24px; font-size: var(--fs-sm); color: var(--muted); }
-.wr-body .markdown { font-size: var(--fs-lg); line-height: 1.7; }
-.wr-body .markdown h1, .wr-body .markdown h2, .wr-body .markdown h3, .wr-body .markdown h4 { scroll-margin-top: var(--wr-sticky); }
-.wr-body .markdown h2 { margin-top: 36px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+/* The help centre's text (rendered Markdown). A wiki's is the editor's,
+   read only, and looks as it does when being edited (editor.css). */
+.wr-body > .markdown { font-size: var(--fs-lg); line-height: 1.7; }
+.wr-body > .markdown :is(h1, h2, h3, h4) { scroll-margin-top: var(--wr-sticky); }
+.wr-body > .markdown h2 { margin-top: 36px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .wiki-missing {
   color: var(--down);
   text-decoration: underline dotted;

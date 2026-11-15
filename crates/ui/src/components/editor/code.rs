@@ -40,7 +40,7 @@ use crate::{
     components::{
         emoji,
         item_links::LinkSource,
-        markdown::{ItemLinks, Markdown, WikiMarkdown, to_html, use_item_links},
+        markdown::{ItemLinks, to_html, to_wiki_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
         take_picked_files,
     },
@@ -64,9 +64,8 @@ const LINK_SEARCH_MS: u32 = 150;
 const MAX_LINK_SEARCH: usize = 80;
 /// How long the editor waits for its first look to come in (equations,
 /// pictures and links' titles drawn), in milliseconds, before it shows as
-/// it is. Only if it hasn't even loaded by then does the text show as it
-/// reads meanwhile: that's another renderer, with its own spacing, so the
-/// text would move when the editor took over.
+/// it is. Nothing else ever draws the text meanwhile (read only too, it's
+/// this editor), so it never changes look.
 const SLOW_LOAD_MS: u32 = 1000;
 
 /// What the bridge is told.
@@ -79,11 +78,13 @@ enum ToJs<'a> {
         text: &'a str,
         /// The text's rev (`text_sync`): what its first typing is at.
         rev: u64,
-        /// Not to be typed in yet (a shared text still opening).
+        /// Not to be typed in: read only, or a shared text still opening.
         #[serde(rename = "readOnly")]
         read_only: bool,
         placeholder: &'a str,
         wiki: Option<&'a [(String, String)]>,
+        /// The headings' anchors, for a reader's "On this page".
+        anchors: Option<&'a [String]>,
         /// The table menu: `[slug, label]` each.
         ops: Vec<(&'static str, &'static str)>,
     },
@@ -132,6 +133,9 @@ enum ToJs<'a> {
     Flush,
     Wiki {
         links: Option<&'a [(String, String)]>,
+    },
+    Anchors {
+        list: &'a [String],
     },
     Start,
     Destroy,
@@ -212,6 +216,10 @@ enum FromJs {
 pub(super) fn CodeEditor(
     id: String,
     source: String,
+    editable: bool,
+    /// What it says empty: the placeholder if blank.
+    empty: String,
+    anchors: Option<Vec<String>>,
     on_change: EventHandler<String>,
     on_leave: EventHandler<()>,
     wiki_links: Option<Vec<(String, String)>>,
@@ -235,7 +243,7 @@ pub(super) fn CodeEditor(
     // Still not ready after `SLOW_LOAD_MS`.
     let mut slow = use_signal(|| false);
     // Shared, it can't be typed in until the text's open.
-    let read_only = shared.is_some_and(|shared| !(shared.ready)());
+    let read_only = !editable || shared.is_some_and(|shared| !(shared.ready)());
     use_hook(|| {
         spawn(async move {
             sleep(SLOW_LOAD_MS).await;
@@ -268,6 +276,8 @@ pub(super) fn CodeEditor(
         let mount = mount.clone();
         let text = source.clone();
         let wiki = wiki_links.clone();
+        let anchors = anchors.clone();
+        let empty = empty.clone();
         // Shared, it hears others' changes, and starts over from the text
         // when it's opened again.
         let offer = use_callback(move |offer: super::text_sync::Offer| {
@@ -293,8 +303,9 @@ pub(super) fn CodeEditor(
                 text: &text,
                 rev: at,
                 read_only,
-                placeholder: PLACEHOLDER,
+                placeholder: if empty.is_empty() { PLACEHOLDER } else { &empty },
                 wiki: wiki.as_deref(),
+                anchors: anchors.as_deref(),
                 ops: TABLE_OPS
                     .iter()
                     .filter(|op| **op != TableOp::AsMarkdown)
@@ -478,6 +489,18 @@ pub(super) fn CodeEditor(
         }
     }));
 
+    // The text's headings changed: their anchors again.
+    let anchors_now = use_hook(|| CopyValue::new(anchors.clone()));
+    use_effect(use_reactive!(|anchors| {
+        let mut anchors_now = anchors_now;
+        if *anchors_now.peek() != anchors {
+            if let (Some(js), Some(list)) = (*js.peek(), anchors.as_deref()) {
+                let _ = js.send(ToJs::Anchors { list });
+            }
+            anchors_now.set(anchors);
+        }
+    }));
+
     // A wiki's pages changed (one added or renamed): its `[[links]]` again.
     let wiki_now = use_hook(|| CopyValue::new(wiki_links.clone()));
     use_effect(use_reactive!(|wiki_links| {
@@ -541,23 +564,14 @@ pub(super) fn CodeEditor(
             // CodeMirror's, run by the bridge; never by Dioxus. Out of
             // sight until its first look is in (or that's slow and it's
             // in its box: then as it is), but laid out, so it can draw
-            // itself and the page keeps its height; out of the way, too, if
-            // the text shows meanwhile.
+            // itself and the page keeps its height. Rendered on the
+            // server, it holds the text as HTML for whatever reads pages
+            // without running them (search engines), never shown: the
+            // bridge empties it.
             div {
                 id: "{mount}",
-                class: match (ready() || (slow() && mounted()), slow()) {
-                    (true, _) => "le-code-mount markdown",
-                    (false, false) => "le-code-mount le-code-waiting markdown",
-                    (false, true) => "le-code-mount le-code-waiting le-code-behind markdown",
-                },
-            }
-            // Not even loaded after a while: the text as it reads, until
-            // it's in.
-            if !ready() && !mounted() && slow() {
-                match wiki_links {
-                    Some(links) => rsx! { WikiMarkdown { source: source.clone(), links, empty: PLACEHOLDER } },
-                    None => rsx! { Markdown { source: source.clone(), empty: PLACEHOLDER } },
-                }
+                class: if ready() || (slow() && mounted()) { "le-code-mount markdown" } else { "le-code-mount le-code-waiting markdown" },
+                dangerous_inner_html: server_html(&source, wiki_links.as_deref()),
             }
             if pictures.is_some() {
                 // `/image`'s file box, opened by the editor.
@@ -588,6 +602,19 @@ pub(super) fn CodeEditor(
                 p { class: "form-error", "The editor couldn't load ({message}). Reload the page to try again." }
             }
         }
+    }
+}
+
+/// The text as HTML in the editor's box, rendered on the server, for what
+/// reads pages without running them; in the browser and the apps, nothing
+/// (the editor draws it).
+fn server_html(source: &str, wiki: Option<&[(String, String)]>) -> String {
+    if !cfg!(feature = "server") {
+        return String::new();
+    }
+    match wiki {
+        Some(links) => to_wiki_html(source, links, None),
+        None => to_html(source, None),
     }
 }
 

@@ -8,11 +8,11 @@
 
 use dioxus::prelude::*;
 
-use models::wiki::{self, Heading};
 use crate::{
     Route,
     components::icon::{self, Icon},
 };
+use models::wiki::{self, Heading};
 
 /// Follows links in the text itself without reloading the app, the way
 /// `Link` does: those to this site go through the router (sent back over
@@ -27,13 +27,21 @@ if (root) {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const link = event.target.closest && event.target.closest('a[href]');
         if (!link || !root.contains(link) || !(link.closest('.markdown') || link.hasAttribute('data-jump'))) return;
+        // The text's own links: the editor follows them.
+        if (link.closest('.cm-editor')) return;
         const href = link.getAttribute('href');
         if (href.startsWith('#')) {
-            const to = document.getElementById(decodeURIComponent(href.slice(1)));
+            const anchor = decodeURIComponent(href.slice(1));
+            const to = document.getElementById(anchor);
             if (to) {
                 event.preventDefault();
                 to.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                return;
             }
+            // A heading in the text, which the editor has (and maybe
+            // not on the page yet: it only draws what's in view).
+            const text = root.querySelector('.le-code-mount');
+            if (text && text.shGoto && text.shGoto(anchor)) event.preventDefault();
             return;
         }
         if (link.target || link.origin !== location.origin) return;

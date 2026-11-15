@@ -31,7 +31,8 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Markdown, Mutation, PageIcon, TrashedBanner, ago,
+        ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Mutation, PageIcon, TrashedBanner, ago,
+        editor::LiveEditor,
         icon::{self, Icon},
         use_mutation,
     },
@@ -465,7 +466,9 @@ pub(super) fn TrashedView(meta: DocMeta, file: PageFile) -> Element {
             ErrorLine { error: action.error(), class: "form-error wk-list-error" }
             article { class: "wk-doc",
                 h1 { class: if file.title.is_empty() { "wk-title wk-title-static wk-untitled" } else { "wk-title wk-title-static" }, "{title}" }
-                div { class: "wk-body", Markdown { source: file.body.clone(), empty: "This page was empty." } }
+                div { class: "wk-body",
+                    LiveEditor { id: "trash-body", source: file.body.clone(), editable: false, empty: "This page was empty." }
+                }
             }
         }
     }

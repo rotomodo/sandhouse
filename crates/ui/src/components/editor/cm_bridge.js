@@ -3,7 +3,7 @@
 // and passes messages between it and Rust, which owns the text. Like the
 // LaTeX space's bridge (pages/board/latex/bridge.js).
 //
-// Rust sends { t: "init", mount, base, text, rev, readOnly, placeholder, wiki }
+// Rust sends { t: "init", mount, base, text, rev, readOnly, placeholder, wiki, anchors }
 // first, then:
 //   offer     { seq, rev, changes }: others' changes to the text as of
 //             `rev` (text_sync.rs). Taken in if the editor's still at
@@ -12,6 +12,7 @@
 //   reset     { text, rev }: start over from `text`, typing not sent
 //             dropped
 //   readonly  { on }: whether it can be typed in
+//   anchors   { list }: the headings' anchors, as the text has them now
 //   rendered  { items: [{ key, html }] }: what a render asked for
 //   flush     forget what's been rendered (links' titles came in)
 //   wiki      { links: [[titleKey, href], …] | null }
@@ -80,6 +81,7 @@ const editor = mod.mountMarkdown(el, {
     rev += 1;
   },
   wiki: init.wiki,
+  anchors: init.anchors,
   onBlur: () => send({ t: "leave" }),
   onRender: (items) => send({ t: "render", items }),
   onOpen: (href) => send({ t: "open", href }),
@@ -106,6 +108,8 @@ while (true) {
     if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
     rev += 1;
     send({ t: "shown", seq: msg.seq });
+  } else if (msg.t === "anchors") {
+    editor.setAnchors(msg.list);
   } else if (msg.t === "readonly") {
     editor.setReadOnly(msg.on);
   } else if (msg.t === "reset") {

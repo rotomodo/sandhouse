@@ -15,26 +15,24 @@ use std::collections::HashMap;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use crate::{
+    Route, address,
+    cache::use_reloaded,
+    components::{
+        DESCRIPTION_CHARS, EmptyState, ErrorLine, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, Missing,
+        PageIcon, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        editor::LiveEditor,
+        icon::{self, Icon},
+        item_links::{use_link_source, use_links_in},
+        not_found, public_wiki_page_pdf, toc_headings,
+    },
+    pages::public_items::{PublicSpaceIndex, space_phrase},
+};
 use models::{
     item::{ItemKind, ItemRef},
     page::PageSummary,
     space::{PublicWiki as Wiki, SpaceKind},
     wiki::{self, WikiPageView},
-};
-use crate::{
-    Route,
-    cache::use_reloaded,
-    components::{
-        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
-        ErrorLine, PageIcon, public_wiki_page_pdf,
-        not_found,
-        icon::{self, Icon},
-        item_links::{use_link_source, use_links_in},
-        markdown::WikiMarkdown,
-        toc_headings,
-    },
-    address,
-    pages::public_items::{PublicSpaceIndex, space_phrase},
 };
 
 /// `/w/<space>`: the wiki's home page.
@@ -70,7 +68,9 @@ fn ReaderLoader(space: Uuid, page: Option<Uuid>) -> Element {
     let Some(loaded) = use_reloaded(use_reactive!(|(space, page)| async move {
         let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
         // A wiki opens at its home page; other spaces at their own.
-        let first = (wiki.space.kind == SpaceKind::Wiki).then(|| wiki::home(&wiki.pages, wiki.space.home_page).map(|home| home.id)).flatten();
+        let first = (wiki.space.kind == SpaceKind::Wiki)
+            .then(|| wiki::home(&wiki.pages, wiki.space.home_page).map(|home| home.id))
+            .flatten();
         let page = page.or(first);
         let view = match page {
             Some(page) => Some(api::pages::public_wiki_page(space, page).await.map_err(not_found)?),
@@ -85,8 +85,12 @@ fn ReaderLoader(space: Uuid, page: Option<Uuid>) -> Element {
     match &*loaded.read() {
         None => rsx! { Loading {} },
         // A diagram, slides or study space's own page: what's in it.
-        Some(Ok((wiki, None))) if wiki.space.kind != SpaceKind::Wiki => rsx! { PublicSpaceIndex { space: wiki.clone() } },
-        Some(Ok((wiki, view))) => rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } },
+        Some(Ok((wiki, None))) if wiki.space.kind != SpaceKind::Wiki => {
+            rsx! { PublicSpaceIndex { space: wiki.clone() } }
+        }
+        Some(Ok((wiki, view))) => {
+            rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } }
+        }
         Some(Err((true, _))) => rsx! {
             Missing { title: "Not found · SandHouse" }
             EmptyState { icon: icon::WIKI, title: "This wiki isn't here",
@@ -185,6 +189,8 @@ pub(crate) fn WikiReading(
     let id = page.id;
     let title = page.display_title().to_owned();
     let links = wiki::link_table(&view.pages, |p| at.route(p.id).to_string());
+    // Every heading's anchor, for "On this page" to go to in the text.
+    let anchors: Vec<String> = wiki::headings(&page.body).into_iter().map(|h| h.anchor).collect();
     // Its links to other things, as its readers here may see them: on a
     // public wiki, only what's public.
     let public = matches!(at, ReadAt::Public(_));
@@ -228,7 +234,14 @@ pub(crate) fn WikiReading(
                 p { class: "wr-byline", "{byline}" }
             }
             div { class: "wr-body",
-                WikiMarkdown { source: page.body.clone(), links, empty: "This page is empty." }
+                LiveEditor {
+                    id: "wr-body-{id}",
+                    source: page.body.clone(),
+                    editable: false,
+                    wiki_links: Some(links),
+                    anchors: Some(anchors.clone()),
+                    empty: "This page is empty.",
+                }
             }
             if !view.linked_from.is_empty() {
                 section { class: "wr-backlinks",

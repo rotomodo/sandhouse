@@ -226,7 +226,6 @@
 /* A page's text: 16px, as the wiki reader and the blog have it, a size
    up from the rest of the app's Markdown. */
 .wk-body .le { --le-size: 1rem; }
-.wk-body .markdown { font-size: var(--fs-lg); }
 
 
 .wk-children { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); }
