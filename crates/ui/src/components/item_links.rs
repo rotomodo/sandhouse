@@ -9,10 +9,11 @@
 //! check (`api::items`): whoever can read the source sees what its links
 //! show, and nothing past that. Except links to things on the same board
 //! that this device holds (`held`): it only holds what you may read, so
-//! they're answered from it, at once, and follow renames as they sync;
-//! the text then draws with its titles from the start. Embeds come with what they show in place
-//! (`Preview`), fetched when the page opens; they don't follow changes to
-//! what they show until it's opened again.
+//! they're answered from it, at once (a work item by the number its list
+//! entry carries), and follow renames as they sync; the text then draws
+//! with its titles from the start. Embeds come with what they show in
+//! place (`Preview`), fetched when the page opens; they don't follow
+//! changes to what they show until it's opened again.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -161,24 +162,26 @@ pub fn use_links_in(links: LinkSource, text: String) {
 /// Of `refs`, those to things on the source's board that this device holds
 /// (not in the trash, which the server words its own way): into `found`
 /// from what's held, or brought up to date with it. Not on a public page,
-/// whose links show what anyone may see, the server's say; nor work items,
-/// whose addresses need their numbers, which aren't held. Reads the
-/// device's documents, so a rename there comes through.
+/// whose links show what anyone may see, the server's say; nor a work item
+/// whose number (its address) the device's list doesn't have yet. Reads
+/// the device's documents, so a rename there comes through.
 fn held(links: LinkSource, docs: DeviceDocs, refs: &[ItemRef]) {
     if links.public {
         return;
     }
     let targets: Vec<LinkTarget> = refs
         .iter()
-        .filter(|item| item.kind != ItemKind::WorkItem)
         .filter_map(|item| {
             let meta = docs.meta(links.board, item.id).filter(|meta| meta.trashed_at.is_none())?;
+            if item.kind == ItemKind::WorkItem && meta.number.is_none() {
+                return None;
+            }
             Some(LinkTarget {
                 item: *item,
                 board_id: links.board,
                 space_id: meta.space,
                 title: meta.title,
-                number: None,
+                number: meta.number,
                 public: false,
                 board_name: None,
             })
@@ -192,10 +195,9 @@ fn held(links: LinkSource, docs: DeviceDocs, refs: &[ItemRef]) {
         let found = found.peek();
         targets.iter().any(|target| {
             found.iter().find(|linked| linked.item == target.item).is_none_or(|linked| {
-                linked
-                    .target
-                    .as_ref()
-                    .is_none_or(|known| known.title != target.title || known.space_id != target.space_id)
+                linked.target.as_ref().is_none_or(|known| {
+                    known.title != target.title || known.space_id != target.space_id || known.number != target.number
+                })
             })
         })
     };
@@ -206,10 +208,11 @@ fn held(links: LinkSource, docs: DeviceDocs, refs: &[ItemRef]) {
     for target in targets {
         match found.iter_mut().find(|linked| linked.item == target.item) {
             // The server's answer has more (whether it's public): only the
-            // title and space follow what's held.
+            // title, space and number follow what's held.
             Some(Linked { target: Some(known), .. }) => {
                 known.title = target.title;
                 known.space_id = target.space_id;
+                known.number = target.number;
             }
             Some(linked) => linked.target = Some(target),
             None => found.push(Linked { item: target.item, target: Some(target), preview: None }),

@@ -269,6 +269,7 @@ impl Board {
             created_by: None,
             updated_by: None,
             trashed_by: None,
+            number: None,
         });
         held.new = Some(new);
         self.held.insert(id, held);

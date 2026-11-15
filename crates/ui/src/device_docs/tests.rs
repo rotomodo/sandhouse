@@ -31,6 +31,7 @@ fn meta(id: Uuid, space: Uuid, head: i64) -> DocMeta {
         created_by: None,
         updated_by: None,
         trashed_by: None,
+        number: None,
     }
 }
 

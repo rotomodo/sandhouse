@@ -69,6 +69,11 @@ pub struct DocMeta {
     /// Who put it in the trash, while it's there.
     #[serde(default)]
     pub trashed_by: Option<Uuid>,
+    /// A work item's number (`#12`), which its address uses: so a link to
+    /// it can go there from what's on the device. `None` for anything else,
+    /// and in lists kept before this was.
+    #[serde(default)]
+    pub number: Option<i32>,
 }
 
 /// A document an app has, up to edit `head`.
