@@ -229,7 +229,8 @@ impl Cache {
         store.entries.get(key)?.value.downcast_ref::<T>().cloned()
     }
 
-    fn has(self, key: &Key) -> bool {
+    /// Whether something's kept under `key`, in memory.
+    pub fn has(self, key: &Key) -> bool {
         self.store.is_some_and(|store| store.read().entries.contains_key(key))
     }
 

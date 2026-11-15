@@ -22,11 +22,7 @@ use super::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "channel_kind", rename_all = "lowercase")
-)]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "channel_kind", rename_all = "lowercase"))]
 pub enum ChannelKind {
     Text,
     Voice,
@@ -177,6 +173,17 @@ pub struct ChannelMessage {
 pub struct ChannelThread {
     pub root: ChannelMessage,
     pub replies: Vec<ChannelMessage>,
+}
+
+/// A chat as it opens, in one answer: when you'd last read it before now
+/// (where its "New" line goes), its newest page of messages, newest first,
+/// and the thread asked for with it (a link to one), if it's there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChatOpen {
+    pub read_at: Option<DateTime<Utc>>,
+    pub messages: Vec<ChannelMessage>,
+    #[serde(default)]
+    pub thread: Option<ChannelThread>,
 }
 
 /// The replies under a message, as the channel shows them.

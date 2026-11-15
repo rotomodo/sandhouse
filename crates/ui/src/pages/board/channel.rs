@@ -29,7 +29,7 @@ use crate::{
     error_text, keyed,
     shell::use_me,
 };
-use models::channel::{Channel, ChannelKind, ChannelMessage};
+use models::channel::{self as wire, Channel, ChannelKind, ChannelMessage};
 
 #[component]
 pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
@@ -45,21 +45,15 @@ pub fn ChannelThread(id: Uuid, channel: Uuid, thread: Uuid) -> Element {
 #[component]
 fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
     let ctx = use_board();
+    let me = use_me().map(|me| me.id);
     // A channel seen before shows at once, from the cache (its latest
-    // page), and `ChatView` fetches it again. When you'd last read it
-    // comes first: fetching the messages marks it read.
+    // page), and `ChatView` fetches it again. One request: when you'd last
+    // read it, its messages (marking it read) and a linked thread.
     let loaded = use_cached(
-        (id, channel),
-        |(_, channel)| CacheKey::Channel(*channel),
+        (channel, thread),
+        |(channel, _)| CacheKey::Channel(*channel),
         |_| true,
-        |(_, channel)| async move {
-            let Some(me) = api::current_user().await.map_err(|err| err.to_string())? else {
-                return Err("Sign in to read this channel.".to_owned());
-            };
-            let read_at = api::chats::chat_read_at(channel).await.map_err(|err| error_text(&err))?;
-            let messages = api::chats::chat_messages(channel, None, None).await.map_err(|err| error_text(&err))?;
-            Ok::<_, String>((me.id, messages, read_at))
-        },
+        |(channel, thread)| async move { api::chats::open_chat(channel, thread).await.map_err(|err| error_text(&err)) },
     )?;
     let stale = loaded.stale;
 
@@ -67,18 +61,31 @@ fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
         return rsx! { MissingChannel {} };
     };
 
-    match &loaded.result {
+    match (&loaded.result, me) {
         // Keyed, so moving to another channel starts fresh.
-        Some(Ok((me, messages, read_at))) => keyed(rsx! {
-            BoardChat { key: "{channel}", channel: found, me: *me, newest_first: messages.clone(), read_at: *read_at, stale, thread }
+        (Some(Ok(opened)), Some(me)) => keyed(rsx! {
+            BoardChat {
+                key: "{channel}",
+                channel: found,
+                me,
+                newest_first: opened.messages.clone(),
+                read_at: opened.read_at,
+                opened_thread: opened.thread.clone(),
+                stale,
+                thread,
+            }
         }),
-        Some(Err(err)) => rsx! {
+        (Some(Ok(_)), None) => rsx! {
+            ChannelHead { channel: found }
+            div { class: "bw-scroll", p { "Sign in to read this channel." } }
+        },
+        (Some(Err(err)), _) => rsx! {
             ChannelHead { channel: found.clone() }
             div { class: "bw-scroll",
                 LoadError { what: format!("load {}", if found.is_chat { "this chat".to_owned() } else { format!("#{}", found.name) }), err }
             }
         },
-        None => rsx! {
+        (None, _) => rsx! {
             ChannelHead { channel: found }
             div { class: "bw-scroll", Loading {} }
         },
@@ -93,6 +100,7 @@ fn BoardChat(
     me: Uuid,
     newest_first: Vec<ChannelMessage>,
     read_at: Option<DateTime<Utc>>,
+    opened_thread: Option<wire::ChannelThread>,
     stale: bool,
     thread: Option<Uuid>,
 ) -> Element {
@@ -138,6 +146,7 @@ fn BoardChat(
             read_at,
             stale,
             thread,
+            opened_thread,
             start,
             onitem: can_make_items(ctx).then_some(EventHandler::new(make_item)),
         }

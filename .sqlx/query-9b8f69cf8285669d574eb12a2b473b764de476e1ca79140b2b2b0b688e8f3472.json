@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH before AS (SELECT read_at FROM channel_reads WHERE user_id = $1 AND channel_id = $2),\n                marked AS (\n                    INSERT INTO channel_reads (user_id, channel_id) VALUES ($1, $2)\n                    ON CONFLICT (user_id, channel_id) DO UPDATE SET read_at = now()\n                    WHERE EXISTS (\n                        SELECT 1 FROM channel_messages m\n                        WHERE m.channel_id = $2 AND m.created_at > channel_reads.read_at\n                    )\n                )\n           SELECT (SELECT read_at FROM before) AS \"read_at?\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "read_at?",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9b8f69cf8285669d574eb12a2b473b764de476e1ca79140b2b2b0b688e8f3472"
+}

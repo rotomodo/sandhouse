@@ -3,7 +3,7 @@
 //! would be: a notice says nothing but "this changed", but even that isn't
 //! for anyone who couldn't look.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use models::gateway::{MAX_TOPICS, Topic};
 use uuid::Uuid;
@@ -23,15 +23,39 @@ use crate::{
 pub async fn allowed(state: &AppState, me: Uuid, wanted: Vec<Topic>, heard: &HashSet<Topic>) -> Vec<Topic> {
     let mut seen = HashSet::new();
     let mut topics = Vec::new();
+    // A chat's topics (its messages, who's typing) come together, and are
+    // checked the same way: once.
+    let mut chats = HashMap::new();
     for topic in wanted {
         if topics.len() == MAX_TOPICS {
             break;
         }
-        if seen.insert(topic) && (heard.contains(&topic) || may_hear(state, me, topic).await) {
+        if !seen.insert(topic) {
+            continue;
+        }
+        let may = heard.contains(&topic)
+            || match chat_of(topic) {
+                Some(id) if chats.contains_key(&id) => chats[&id],
+                Some(id) => {
+                    let may = may_hear(state, me, topic).await;
+                    chats.insert(id, may);
+                    may
+                }
+                None => may_hear(state, me, topic).await,
+            };
+        if may {
             topics.push(topic);
         }
     }
     topics
+}
+
+/// The chat `topic` is about, if it's one of a chat's.
+fn chat_of(topic: Topic) -> Option<Uuid> {
+    match topic {
+        Topic::Channel(id) | Topic::ChannelTyping(id) | Topic::Conversation(id) => Some(id),
+        _ => None,
+    }
 }
 
 async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {

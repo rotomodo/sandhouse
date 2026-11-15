@@ -10,11 +10,13 @@ use uuid::Uuid;
 
 use dioxus::fullstack::FileStream;
 use models::{
-    channel::{ChannelFile, ChannelMessage, ChannelThread},
+    channel::{ChannelFile, ChannelMessage, ChannelThread, ChatOpen},
     conversation::DirectChat,
     notify::NotifyLevel,
 };
 
+#[cfg(feature = "server")]
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor, chats::ChatNeed},
@@ -23,8 +25,6 @@ use backend::{
     error::Found,
     state::AppState,
 };
-#[cfg(feature = "server")]
-use axum::Extension;
 
 /// A direct chat: the chat itself, and where it stands for you (who it's
 /// with, its folder, a request).
@@ -59,6 +59,22 @@ pub async fn send_chat_message(
     thread: Option<Uuid>,
 ) -> Result<ChannelMessage, HttpError> {
     Ok(actions::chats::send(&Actor::app(&state, &user), None, chat, thread, &body, &files).await?)
+}
+
+/// The chat as it opens, in one answer (`ChatOpen`): when you'd last read
+/// it, its newest page, and with `thread`, that thread. Marks it (and the
+/// thread) read. `chat_read_at`, `chat_messages` and `chat_thread` stay for
+/// apps from before.
+#[get("/api/chats/{chat}/open?thread", user: BoardUser, state: Extension<AppState>)]
+pub async fn open_chat(chat: Uuid, thread: Option<Uuid>) -> Result<ChatOpen, HttpError> {
+    Ok(actions::chats::open(&Actor::app(&state, &user), None, chat, thread, true).await?)
+}
+
+/// `open_chat` without the thread, leaving it unread: to have it ready
+/// before it's opened.
+#[get("/api/chats/{chat}/peek", user: BoardUser, state: Extension<AppState>)]
+pub async fn peek_chat(chat: Uuid) -> Result<ChatOpen, HttpError> {
+    Ok(actions::chats::open(&Actor::app(&state, &user), None, chat, None, false).await?)
 }
 
 /// When you last read it, if ever, before opening it now: where its "New"

@@ -9,12 +9,15 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, MAX_PINS, Reaction, THREAD_FACES, TYPING_SECS, ThreadSummary, VOICE_TIMEOUT_SECS, VoiceMember},
+    channel::{
+        Channel, ChannelKind, ChannelMessage, MAX_PINS, Reaction, THREAD_FACES, TYPING_SECS, ThreadSummary,
+        VOICE_TIMEOUT_SECS, VoiceMember,
+    },
     user::PublicUser,
     voice::MAX_IN_CALL,
 };
-use super::Affects;
 
 /// The channels the whole board sees, oldest first: not members-only ones
 /// or chats (`list_for`).
@@ -134,9 +137,7 @@ pub async fn create_members_only(
     )
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query!("INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)", id, by)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!("INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)", id, by).execute(&mut *tx).await?;
     add_in(&mut tx, board, id, members).await?;
     tx.commit().await?;
     Ok(find(db, board, id).await?.expect("just made"))
@@ -210,7 +211,13 @@ pub async fn set_members(db: &PgPool, board: Uuid, channel: Uuid, by: Uuid, memb
 /// Makes a text channel the whole board's into one only `members` (and
 /// `by`, first) see. False if it isn't a whole-board text channel on
 /// `board`.
-pub async fn make_members_only(db: &PgPool, board: Uuid, channel: Uuid, by: Uuid, members: &[Uuid]) -> sqlx::Result<bool> {
+pub async fn make_members_only(
+    db: &PgPool,
+    board: Uuid,
+    channel: Uuid,
+    by: Uuid,
+    members: &[Uuid],
+) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let changed = sqlx::query!(
         "UPDATE board_channels SET members_only = true
@@ -335,12 +342,15 @@ struct Row {
     avatar_url: Option<String>,
 }
 
-/// `rows` as messages, with their files, reactions and replies.
+/// `rows` as messages, with their files, reactions and replies, looked up
+/// at once. A message may be among them twice (a thread's message, also
+/// in the page it opened with).
 async fn complete(db: &PgPool, rows: Vec<Row>) -> sqlx::Result<Vec<ChannelMessage>> {
-    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let mut files = super::channel_files::of_messages(db, &ids).await?;
-    let mut reactions = reactions_of(db, &ids).await?;
-    let mut threads = threads_of(db, &ids).await?;
+    let mut ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let (files, reactions, threads) =
+        tokio::try_join!(super::channel_files::of_messages(db, &ids), reactions_of(db, &ids), threads_of(db, &ids))?;
     Ok(rows
         .into_iter()
         .map(|row| ChannelMessage {
@@ -349,11 +359,11 @@ async fn complete(db: &PgPool, rows: Vec<Row>) -> sqlx::Result<Vec<ChannelMessag
             author: PublicUser::new(row.user_id, row.username, row.avatar_url),
             body: row.body,
             created_at: row.created_at,
-            files: files.remove(&row.id).unwrap_or_default(),
-            reactions: reactions.remove(&row.id).unwrap_or_default(),
+            files: files.get(&row.id).cloned().unwrap_or_default(),
+            reactions: reactions.get(&row.id).cloned().unwrap_or_default(),
             edited_at: row.edited_at,
             thread_id: row.thread_id,
-            thread: threads.remove(&row.id),
+            thread: threads.get(&row.id).cloned(),
             deleted: row.deleted_at.is_some(),
             pinned_at: row.pinned_at,
             pinned_by: row.pinned_by,
@@ -370,25 +380,107 @@ pub async fn messages(
     before: Option<(DateTime<Utc>, Uuid)>,
     limit: i64,
 ) -> sqlx::Result<Vec<ChannelMessage>> {
-    let (before_at, before_id) = before.unzip();
-    let rows = sqlx::query_as!(
-        Row,
-        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
-                  m.pinned_at, m.pinned_by,
-                  u.id AS user_id, u.username, u.avatar_url
-           FROM channel_messages m JOIN users u ON u.id = m.author_id
-           WHERE m.channel_id = $1 AND m.thread_id IS NULL
-             AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2, $3::uuid))
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT $4"#,
-        channel,
-        before_at,
-        before_id,
-        limit,
-    )
-    .fetch_all(db)
-    .await?;
+    let rows = message_rows(db, channel, before, limit).await?;
     complete(db, rows).await
+}
+
+/// `messages`' rows. Two queries, not one with an optional cursor, so both
+/// the newest page and an older one walk `channel_messages_page` from
+/// where they start.
+async fn message_rows(
+    db: &PgPool,
+    channel: Uuid,
+    before: Option<(DateTime<Utc>, Uuid)>,
+    limit: i64,
+) -> sqlx::Result<Vec<Row>> {
+    match before {
+        None => {
+            sqlx::query_as!(
+                Row,
+                r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                          m.pinned_at, m.pinned_by,
+                          u.id AS user_id, u.username, u.avatar_url
+                   FROM channel_messages m JOIN users u ON u.id = m.author_id
+                   WHERE m.channel_id = $1 AND m.thread_id IS NULL
+                   ORDER BY m.created_at DESC, m.id DESC
+                   LIMIT $2"#,
+                channel,
+                limit,
+            )
+            .fetch_all(db)
+            .await
+        }
+        Some((before_at, before_id)) => {
+            sqlx::query_as!(
+                Row,
+                r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                          m.pinned_at, m.pinned_by,
+                          u.id AS user_id, u.username, u.avatar_url
+                   FROM channel_messages m JOIN users u ON u.id = m.author_id
+                   WHERE m.channel_id = $1 AND m.thread_id IS NULL AND (m.created_at, m.id) < ($2, $3)
+                   ORDER BY m.created_at DESC, m.id DESC
+                   LIMIT $4"#,
+                channel,
+                before_at,
+                before_id,
+                limit,
+            )
+            .fetch_all(db)
+            .await
+        }
+    }
+}
+
+/// What a chat opens on (`open`).
+#[derive(Debug)]
+pub struct Opened {
+    /// When they'd last read it, before this.
+    pub read_at: Option<DateTime<Utc>>,
+    /// Its newest messages, newest first.
+    pub messages: Vec<ChannelMessage>,
+    /// The thread asked for, as `thread` gives it, if it's there.
+    pub thread: Option<(ChannelMessage, Vec<ChannelMessage>)>,
+}
+
+/// `user`'s view of `channel` as they open it: when they'd last read it,
+/// up to `limit` of its newest messages (as `messages`) and, with
+/// `thread`, that thread (as `thread`). With `mark`, it's read now, and so
+/// is the thread, if there. Two rounds of statements at once: the read, the
+/// page and the thread's rows; then what's on all their messages, and
+/// marking the thread.
+pub async fn open(
+    db: &PgPool,
+    channel: Uuid,
+    user: Uuid,
+    thread: Option<Uuid>,
+    mark: bool,
+    limit: i64,
+) -> sqlx::Result<Opened> {
+    let read = async { if mark { read_and_mark(db, channel, user).await } else { read_at(db, channel, user).await } };
+    let threaded = async {
+        match thread {
+            Some(root) => thread_rows(db, channel, root).await,
+            None => Ok(Vec::new()),
+        }
+    };
+    let (read_at, rows, mut in_thread) = tokio::try_join!(read, message_rows(db, channel, None, limit), threaded)?;
+    // Only a message that isn't a reply has a thread.
+    let found = thread.filter(|root| in_thread.first().is_some_and(|first| first.id == *root));
+    if found.is_none() {
+        in_thread.clear();
+    }
+    let marking = async {
+        match found {
+            Some(root) if mark => mark_thread_read(db, root, user).await,
+            _ => Ok(()),
+        }
+    };
+    let page = rows.len();
+    let (all, ()) = tokio::try_join!(complete(db, rows.into_iter().chain(in_thread).collect()), marking)?;
+    let mut all = all.into_iter();
+    let messages = all.by_ref().take(page).collect();
+    let thread = all.next().map(|root| (root, all.collect()));
+    Ok(Opened { read_at, messages, thread })
 }
 
 /// The most replies a thread shows.
@@ -402,7 +494,17 @@ pub async fn thread(
     channel: Uuid,
     root: Uuid,
 ) -> sqlx::Result<Option<(ChannelMessage, Vec<ChannelMessage>)>> {
-    let rows = sqlx::query_as!(
+    let rows = thread_rows(db, channel, root).await?;
+    let mut all = complete(db, rows).await?.into_iter();
+    match all.next() {
+        Some(first) if first.id == root => Ok(Some((first, all.collect()))),
+        _ => Ok(None),
+    }
+}
+
+/// `thread`'s rows: the message first, if it's there, then its replies.
+async fn thread_rows(db: &PgPool, channel: Uuid, root: Uuid) -> sqlx::Result<Vec<Row>> {
+    sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
                   m.pinned_at, m.pinned_by,
@@ -416,12 +518,7 @@ pub async fn thread(
         THREAD_LIMIT + 1,
     )
     .fetch_all(db)
-    .await?;
-    let mut all = complete(db, rows).await?.into_iter();
-    match all.next() {
-        Some(first) if first.id == root => Ok(Some((first, all.collect()))),
-        _ => Ok(None),
-    }
+    .await
 }
 
 /// How many replies each of `messages` has, when the last came, and who
@@ -591,7 +688,7 @@ async fn follow(
 }
 
 /// Notes that `user` has read `thread` up to now: its replies leave their
-/// inbox.
+/// inbox. As with `mark_read`, only a reply since moves it.
 pub async fn mark_thread_read(db: &PgPool, thread: Uuid, user: Uuid) -> sqlx::Result<()> {
     let mut conn = db.acquire().await?;
     mark_thread_read_in(&mut conn, thread, user).await
@@ -600,7 +697,10 @@ pub async fn mark_thread_read(db: &PgPool, thread: Uuid, user: Uuid) -> sqlx::Re
 async fn mark_thread_read_in(conn: &mut sqlx::PgConnection, thread: Uuid, user: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO thread_reads (user_id, thread_id) VALUES ($1, $2)
-         ON CONFLICT (user_id, thread_id) DO UPDATE SET read_at = now()",
+         ON CONFLICT (user_id, thread_id) DO UPDATE SET read_at = now()
+         WHERE EXISTS (
+             SELECT 1 FROM channel_messages r WHERE r.thread_id = $2 AND r.created_at > thread_reads.read_at
+         )",
         user,
         thread,
     )
@@ -1024,7 +1124,10 @@ pub async fn typing_now(db: &PgPool, channel: Uuid, me: Uuid) -> sqlx::Result<Ve
 }
 
 /// Notes that `user` has read `channel` up to now, for the inbox's busy
-/// channels (`db::inbox::busy_channels`).
+/// channels (`db::inbox::busy_channels`). Once they have, only a message
+/// since moves it: unread counts compare messages' times with it, and
+/// leaving it be when nothing came keeps its trigger (the inbox's notice,
+/// and every badge refetch it sets off) quiet.
 pub async fn mark_read(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
     let mut conn = db.acquire().await?;
     mark_read_in(&mut conn, channel, user).await
@@ -1033,11 +1136,37 @@ pub async fn mark_read(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<(
 async fn mark_read_in(conn: &mut sqlx::PgConnection, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO channel_reads (user_id, channel_id) VALUES ($1, $2)
-         ON CONFLICT (user_id, channel_id) DO UPDATE SET read_at = now()",
+         ON CONFLICT (user_id, channel_id) DO UPDATE SET read_at = now()
+         WHERE EXISTS (
+             SELECT 1 FROM channel_messages m WHERE m.channel_id = $2 AND m.created_at > channel_reads.read_at
+         )",
         user,
         channel,
     )
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// `read_at`, then `mark_read`, in one statement: when they'd last read it
+/// before now.
+async fn read_and_mark(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<Option<DateTime<Utc>>> {
+    // Every part of the statement sees the table as it was before it:
+    // `before` is the last read, not this one.
+    sqlx::query_scalar!(
+        r#"WITH before AS (SELECT read_at FROM channel_reads WHERE user_id = $1 AND channel_id = $2),
+                marked AS (
+                    INSERT INTO channel_reads (user_id, channel_id) VALUES ($1, $2)
+                    ON CONFLICT (user_id, channel_id) DO UPDATE SET read_at = now()
+                    WHERE EXISTS (
+                        SELECT 1 FROM channel_messages m
+                        WHERE m.channel_id = $2 AND m.created_at > channel_reads.read_at
+                    )
+                )
+           SELECT (SELECT read_at FROM before) AS "read_at?""#,
+        user,
+        channel,
+    )
+    .fetch_one(db)
+    .await
 }

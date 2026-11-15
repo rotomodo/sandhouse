@@ -275,6 +275,44 @@ async fn resubscribing_checks_only_whats_new(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_chats_messages_and_typing_are_checked_once(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let state = state(&pool);
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    // Warms the connection: its first use of a type looks it up.
+    gateway::allowed(&state, maya.id, vec![Topic::Channel(general)], &HashSet::new()).await;
+
+    let (one, alone) =
+        crate::statements(gateway::allowed(&state, maya.id, vec![Topic::Channel(general)], &HashSet::new())).await;
+    assert_eq!(one, [Topic::Channel(general)]);
+    let both = vec![Topic::Channel(general), Topic::ChannelTyping(general)];
+    let (allowed, together) = crate::statements(gateway::allowed(&state, maya.id, both.clone(), &HashSet::new())).await;
+    assert_eq!(allowed, both);
+    assert_eq!(together, alone);
+}
+
+#[sqlx::test]
+async fn reading_a_channel_again_with_nothing_new_is_quiet(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = crate::actions::board_with(&pool, maya.id, &[jonah.id]).await;
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
+    let mut listener = listen(&pool).await;
+
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Inbox(jonah.id)]));
+    // Each refetch of an open channel reads it: no badge to fetch again.
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    assert!(heard(&mut listener).await.is_empty());
+    channels::send(&pool, general, maya.id, "And level 4", &[]).await.unwrap().unwrap();
+    heard(&mut listener).await;
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Inbox(jonah.id)]));
+}
+
+#[sqlx::test]
 async fn opening_a_board_and_leaving_it_are_each_said_once(pool: PgPool) {
     let state = state(&pool);
     let maya = user(&pool, "maya").await;

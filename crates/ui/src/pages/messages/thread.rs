@@ -27,7 +27,7 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use models::{
-    channel::ChannelMessage,
+    channel::{ChannelMessage, ChannelThread},
     conversation::{ConversationSummary, Folder},
     user::PublicUser,
 };
@@ -49,16 +49,11 @@ pub fn DirectThread(id: Uuid, thread: Uuid) -> Element {
 #[component]
 fn DirectPage(id: Uuid, thread: Option<Uuid>) -> Element {
     let inbox = use_inbox();
-    let me = inbox.me;
     let loaded = use_cached(
-        id,
-        |id| CacheKey::Channel(*id),
+        (id, thread),
+        |(id, _)| CacheKey::Channel(*id),
         |_| true,
-        move |id| async move {
-            let read_at = api::chats::chat_read_at(id).await.map_err(|err| error_text(&err))?;
-            let messages = api::chats::chat_messages(id, None, None).await.map_err(|err| error_text(&err))?;
-            Ok::<_, String>((me, messages, read_at))
-        },
+        |(id, thread)| async move { api::chats::open_chat(id, thread).await.map_err(|err| error_text(&err)) },
     )?;
     let stale = loaded.stale;
 
@@ -81,8 +76,16 @@ fn DirectPage(id: Uuid, thread: Option<Uuid>) -> Element {
 
     match (&loaded.result, &summary) {
         // Keyed, so moving to another chat starts fresh.
-        (Some(Ok((_, messages, read_at))), Ok(summary)) => keyed(rsx! {
-            DirectView { key: "{id}", summary: summary.clone(), newest_first: messages.clone(), read_at: *read_at, stale, thread }
+        (Some(Ok(opened)), Ok(summary)) => keyed(rsx! {
+            DirectView {
+                key: "{id}",
+                summary: summary.clone(),
+                newest_first: opened.messages.clone(),
+                read_at: opened.read_at,
+                opened_thread: opened.thread.clone(),
+                stale,
+                thread,
+            }
         }),
         (Some(Err(err)), _) | (_, Err(err)) => rsx! {
             div { class: "dm-placeholder",
@@ -99,6 +102,7 @@ fn DirectView(
     summary: ConversationSummary,
     newest_first: Vec<ChannelMessage>,
     read_at: Option<DateTime<Utc>>,
+    opened_thread: Option<ChannelThread>,
     stale: bool,
     thread: Option<Uuid>,
 ) -> Element {
@@ -208,6 +212,7 @@ fn DirectView(
             read_at,
             stale,
             thread,
+            opened_thread,
             start,
             banner,
         }
