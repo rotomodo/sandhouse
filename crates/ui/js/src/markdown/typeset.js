@@ -3,10 +3,9 @@
 // (editor.js). KaTeX (math.js) is only fetched once there's an equation.
 // `done` runs once they're set, if any were. Each span is marked
 // `data-md-math` when it's taken, and `data-md-math="set"` once KaTeX has
-// had its go (`TYPESETTING` finds those still waiting).
+// had its go.
 
 const NEW = ".md-math:not([data-md-math])";
-export const TYPESETTING = '.md-math[data-md-math=""]';
 
 let math = null;
 const loadMath = () => (math ||= import("./math.js"));

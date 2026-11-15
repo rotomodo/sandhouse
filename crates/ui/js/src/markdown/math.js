@@ -46,15 +46,17 @@ function addStyles() {
   document.head.append(style);
 }
 
-// The faces nearly every equation uses, loaded before the first one's
-// swapped in, so it doesn't go blank while they come (KaTeX's faces are
-// `font-display: block`). The rest load as an equation needs them.
+// Every one of KaTeX's faces (~300 KB of woff2), loaded before the first
+// equation is set, so none goes blank while its font comes (they're
+// `font-display: block`) or moves once it has: a `\mathcal` sets as it
+// stays, the same as an `x`. Loaded once, as the app starts (editor.js
+// `preload`).
 let fontsReady = null;
 export function ready() {
   if (!fontsReady) {
     addStyles();
-    const faces = ["1em KaTeX_Main", "italic 1em KaTeX_Math", "1em KaTeX_Size1", "1em KaTeX_AMS"];
-    fontsReady = Promise.all(faces.map((face) => document.fonts.load(face))).catch(() => {});
+    const faces = [...document.fonts].filter((face) => face.family.replace(/["']/g, "").startsWith("KaTeX_"));
+    fontsReady = Promise.all(faces.map((face) => face.load().catch(() => {}))).then(() => {});
   }
   return fontsReady;
 }

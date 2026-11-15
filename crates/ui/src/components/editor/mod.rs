@@ -75,7 +75,7 @@ pub fn LiveEditor(
     #[props(default)]
     on_change: EventHandler<String>,
     #[props(default)] on_leave: EventHandler<()>,
-    /// A wiki's `[[links]]` (see `WikiMarkdown`); `None` outside wikis.
+    /// A wiki's `[[links]]` (`models::wiki::link_table`); `None` outside wikis.
     #[props(default)]
     wiki_links: Option<Vec<(String, String)>>,
     /// What it says empty; blank, the placeholder.

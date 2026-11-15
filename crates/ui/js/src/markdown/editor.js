@@ -44,7 +44,7 @@ import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
-import { findLanguage } from "./code.js";
+import { codeLanguages, findLanguage } from "./code.js";
 import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
 import { typesetWithin } from "./typeset.js";
 import { nextNumber, renumber } from "./lists.js";
@@ -125,13 +125,19 @@ const WikiSyntax = {
 };
 
 // A code block's language, from its fence (```python): parsed inside it,
-// for highlighting. Each one's fetched the first time it's needed
-// (code.js), and the block parsed again once it's come, as
-// `@codemirror/lang-markdown` does.
+// for highlighting. All of them are loaded as the app starts (`preload`);
+// one needed sooner is fetched then, the block parsed again once it's
+// come, as `@codemirror/lang-markdown` does, and the editor counts as
+// still drawing meanwhile (`languagesLoading`).
+const languagesLoading = new Set();
 function codeParser(info) {
   const desc = findLanguage(info);
   if (!desc) return null;
-  return desc.support ? desc.support.language.parser : ParseContext.getSkippingParser(desc.load());
+  if (desc.support) return desc.support.language.parser;
+  const loading = desc.load();
+  languagesLoading.add(loading);
+  loading.catch(() => {}).finally(() => languagesLoading.delete(loading));
+  return ParseContext.getSkippingParser(loading);
 }
 
 // GFM (tables, strikethrough, task lists) and the above, without
@@ -244,7 +250,7 @@ function sizePictures(el) {
   }
 }
 
-// What the app rendered for a piece of Markdown: an equation, a picture, a
+// A piece of Markdown as the app's renderer has it: a picture, a
 // link to something on the board. A link in it follows as any link showing
 // as one does (links.js); any other click puts the cursor in it, which
 // shows its Markdown to change.
@@ -320,24 +326,32 @@ function loadCore() {
   })());
 }
 
-// Has what the editor draws with loaded, so the first editor opened is
-// drawn at once: the app calls it soon after it starts (and keeps it).
+// Has everything the editor draws with loaded and kept, so every editor
+// opened is drawn whole at once, whatever's in it: its Rust and KaTeX with
+// all its fonts first (most pages need them), then the diagram drawer and
+// every code language. The app calls it soon after it starts.
 export function preload() {
-  return Promise.all([loadMath().catch(() => {}), loadCore().catch(() => {})]);
+  const first = Promise.all([loadMath().catch(() => {}), loadCore().catch(() => {})]);
+  return first.then(() =>
+    Promise.all([loadMermaid().catch(() => {}), ...codeLanguages.map((desc) => desc.load().catch(() => {}))]),
+  );
 }
 
-// A Mermaid diagram, drawn (mermaid.js, loaded the first time one shows),
-// in place of its code block; or, if it can't be, its code and why.
-// Clicking it puts the cursor in it, which shows the code to change.
+// Whether something an editor's drawing needs is still loading (only before
+// `preload`'s done): it shows once it isn't, so never drawn one way and then
+// another.
+const stillLoading = () =>
+  (coreLoading && !core) || (mathLoading && !math) || (mermaidLoading && !mermaid) || languagesLoading.size > 0;
+
+// A Mermaid diagram, drawn (mermaid.js) in place of its code block; or, if
+// it can't be, its code and why. Clicking it puts the cursor in it, which
+// shows the code to change. Each one's drawn once (mermaid.js keeps them).
 let mermaid = null;
 let mermaidLoading = null;
-function loadMermaid(store) {
-  if (!mermaidLoading) {
-    mermaidLoading = import("./mermaid.js").then((mod) => {
-      mermaid = mod;
-    });
-  }
-  mermaidLoading.then(() => store.redraw?.()).catch(() => {});
+function loadMermaid() {
+  return (mermaidLoading ||= import("./mermaid.js").then((mod) => {
+    mermaid = mod;
+  }));
 }
 
 class MermaidWidget extends WidgetType {
@@ -460,8 +474,8 @@ function decorate(state, store) {
     const deco = Decoration.replace({ widget: new RenderedWidget(html, whole, store), block: whole });
     return replace(from, to, deco);
   };
-  // `from..to` shown as the app renders `src`, once it has; until then, or
-  // with the cursor in it, as itself.
+  // `from..to` shown as the app's renderer has `src` (its Rust, here); as
+  // itself until that's loaded, or with the cursor in it.
   const rendered = (from, to, src, block) => {
     const html = store.rendered(src);
     return html != null && shown(from, to, html, block);
@@ -602,7 +616,7 @@ function decorate(state, store) {
 }
 
 // A ```mermaid block, not nested in anything and the cursor not in it:
-// drawn, once mermaid.js is here (it's sent for until then).
+// drawn, once mermaid.js is here (`preload`; sent for if it isn't yet).
 function mermaidBlock(block, doc, at, replace, store) {
   const info = block.getChild("CodeInfo");
   if (!info || !/^mermaid$/i.test(doc.sliceString(info.from, info.to))) return false;
@@ -610,7 +624,7 @@ function mermaidBlock(block, doc, at, replace, store) {
   const last = doc.lineAt(block.to);
   if (block.from !== first.from || block.to !== last.to || at.onLines(block.from, block.to)) return false;
   if (!mermaid) {
-    loadMermaid(store);
+    loadMermaid().then(() => store.redraw?.()).catch(() => {});
     return false;
   }
   const code = block.getChild("CodeText");
@@ -1259,7 +1273,8 @@ export function mountMarkdown(parent, options = {}) {
   };
   const store = {
     wiki: toWiki(options.wiki),
-    // Bumped as renders come in, for the grids' cells.
+    // Bumped on each redraw (links' titles or the wiki changed), for the
+    // grids' cells to render again.
     version: 0,
     // The grids on screen, by where their table starts.
     tables: new Map(),
@@ -1516,12 +1531,12 @@ export function mountMarkdown(parent, options = {}) {
   installFind();
 
   const handle = {
-    // Whether it's drawn as it'll stay: what it draws with (KaTeX, its
-    // Rust) is in, which `preload` has seen to unless it opened very soon
-    // after the app. Links whose titles are still coming from the server
-    // don't count: they show their own words meanwhile.
+    // Whether it's drawn as it'll stay: what it draws with is in, which
+    // `preload` has seen to unless it opened very soon after the app.
+    // Links whose titles are still coming from the server don't count:
+    // they show their own words meanwhile.
     isSettled() {
-      return destroyed || !((coreLoading && !core) || (mathLoading && !math));
+      return destroyed || !stillLoading();
     },
     // Resolves once it's settled (`isSettled`), or after `ms` at most.
     settled(ms) {

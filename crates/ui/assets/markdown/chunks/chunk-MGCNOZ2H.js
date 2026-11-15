@@ -1,1 +1,0 @@
-var o=".md-math:not([data-md-math])";var s=null,m=()=>s||=import("./math-2OPED76O.js");function h(e,n){let a=[...e.querySelectorAll(o)];if(a.length){for(let t of a)t.setAttribute("data-md-math","");m().then(t=>t.typeset(a)).then(()=>n?.()).catch(()=>{}).finally(()=>{for(let t of a)t.setAttribute("data-md-math","set")})}}export{h as a};
