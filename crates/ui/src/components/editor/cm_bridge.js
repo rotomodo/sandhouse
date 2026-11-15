@@ -3,7 +3,7 @@
 // and passes messages between it and Rust, which owns the text. Like the
 // LaTeX space's bridge (pages/board/latex/bridge.js).
 //
-// Rust sends { t: "init", mount, base, text, rev, placeholder, wiki }
+// Rust sends { t: "init", mount, base, text, rev, readOnly, placeholder, wiki }
 // first, then:
 //   offer     { seq, rev, changes }: others' changes to the text as of
 //             `rev` (text_sync.rs). Taken in if the editor's still at
@@ -11,6 +11,7 @@
 //             and Rust offers again.
 //   reset     { text, rev }: start over from `text`, typing not sent
 //             dropped
+//   readonly  { on }: whether it can be typed in
 //   rendered  { items: [{ key, html }] }: what a render asked for
 //   flush     forget what's been rendered (links' titles came in)
 //   wiki      { links: [[titleKey, href], …] | null }
@@ -21,7 +22,8 @@
 //   start     put the cursor at the top
 //   destroy
 // and hears back:
-//   ready     the editor's in its box, its first look in: show it
+//   mounted   the editor's in its box (out of sight until `ready`)
+//   ready     its first look is in: show it
 //   typed     { rev, changes }: typing since the last, as changes to the
 //             text at `rev` ([from, to, insert] each, UTF-16 units)
 //   shown     { seq } an offer the editor took in
@@ -72,6 +74,7 @@ let rev = init.rev || 0;
 const editor = mod.mountMarkdown(el, {
   text: init.text,
   placeholder: init.placeholder,
+  readOnly: init.readOnly,
   onChanges: (changes) => {
     send({ t: "typed", rev, changes });
     rev += 1;
@@ -89,6 +92,7 @@ const editor = mod.mountMarkdown(el, {
 // Ready (and shown) once its first look is in, so it doesn't show half
 // drawn and then change: what Rust renders for it comes through the loop
 // below meanwhile.
+send({ t: "mounted" });
 editor.settled(SETTLE_MS).then(() => send({ t: "ready" }));
 
 while (true) {
@@ -102,6 +106,8 @@ while (true) {
     if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
     rev += 1;
     send({ t: "shown", seq: msg.seq });
+  } else if (msg.t === "readonly") {
+    editor.setReadOnly(msg.on);
   } else if (msg.t === "reset") {
     editor.setText(msg.text);
     rev = msg.rev;

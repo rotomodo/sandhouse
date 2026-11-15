@@ -1058,6 +1058,21 @@ const theme = EditorView.theme({
 
 const external = Annotation.define();
 
+// What the app rendered for pieces of Markdown (equations, pictures,
+// links to things on the board), by source: kept for every editor this
+// page opens, so going back to a page, or to one with the same pieces,
+// shows them at once instead of waiting on the app again. Only links to
+// things depend on more than their source (the things' titles), so only
+// they go when titles change (`clearRendered`). The oldest go past
+// `MAX_RENDERED`.
+const MAX_RENDERED = 2000;
+const rendered = new Map();
+function keep(key, html) {
+  rendered.delete(key);
+  rendered.set(key, html);
+  if (rendered.size > MAX_RENDERED) rendered.delete(rendered.keys().next().value);
+}
+
 // Mounts the editor in `parent`. Options:
 //   text         the Markdown to start with
 //   readOnly     whether it can be changed
@@ -1099,9 +1114,10 @@ export function mountMarkdown(parent, options = {}) {
   let destroyed = false;
   let view = null;
 
-  // What the app has rendered, by source; what's been asked for and not
-  // come yet; and what to ask for next, sent together.
-  const cache = new Map();
+  // What the app has rendered, by source (shared by every editor: see
+  // `rendered`); what's been asked for and not come yet; and what to ask
+  // for next, sent together.
+  const cache = rendered;
   const asked = new Set();
   let wanted = [];
   // Table changes sent to the app, by key, until they come back.
@@ -1377,7 +1393,7 @@ export function mountMarkdown(parent, options = {}) {
     setRendered(items) {
       if (destroyed) return;
       for (const { key, html } of items || []) {
-        cache.set(key, String(html ?? ""));
+        keep(key, String(html ?? ""));
         asked.delete(key);
       }
       redraw();
@@ -1386,7 +1402,9 @@ export function mountMarkdown(parent, options = {}) {
     // changed.
     clearRendered() {
       if (destroyed) return;
-      cache.clear();
+      for (const key of [...cache.keys()]) {
+        if (key.includes("item:")) cache.delete(key);
+      }
       asked.clear();
       redraw();
     },

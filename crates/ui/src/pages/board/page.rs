@@ -249,7 +249,6 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let status = docs.status(board, page_id);
     let failed = problem.is_some() || status == crate::device_docs::SaveStatus::NotSent;
     let status = status.line(problem.as_deref(), can_edit);
-    let ready = (text.ready)();
     let source = text.shown.read().clone();
     let mid = trail.len().saturating_sub(1);
 
@@ -462,8 +461,9 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                     LiveEditor {
                         id: BODY_ID,
                         source,
-                        // Read only until its document's loaded.
-                        editable: can_edit && ready,
+                        // The editor from the start, read only until its
+                        // document's open, so the text never changes look.
+                        editable: can_edit,
                         wiki_links: is_wiki.then(|| links.clone()),
                         empty: "Nothing's been written here yet.",
                         start: to_body,

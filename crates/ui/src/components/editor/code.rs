@@ -62,9 +62,11 @@ pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folde
 /// milliseconds; and the longest search it keeps open for.
 const LINK_SEARCH_MS: u32 = 150;
 const MAX_LINK_SEARCH: usize = 80;
-/// How long the editor can take to load, in milliseconds, before the text
-/// shows as it reads meanwhile. Sooner, it would show twice, one look
-/// after the other.
+/// How long the editor waits for its first look to come in (equations,
+/// pictures and links' titles drawn), in milliseconds, before it shows as
+/// it is. Only if it hasn't even loaded by then does the text show as it
+/// reads meanwhile: that's another renderer, with its own spacing, so the
+/// text would move when the editor took over.
 const SLOW_LOAD_MS: u32 = 1000;
 
 /// What the bridge is told.
@@ -77,6 +79,9 @@ enum ToJs<'a> {
         text: &'a str,
         /// The text's rev (`text_sync`): what its first typing is at.
         rev: u64,
+        /// Not to be typed in yet (a shared text still opening).
+        #[serde(rename = "readOnly")]
+        read_only: bool,
         placeholder: &'a str,
         wiki: Option<&'a [(String, String)]>,
         /// The table menu: `[slug, label]` each.
@@ -88,6 +93,11 @@ enum ToJs<'a> {
         seq: u64,
         rev: u64,
         changes: &'a [Change],
+    },
+    /// Whether it can be typed in.
+    #[serde(rename = "readonly")]
+    ReadOnly {
+        on: bool,
     },
     /// The text to start over from, at `rev`, dropping typing not sent.
     Reset {
@@ -144,6 +154,8 @@ struct ToRender {
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 enum FromJs {
+    /// In its box (not yet showing: `Ready`).
+    Mounted,
     Ready,
     /// Typing since the last, as changes to the text at `rev`.
     Typed {
@@ -218,8 +230,12 @@ pub(super) fn CodeEditor(
     // The token `shared.attach` gave, to detach with.
     let mut attached = use_signal(|| 0u64);
     let mut ready = use_signal(|| false);
+    // In its box, if not showing yet.
+    let mut mounted = use_signal(|| false);
     // Still not ready after `SLOW_LOAD_MS`.
     let mut slow = use_signal(|| false);
+    // Shared, it can't be typed in until the text's open.
+    let read_only = shared.is_some_and(|shared| !(shared.ready)());
     use_hook(|| {
         spawn(async move {
             sleep(SLOW_LOAD_MS).await;
@@ -276,6 +292,7 @@ pub(super) fn CodeEditor(
                 base: MODULES.to_string(),
                 text: &text,
                 rev: at,
+                read_only,
                 placeholder: PLACEHOLDER,
                 wiki: wiki.as_deref(),
                 ops: TABLE_OPS
@@ -292,6 +309,7 @@ pub(super) fn CodeEditor(
                 let mut eval = eval;
                 while let Ok(msg) = eval.recv::<FromJs>().await {
                     match msg {
+                        FromJs::Mounted => mounted.set(true),
                         FromJs::Ready => ready.set(true),
                         FromJs::Typed { rev: at, changes } => match shared {
                             Some(shared) => shared.typed(at, changes),
@@ -438,6 +456,18 @@ pub(super) fn CodeEditor(
         }
     }));
 
+    // Typing allowed once a shared text is open.
+    let was_read_only = use_hook(|| CopyValue::new(read_only));
+    use_effect(use_reactive!(|read_only| {
+        let mut was = was_read_only;
+        if *was.peek() != read_only {
+            was.set(read_only);
+            if let Some(js) = *js.peek() {
+                let _ = js.send(ToJs::ReadOnly { on: read_only });
+            }
+        }
+    }));
+
     // Links' titles came in or changed: rendered again.
     use_effect(use_reactive!(|items| {
         if *items_now.peek() != items {
@@ -509,19 +539,21 @@ pub(super) fn CodeEditor(
     rsx! {
         div { id: "{id}", class: "le le-code",
             // CodeMirror's, run by the bridge; never by Dioxus. Out of
-            // sight until it's ready, but laid out, so it can draw itself
-            // and the page keeps its height; out of the way, too, if the
-            // text shows meanwhile.
+            // sight until its first look is in (or that's slow and it's
+            // in its box: then as it is), but laid out, so it can draw
+            // itself and the page keeps its height; out of the way, too, if
+            // the text shows meanwhile.
             div {
                 id: "{mount}",
-                class: match (ready(), slow()) {
+                class: match (ready() || (slow() && mounted()), slow()) {
                     (true, _) => "le-code-mount markdown",
                     (false, false) => "le-code-mount le-code-waiting markdown",
                     (false, true) => "le-code-mount le-code-waiting le-code-behind markdown",
                 },
             }
-            // Slow to load: the text as it reads, until it's in.
-            if !ready() && slow() {
+            // Not even loaded after a while: the text as it reads, until
+            // it's in.
+            if !ready() && !mounted() && slow() {
                 match wiki_links {
                     Some(links) => rsx! { WikiMarkdown { source: source.clone(), links, empty: PLACEHOLDER } },
                     None => rsx! { Markdown { source: source.clone(), empty: PLACEHOLDER } },

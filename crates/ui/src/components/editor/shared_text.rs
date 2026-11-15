@@ -57,16 +57,21 @@ pub(crate) struct SharedText {
 
 /// `of` on `board`, shown as `text` until it's open. It opens as soon as
 /// its document is on the device: the editor's screen keeps that pulled
-/// (`use_doc`).
+/// (`use_doc`). Already there, it's open from the first render, so the
+/// editor never starts on something else (the text read-only, a moment
+/// before; in the apps that showed).
 pub(crate) fn use_shared_text(board: Uuid, of: Option<DocOf>, text: &str, hooks: Hooks) -> SharedText {
-    let text = text.to_owned();
+    let docs = use_device_docs();
+    let sync = use_signal(|| {
+        of.and_then(|of| docs.peek_doc(board, of.doc(), |doc| DocSync::open(doc, of.text_at())).flatten())
+    });
     let shared = SharedText {
         board,
-        docs: use_device_docs(),
+        docs,
         of: use_signal(|| of),
-        sync: use_signal(|| None),
-        shown: use_signal(|| text),
-        ready: use_signal(|| false),
+        sync,
+        shown: use_signal(|| sync.peek().as_ref().map_or_else(|| text.to_owned(), |sync| sync.text().to_owned())),
+        ready: use_signal(|| sync.peek().is_some()),
         error: use_signal(|| None),
         hooks: use_hook(|| CopyValue::new((0, hooks))),
     };
