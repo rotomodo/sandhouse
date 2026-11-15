@@ -18,6 +18,11 @@ second doc of a new kind shows up.
     commit, instead of every client pulling the board; with diagrams,
     and how far `NOTIFY` and then Redis take it. Built on the
     `doc-stream` branch.
+  - [Leaving Dioxus](plans/client-migration.md): SolidJS (web), SwiftUI
+    (iOS, macOS) and GPUI (Windows, Linux) clients over the same server;
+    `shared/` TOML generated into each client, a Rust core without I/O,
+    an OpenAPI-described `/api/v2`, the order of the work and how to run
+    it on few tokens.
 
 - `guides/`: step-by-step checklists for recurring changes.
   - [The workspace](guides/workspace.md): the crates (`models`,
