@@ -282,6 +282,13 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-flash .st-side-drawing { width: 100%; height: calc(var(--st-card-h) * 0.55); }
 .st-flash-front .markdown { font-size: 1.5rem; font-weight: 600; line-height: 1.35; }
 .st-flash-flipped .st-flash-front .markdown { font-size: var(--fs-lg); color: var(--muted); font-weight: 500; }
+/* The open card is drawn by the editor (`CardSide`), sized by --le-size. */
+.st-flash .le { width: 100%; }
+.st-flash-front .le { --le-size: 1.5rem; }
+.st-flash-flipped .st-flash-front .le { --le-size: var(--fs-lg); }
+.st-flash-flipped .st-flash-front .cm-editor { color: var(--muted); }
+.st-flash-back .le { --le-size: 1.25rem; }
+.st-flash .le-code :is(.cm-md-hang, .cm-md-codeblock, .cm-md-quote, .cm-md-table) { text-align: left; }
 .st-flash-flipped .st-flash-front .st-side-drawing { height: calc(var(--st-card-h) * 0.3); opacity: 0.7; }
 .st-flash-rule { width: 48px; height: 2px; border-radius: 1px; background: var(--border-strong); }
 .st-flash-back .markdown { font-size: 1.25rem; line-height: 1.45; }
@@ -538,6 +545,7 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   .st-session { padding: 20px 16px 48px; }
   .st-flash { min-height: 220px; padding: 24px 18px; }
   .st-flash-front .markdown { font-size: 1.25rem; }
+  .st-flash-front .le { --le-size: 1.25rem; }
   .st-choices { grid-template-columns: 1fr; }
   .st-answers .button { flex: 1; min-width: 0; }
   .st-answers .st-step { flex: none; }

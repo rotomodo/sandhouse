@@ -202,10 +202,10 @@ fn Studying(deck: Deck, all: bool) -> Element {
                         let _ = event.set_focus(true).await;
                     },
                     onkeydown: flip_keys,
-                    CardSide { text: card.front.clone(), diagram: card.front_diagram.clone(), class: "st-flash-front" }
+                    CardSide { text: card.front.clone(), diagram: card.front_diagram.clone(), class: "st-flash-front", editor: "studied-front" }
                     if flipped() {
                         span { class: "st-flash-rule", "aria-hidden": "true" }
-                        CardSide { text: card.back.clone(), diagram: card.back_diagram.clone(), class: "st-flash-back" }
+                        CardSide { text: card.back.clone(), diagram: card.back_diagram.clone(), class: "st-flash-back", editor: "studied-back" }
                     } else {
                         span { class: "st-flash-hint", Icon { paths: icon::FLIP, size: 14 } "Click or press Space to flip, ← → for other cards" }
                     }

@@ -253,7 +253,7 @@ fn QuizRun(deck: Deck, #[props(default)] quiz: Option<Quiz>) -> Element {
                     span { class: "st-bar-fill", style: "width: {at() * 100 / total}%;" }
                 }
                 div { class: "st-flash st-question",
-                    CardSide { text: question.prompt.clone(), diagram: question.prompt_diagram.clone(), class: "st-flash-front" }
+                    CardSide { text: question.prompt.clone(), diagram: question.prompt_diagram.clone(), class: "st-flash-front", editor: "quiz-prompt" }
                 }
                 if typing_now {
                     form { class: "st-typed", onsubmit: check_typed,
