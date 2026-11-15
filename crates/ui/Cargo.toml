@@ -63,6 +63,7 @@ desktop = [
 [dependencies]
 models = { package = "ant-models", path = "../models" }
 api = { package = "ant-api", path = "../api" }
+markdown = { package = "ant-markdown", path = "../markdown" }
 
 chrono.workspace = true
 dioxus = { workspace = true, features = ["fullstack"] }

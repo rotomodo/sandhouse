@@ -5,10 +5,11 @@
 // `## ` makes the line a heading there and then.
 //
 // Equations (`$…$`, `$$…$$`), pictures and links to other things on the
-// board (`[](item:…)`) show rendered while the cursor's elsewhere: the app
-// renders them (`onRender`, answered with `setRendered`), the same way it
-// renders a page for reading, and they're kept here once it has. A task's
-// `[ ]` is a checkbox to tick, and in a wiki `[[Page title]]` is a link.
+// board (`[](item:…)`) show rendered while the cursor's elsewhere, drawn
+// with their line: equations by KaTeX (math.js), the rest by the app's own
+// Markdown renderer in Rust, as wasm here (`crates/editor-core`, loaded
+// with KaTeX by `preload`), called directly. A task's `[ ]` is a checkbox
+// to tick, and in a wiki `[[Page title]]` is a link.
 //
 // Bundled to crates/ui/assets/markdown/editor.js; the Dioxus UI loads it
 // through components/editor/cm_bridge.js and drives it through the handle
@@ -261,10 +262,24 @@ function setMath(src, display) {
   return mathSet.get(src);
 }
 
+// The editor's Rust (`crates/editor-core`, wasm beside this file in
+// core/): its pictures, links to other things and table changes, answered
+// in the same call. Loaded once, as KaTeX is.
+let core = null;
+let coreLoading = null;
+function loadCore() {
+  return (coreLoading ||= (async () => {
+    const dir = new URL("./core/", import.meta.url);
+    const mod = await import(new URL("ant_editor_core.js", dir).href);
+    await mod.default({ module_or_path: new URL("ant_editor_core_bg.wasm", dir) });
+    core = mod;
+  })());
+}
+
 // Has what the editor draws with loaded, so the first editor opened is
 // drawn at once: the app calls it soon after it starts (and keeps it).
 export function preload() {
-  return loadMath().catch(() => {});
+  return Promise.all([loadMath().catch(() => {}), loadCore().catch(() => {})]);
 }
 
 // A Mermaid diagram, drawn (mermaid.js, loaded the first time one shows),
@@ -1102,12 +1117,11 @@ const theme = EditorView.theme({
 
 const external = Annotation.define();
 
-// What the app rendered for pieces of Markdown (equations, pictures,
-// links to things on the board), by source: kept for every editor this
-// page opens, so going back to a page, or to one with the same pieces,
-// shows them at once instead of waiting on the app again. Only links to
-// things depend on more than their source (the things' titles), so only
-// they go when titles change (`clearRendered`). The oldest go past
+// Pieces of Markdown rendered (pictures; equations are in `mathSet`), by
+// source: kept for every editor this page opens, so going back to a page,
+// or to one with the same pieces, doesn't render them again. Links to
+// other things depend on who's reading (their titles), so each editor
+// keeps those itself (`mountMarkdown`'s `own`). The oldest go past
 // `MAX_RENDERED`.
 const MAX_RENDERED = 2000;
 const rendered = new Map();
@@ -1128,28 +1142,25 @@ function keep(key, html) {
 //                   each (shared/text.js `Typing`): never what the app put
 //                   in (applyChanges, setText)
 //   onBlur()        focus left the editor
-//   onRender([{ key, src }])  Markdown to render (equations, pictures,
-//                   links to things on the board); answer with setRendered
+//   items        its links to other things, as the app has them looked
+//                up (`markdown::ItemLinks`); null, as their words. Later
+//                ones with setItems
 //   onOpen(href)    a link to follow (Ctrl/Cmd+click); not `#anchor`s,
 //                   which go to their heading here
 //   anchors      the headings' anchors, in order (`models::wiki::headings`):
 //                what `#anchor` links and `goto` go to
 //   ops          [[slug, label], …]: the table menu
-//   onTable({ key, src, op, row, col, to })  a change to a table for the
-//                   app to make; answer with tableDone
 //   onAsk(msg)      a question for the app about a menu (menu.js), with a
 //                   `seq` to answer with answer(seq, value)
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
-// Returns { settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setRendered, clearRendered,
-// setWiki, setAnchors, goto, tableDone, answer, insertPicture, focusStart, focus, destroy }.
+// Returns { settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setItems,
+// setWiki, setAnchors, goto, answer, insertPicture, focusStart, focus, destroy }.
 // `parent.shGoto(anchor)` is `goto`, for the reader's "On this page".
 export function mountMarkdown(parent, options = {}) {
   let onChanges = options.onChanges || null;
   let onBlur = options.onBlur || null;
-  let onRender = options.onRender || null;
   let onOpen = options.onOpen || null;
-  let onTable = options.onTable || null;
   let onAsk = options.onAsk || null;
   let onPicture = options.onPicture || null;
   // Questions for the app, by seq, until it answers.
@@ -1162,15 +1173,18 @@ export function mountMarkdown(parent, options = {}) {
   let destroyed = false;
   let view = null;
 
-  // What the app has rendered, by source (shared by every editor: see
-  // `rendered`); what's been asked for and not come yet; and what to ask
-  // for next, sent together.
-  const cache = rendered;
-  const asked = new Set();
-  let wanted = [];
-  // Table changes sent to the app, by key, until they come back.
-  const tableAsks = new Map();
-  let nextAsk = 0;
+  // Its pieces' renderer, with its links to other things; and those links,
+  // rendered (pictures go in `rendered`, shared).
+  const own = new Map();
+  let pieces = null;
+  let items = options.items ?? null;
+  const renderer = () => {
+    if (!pieces && core) {
+      pieces = new core.Pieces();
+      pieces.setItems(items == null ? null : JSON.stringify(items));
+    }
+    return pieces;
+  };
   const store = {
     wiki: toWiki(options.wiki),
     // Bumped as renders come in, for the grids' cells.
@@ -1178,24 +1192,36 @@ export function mountMarkdown(parent, options = {}) {
     // The grids on screen, by where their table starts.
     tables: new Map(),
     ops: Array.isArray(options.ops) ? options.ops : [],
+    // A change to a table (table.js), made at once: its new Markdown and
+    // the cell to go to.
     tableOp(request) {
-      const key = String(++nextAsk);
-      tableAsks.set(key, request);
-      if (onTable) onTable({ key, ...request });
+      if (!core || destroyed) return;
+      const { src, op, row, col, to } = request;
+      const done = core.tableOp(src, op, row, col, to ?? undefined);
+      if (done == null) return;
+      const [markdown, toRow, toCol] = JSON.parse(done);
+      applyTableOp(view, store, request, markdown, toRow, toCol);
     },
     // A table as its Markdown: the cursor into it, which shows it so.
     asMarkdown(from) {
       view.dispatch({ selection: { anchor: from } });
       view.focus();
     },
+    // `src` as HTML, now; null only until the editor's Rust has loaded
+    // (an editor opened before `preload` was done), drawn again then.
     rendered(src) {
-      if (cache.has(src)) return cache.get(src);
-      if (!asked.has(src)) {
-        asked.add(src);
-        if (!wanted.length) queueMicrotask(sendWanted);
-        wanted.push(src);
+      const linked = src.includes("item:");
+      const kept = linked ? own.get(src) : rendered.get(src);
+      if (kept != null) return kept;
+      const by = renderer();
+      if (!by) {
+        loadCore().then(() => store.redraw?.()).catch(() => {});
+        return null;
       }
-      return null;
+      const html = by.render(src);
+      if (linked) own.set(src, html);
+      else keep(src, html);
+      return html;
     },
     ask(msg) {
       return new Promise((resolve) => {
@@ -1244,11 +1270,6 @@ export function mountMarkdown(parent, options = {}) {
         onOpen(href);
       }
     },
-  };
-  const sendWanted = () => {
-    const items = wanted.map((src) => ({ key: src, src }));
-    wanted = [];
-    if (items.length && onRender) onRender(items);
   };
   // Scrolls the heading with `anchor` (one of `store.anchors`) to the top,
   // clear of what's sticky up there (the CSS `--wr-sticky` in a reader):
@@ -1427,7 +1448,7 @@ export function mountMarkdown(parent, options = {}) {
     settled(ms) {
       const until = performance.now() + ms;
       const busy = () =>
-        asked.size || wanted.length || (mathLoading && !math) || parent.querySelector(`${TYPESETTING}, .item-pending`);
+        (coreLoading && !core) || (mathLoading && !math) || parent.querySelector(`${TYPESETTING}, .item-pending`);
       return new Promise((resolve) => {
         const check = () => (destroyed || !busy() || performance.now() >= until ? resolve() : setTimeout(check, 16));
         check();
@@ -1479,31 +1500,14 @@ export function mountMarkdown(parent, options = {}) {
       store.anchors = Array.isArray(list) ? list : [];
     },
     goto,
-    // [{ key, html }]: what onRender asked for, rendered.
-    setRendered(items) {
+    // Its links to other things, as the app has them looked up now
+    // (`markdown::ItemLinks`, or null: as their words): they're drawn again.
+    setItems(list) {
       if (destroyed) return;
-      for (const { key, html } of items || []) {
-        keep(key, String(html ?? ""));
-        asked.delete(key);
-      }
+      items = list ?? null;
+      pieces?.setItems(items == null ? null : JSON.stringify(items));
+      own.clear();
       redraw();
-    },
-    // Forgets what's been rendered, to ask again: links' titles came in or
-    // changed.
-    clearRendered() {
-      if (destroyed) return;
-      for (const key of [...cache.keys()]) {
-        if (key.includes("item:")) cache.delete(key);
-      }
-      asked.clear();
-      redraw();
-    },
-    // A table change the app made: its new Markdown, and the cell to go to.
-    tableDone(key, src, row, col) {
-      if (destroyed) return;
-      const request = tableAsks.get(String(key));
-      tableAsks.delete(String(key));
-      if (request) applyTableOp(view, store, request, String(src ?? ""), row, col);
     },
     // What the app answered to question `seq`.
     answer(seq, value) {
@@ -1546,7 +1550,9 @@ export function mountMarkdown(parent, options = {}) {
       if (destroyed) return;
       flush();
       destroyed = true;
-      onChanges = onBlur = onRender = onOpen = onTable = onAsk = onPicture = null;
+      onChanges = onBlur = onOpen = onAsk = onPicture = null;
+      pieces?.free();
+      pieces = null;
       if (parent.shGoto === goto) delete parent.shGoto;
       menus.close();
       answers.clear();

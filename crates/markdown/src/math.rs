@@ -47,17 +47,74 @@ pub fn to_mathml(tex: &str, display: bool) -> String {
 
 /// The MathML elements kept; any other tag becomes text.
 const ELEMENTS: &[&str] = &[
-    "math", "mi", "mn", "mo", "ms", "mtext", "mspace", "mrow", "mfrac", "msqrt", "mroot", "mstyle", "mpadded",
-    "mphantom", "msub", "msup", "msubsup", "munder", "mover", "munderover", "mmultiscripts", "mprescripts", "none",
-    "mtable", "mtr", "mtd", "mlabeledtr", "menclose", "semantics", "annotation",
+    "math",
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+    "mspace",
+    "mrow",
+    "mfrac",
+    "msqrt",
+    "mroot",
+    "mstyle",
+    "mpadded",
+    "mphantom",
+    "msub",
+    "msup",
+    "msubsup",
+    "munder",
+    "mover",
+    "munderover",
+    "mmultiscripts",
+    "mprescripts",
+    "none",
+    "mtable",
+    "mtr",
+    "mtd",
+    "mlabeledtr",
+    "menclose",
+    "semantics",
+    "annotation",
 ];
 
 /// The attributes kept, besides `class` and `style` (see `keep`).
 const ATTRIBUTES: &[&str] = &[
-    "display", "mathvariant", "stretchy", "symmetric", "movablelimits", "largeop", "fence", "separator", "form",
-    "accent", "accentunder", "lspace", "rspace", "minsize", "maxsize", "width", "height", "depth", "voffset",
-    "linethickness", "displaystyle", "scriptlevel", "columnalign", "rowalign", "columnspacing", "rowspacing",
-    "columnlines", "rowlines", "frame", "framespacing", "notation", "columnspan", "rowspan", "mathsize",
+    "display",
+    "mathvariant",
+    "stretchy",
+    "symmetric",
+    "movablelimits",
+    "largeop",
+    "fence",
+    "separator",
+    "form",
+    "accent",
+    "accentunder",
+    "lspace",
+    "rspace",
+    "minsize",
+    "maxsize",
+    "width",
+    "height",
+    "depth",
+    "voffset",
+    "linethickness",
+    "displaystyle",
+    "scriptlevel",
+    "columnalign",
+    "rowalign",
+    "columnspacing",
+    "rowspacing",
+    "columnlines",
+    "rowlines",
+    "frame",
+    "framespacing",
+    "notation",
+    "columnspan",
+    "rowspan",
+    "mathsize",
 ];
 
 /// `raw` rebuilt from what's allowed: kept tags are written out afresh,
@@ -162,7 +219,9 @@ fn colour(decl: &str) -> bool {
         .strip_prefix("rgb(")
         .and_then(|inner| inner.strip_suffix(')'))
         .is_some_and(|inner| inner.chars().all(|c| c.is_ascii_digit() || " .,%".contains(c)));
-    let hex = value.strip_prefix('#').is_some_and(|hex| (3..=8).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit()));
+    let hex = value
+        .strip_prefix('#')
+        .is_some_and(|hex| (3..=8).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit()));
     ["color", "background-color", "border-color"].contains(&property.trim()) && (rgb || hex)
 }
 
@@ -202,18 +261,26 @@ mod tests {
         let out = to_mathml(r"\argmin_x f(x)", true);
         assert!(out.contains("<munder><mi>arg\u{2009}min</mi><mi>x</mi></munder>"), "{out}");
         let out = to_mathml(r"\operatorname*{arg\,max}_y \mu", true);
-        assert!(out.contains("<munder><mi>arg\u{2009}max</mi><mi>y</mi></munder>") && out.contains("<mi>μ</mi>"), "{out}");
+        assert!(
+            out.contains("<munder><mi>arg\u{2009}max</mi><mi>y</mi></munder>") && out.contains("<mi>μ</mi>"),
+            "{out}"
+        );
     }
 
     #[test]
     fn pages_keep_the_latex_for_katex() {
         let out = to_html(r#"a < b \text{"q"}"#, false);
         assert!(
-            out.starts_with(r#"<span class="md-math" data-tex="a &lt; b \text{&quot;q&quot;}"><math display="inline">"#),
+            out.starts_with(
+                r#"<span class="md-math" data-tex="a &lt; b \text{&quot;q&quot;}"><math display="inline">"#
+            ),
             "{out}"
         );
         assert!(out.ends_with("</math></span>"), "{out}");
-        assert!(to_html("x", true).starts_with(r#"<span class="md-math md-math-block" data-tex="x"><math display="block">"#));
+        assert!(
+            to_html("x", true)
+                .starts_with(r#"<span class="md-math md-math-block" data-tex="x"><math display="block">"#)
+        );
         // One that doesn't parse here still goes, for KaTeX to try.
         assert!(to_html(r"\frac{a}{", false).contains(r#"data-tex="\frac{a}{"><code class="math-error""#));
     }
@@ -253,6 +320,9 @@ mod tests {
     fn bad_latex_shows_as_marked_code() {
         let out = to_mathml(r"\frac{a}{", false);
         assert_eq!(out, r#"<code class="math-error" title="This equation doesn't read as LaTeX">\frac{a}{</code>"#);
-        assert!(to_mathml(r"\href{javascript:alert(1)}{x}", true).starts_with(r#"<code class="math-error math-error-block""#));
+        assert!(
+            to_mathml(r"\href{javascript:alert(1)}{x}", true)
+                .starts_with(r#"<code class="math-error math-error-block""#)
+        );
     }
 }

@@ -1,5 +1,5 @@
 //! Equations (`$…$`, `$$…$$` in Markdown), shared by the pages
-//! (`ui::components::markdown::math`) and the PDF service
+//! (`markdown::math`) and the PDF service
 //! (`ant_pdf::math`), which both read them with `pulldown-latex`.
 //!
 //! `pulldown-latex` doesn't know a few commands people use all the time,

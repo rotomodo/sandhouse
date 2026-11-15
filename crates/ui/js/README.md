@@ -67,6 +67,12 @@ Rebuild after changing `src/` or bumping a package:
 
     npm ci && npm run build
 
+The Markdown editor's Rust (`crates/editor-core`: pictures, links to other
+things, table changes, which `src/markdown/editor.js` calls directly) is
+wasm in `markdown/core/`, built by `crates/editor-core/build.sh`, which
+`npm run build` leaves alone. The app loads it with KaTeX soon after it
+starts (`editor.js` `preload`).
+
 `dx serve` copies `assets/` when it builds the app, not when a bundle in
 it changes, so a running dev server picks the new one up at its next
 rebuild (any change to Rust code, or a restart).

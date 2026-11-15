@@ -586,7 +586,7 @@ pub fn App() -> Element {
         for href in STYLESHEETS {
             document::Stylesheet { href: *href }
         }
-        // Equations' font (see `components::markdown::math`), only fetched
+        // Equations' font (see `markdown::math`), only fetched
         // once a page has one, and only if the system hasn't got it.
         document::Style {
             "@font-face {{ font-family: 'Latin Modern Math'; src: local('Latin Modern Math'), local('LatinModernMath-Regular'), url({MATH_FONT}) format('woff2'); font-display: swap; }}"

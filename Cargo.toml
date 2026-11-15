@@ -391,6 +391,15 @@ subsecond = { git = "https://github.com/Rotomodo/dioxus", rev = "97101dcf6c5e295
 subsecond-types = { git = "https://github.com/Rotomodo/dioxus", rev = "97101dcf6c5e295116005b9a0bb6c1d5a03f48fa" }
 
 # Profiles apply to the whole workspace, so they live here.
+# The editor's wasm (crates/editor-core/build.sh): small, as the app loads
+# it with the editor.
+[profile.editor-core]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
 [profile.wasm-dev]
 inherits = "dev"
 # wasm-bindgen needs about 60x the .wasm's size in memory, and dx serve

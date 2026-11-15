@@ -2,7 +2,7 @@
 //!
 //! Read with the same parser and options as on screen
 //! (`models::wiki::MARKDOWN`), and made safe the same way
-//! (`ui::components::markdown`): raw HTML shows as text, links keep only
+//! (`markdown`): raw HTML shows as text, links keep only
 //! web and mail addresses, `[[links]]` go where the wiki's table says.
 //!
 //! Anyone on a board writes the Markdown, so none of it reaches Typst as
@@ -488,7 +488,7 @@ fn task_lists(events: &[Event<'_>]) -> HashSet<usize> {
 }
 
 /// A table cell that's just `[ ]` or `[x]`: whether it's ticked
-/// (`ui::components::editor::table::Check`).
+/// (`markdown::table::Check`).
 fn check(cell: &str) -> Option<bool> {
     match cell.trim() {
         "[ ]" => Some(false),
@@ -516,7 +516,7 @@ pub fn string(text: &str) -> String {
 }
 
 /// The URL's scheme, lowercased, if it has one, read as browsers do
-/// (`ui::components::markdown::scheme`).
+/// (`markdown::scheme`).
 fn scheme(url: &str) -> Option<String> {
     let end = url.find([':', '/', '?', '#'])?;
     if !url[end..].starts_with(':') {

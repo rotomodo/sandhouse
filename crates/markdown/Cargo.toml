@@ -1,0 +1,30 @@
+[package]
+name = "ant-markdown"
+version.workspace = true
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# Markdown to HTML (`lib.rs`), equations as MathML and tables' Markdown:
+# what the app shows as HTML, the server renders and the editor calls (as
+# wasm, `crates/editor-core`). No Dioxus, nothing server-only: it compiles
+# to wasm on its own.
+
+[lib]
+name = "markdown"
+
+[features]
+default = ["mathml"]
+# Equations as MathML (`math`, pulldown-latex). Without it they're left as
+# their LaTeX, in a span for KaTeX: the editor's wasm, whose editor sets
+# equations itself, leaves it out, and is a third the size for it.
+mathml = ["dep:pulldown-latex"]
+
+[dependencies]
+models = { package = "ant-models", path = "../models" }
+pulldown-cmark.workspace = true
+pulldown-latex = { workspace = true, optional = true }
+serde.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

@@ -65,9 +65,10 @@ COPY Cargo.toml Cargo.lock* Dioxus.toml ./
 COPY crates/models/Cargo.toml crates/models/
 COPY crates/backend/Cargo.toml crates/backend/build.rs crates/backend/
 COPY crates/api/Cargo.toml crates/api/
+COPY crates/markdown/Cargo.toml crates/markdown/
 COPY crates/ui/Cargo.toml crates/ui/
 RUN mkdir -p src migrations \
-    && for c in models backend api ui; do mkdir -p crates/$c/src && touch crates/$c/src/lib.rs; done \
+    && for c in models backend api markdown ui; do mkdir -p crates/$c/src && touch crates/$c/src/lib.rs; done \
     && echo 'use dioxus::prelude::*; fn app() -> Element { rsx! {} } fn main() { dioxus::launch(app) }' > src/main.rs \
     && (dx build --web 2>/dev/null || true) \
     && rm -rf src migrations crates \

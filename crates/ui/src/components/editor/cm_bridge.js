@@ -3,7 +3,7 @@
 // and passes messages between it and Rust, which owns the text. Like the
 // LaTeX space's bridge (pages/board/latex/bridge.js).
 //
-// Rust sends { t: "init", mount, base, text, rev, readOnly, placeholder, wiki, anchors }
+// Rust sends { t: "init", mount, base, text, rev, readOnly, placeholder, wiki, anchors, items }
 // first, then:
 //   offer     { seq, rev, changes }: others' changes to the text as of
 //             `rev` (text_sync.rs). Taken in if the editor's still at
@@ -13,10 +13,8 @@
 //             dropped
 //   readonly  { on }: whether it can be typed in
 //   anchors   { list }: the headings' anchors, as the text has them now
-//   rendered  { items: [{ key, html }] }: what a render asked for
-//   flush     forget what's been rendered (links' titles came in)
+//   items     { items }: its links to other things, as looked up now
 //   wiki      { links: [[titleKey, href], …] | null }
-//   tabled    { key, src, row, col }: a table change done
 //   menu      { seq, menu }: what a menu lists
 //   edit      { seq, edit }: what a menu choice or shortcut does
 //   picture   { markdown }: `/image`'s picture, uploaded
@@ -28,9 +26,7 @@
 //   typed     { rev, changes }: typing since the last, as changes to the
 //             text at `rev` ([from, to, insert] each, UTF-16 units)
 //   shown     { seq } an offer the editor took in
-//   render    { items: [{ key, src }] }: Markdown to render
 //   open      { href }: a link in the app to follow
-//   table     { key, src, op, row, col, to }: a change to a table to make
 //   menu, pick, shortcut  { seq, … }: questions about the menus
 //                         (code/menus.rs), answered by seq
 //   leave     focus left it
@@ -81,19 +77,18 @@ const editor = mod.mountMarkdown(el, {
     rev += 1;
   },
   wiki: init.wiki,
+  items: init.items,
   anchors: init.anchors,
   onBlur: () => send({ t: "leave" }),
-  onRender: (items) => send({ t: "render", items }),
   onOpen: (href) => send({ t: "open", href }),
   ops: init.ops,
-  onTable: (request) => send({ t: "table", ...request }),
   onAsk: (msg) => send(msg),
   // `/image`: the file box Rust put next to the editor.
   onPicture: () => document.getElementById(init.mount + "-picture")?.click(),
 });
 // Ready (and shown) once its first look is in, so it doesn't show half
-// drawn and then change: what Rust renders for it comes through the loop
-// below meanwhile.
+// drawn and then change: links' titles still being looked up come through
+// the loop below meanwhile.
 send({ t: "mounted" });
 editor.settled(SETTLE_MS).then(() => send({ t: "ready" }));
 
@@ -115,18 +110,14 @@ while (true) {
   } else if (msg.t === "reset") {
     editor.setText(msg.text);
     rev = msg.rev;
-  } else if (msg.t === "rendered") {
-    editor.setRendered(msg.items);
-  } else if (msg.t === "tabled") {
-    editor.tableDone(msg.key, msg.src, msg.row, msg.col);
   } else if (msg.t === "menu") {
     editor.answer(msg.seq, msg.menu);
   } else if (msg.t === "edit") {
     editor.answer(msg.seq, msg.edit);
   } else if (msg.t === "picture") {
     editor.insertPicture(msg.markdown);
-  } else if (msg.t === "flush") {
-    editor.clearRendered();
+  } else if (msg.t === "items") {
+    editor.setItems(msg.items);
   } else if (msg.t === "wiki") {
     editor.setWiki(msg.links);
   } else if (msg.t === "start") {

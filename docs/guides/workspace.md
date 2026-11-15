@@ -13,6 +13,8 @@ and so a change to a page doesn't recompile the database layer.
 | `models` | `ant-models` | `crates/models/` | Wire types: what the server and the browser send each other, and their `validate` methods. | Server and wasm |
 | `backend` | `ant-backend` | `crates/backend/` | Everything only the server runs: `db`, `auth`, `actions`, `mcp`, `oauth`, `embed`, `mail`, `voice`, `jobs`, axum `routes`, `AppState`. | Server only |
 | `api` | `ant-api` | `crates/api/` | Server functions. On the server they run (calling into `backend`); in the browser they become fetches. | Server and wasm |
+| `markdown` | `ant-markdown` | `crates/markdown/` | Markdown to HTML (made safe), equations as MathML (`mathml` feature), tables' Markdown (`table`). No Dioxus: `ui` draws it, and the editor calls it as wasm. | Server and wasm |
+| `editor-core` | `ant-editor-core` | `crates/editor-core/` | The Markdown editor's Rust as wasm (wasm-bindgen), which the editor's JS calls directly: its pictures, links to other things and table changes. Built by its `build.sh` into `crates/ui/assets/markdown/core/`, committed. | wasm (in the editor's page) |
 | `ui` | `ant-ui` | `crates/ui/` | The router, pages and components, the help articles, and `assets/`. | Server, wasm and the native apps |
 | `worker` | `ant-worker` | `crates/worker/` | A binary that runs only the background jobs (`backend::jobs`), so production can keep them off the instances answering requests. | Server only |
 | `pdf` | `ant-pdf` | `crates/pdf/` | The PDF service: turns a page into a PDF with Typst, for "Export to PDF". Its own binary and container, so Typst stays out of the app; depends only on `models`. See [PDF export](pdf.md). | Server only |

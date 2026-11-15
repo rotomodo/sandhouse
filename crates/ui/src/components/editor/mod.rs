@@ -46,7 +46,7 @@ pub mod code;
 pub mod commands;
 pub mod format;
 pub(crate) mod shared_text;
-pub mod table;
+pub use markdown::table;
 pub mod templates;
 pub(crate) mod text_sync;
 

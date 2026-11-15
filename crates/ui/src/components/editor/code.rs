@@ -6,16 +6,18 @@
 //! changes (`on_shown`): one that comes while there's typing it hasn't
 //! heard yet waits for it.
 //!
-//! Equations, pictures and links to other things on the board show in the
-//! editor as this side renders them (`render_piece`), with the same
-//! renderer, rules and link titles as a page being read; it asks, and
-//! asks again when the titles change. In a wiki, it's told the wiki's
-//! pages for its `[[links]]`.
+//! Pictures and links to other things on the board show as the app's own
+//! renderer has them (`markdown::piece_html`), which the editor calls
+//! itself, as wasm beside it (`crates/editor-core`), with the link titles
+//! this side tells it (`ItemLinks`, again when they change). Equations it
+//! sets with KaTeX. In a wiki, it's told the wiki's pages for its
+//! `[[links]]`.
 //!
 //! Tables show as a grid (in `js/src/markdown/table.js`) whose cells are
 //! typed in there; changes to the grid itself (rows and columns added,
 //! moved or deleted, sorting, a checkbox column) are `table::TableOp`s,
-//! done here on the table's Markdown (`table_op`), which goes back.
+//! which the editor runs on the table's Markdown the same way
+//! (`markdown::table::run_op`, in its wasm).
 //!
 //! Its menus (`/` commands, emoji, the link and template pickers, formatting) are
 //! worked out here (`menus`) for the editor to show and make. `/image` uploads the file picked here, and
@@ -33,7 +35,7 @@ use super::{
     PLACEHOLDER,
     format::Format,
     shared_text::{Hooks, SharedText},
-    table::{TABLE_OPS, Table, TableOp},
+    table::{TABLE_OPS, TableOp},
     templates::TemplateSource,
 };
 use crate::{
@@ -86,6 +88,8 @@ enum ToJs<'a> {
         wiki: Option<&'a [(String, String)]>,
         /// The headings' anchors, for a reader's "On this page".
         anchors: Option<&'a [String]>,
+        /// Its links to other things, as looked up so far.
+        items: Option<&'a ItemLinks>,
         /// The table menu: `[slug, label]` each.
         ops: Vec<(&'static str, &'static str)>,
     },
@@ -106,17 +110,6 @@ enum ToJs<'a> {
         text: &'a str,
         rev: u64,
     },
-    Rendered {
-        items: Vec<Rendered>,
-    },
-    /// A table op done: the table's new Markdown (empty: it's gone), and
-    /// the cell to go to.
-    Tabled {
-        key: String,
-        src: String,
-        row: usize,
-        col: usize,
-    },
     /// A menu asked for with `seq`.
     Menu {
         seq: u64,
@@ -131,7 +124,10 @@ enum ToJs<'a> {
     Picture {
         markdown: String,
     },
-    Flush,
+    /// Its links to other things, as looked up now (`None`: as words).
+    Items {
+        items: Option<&'a ItemLinks>,
+    },
     Wiki {
         links: Option<&'a [(String, String)]>,
     },
@@ -140,19 +136,6 @@ enum ToJs<'a> {
     },
     Start,
     Destroy,
-}
-
-/// A piece of Markdown it asked to have rendered, and the HTML.
-#[derive(Serialize)]
-struct Rendered {
-    key: String,
-    html: String,
-}
-
-#[derive(Deserialize)]
-struct ToRender {
-    key: String,
-    src: String,
 }
 
 /// What it says.
@@ -171,21 +154,8 @@ enum FromJs {
     Shown {
         seq: u64,
     },
-    Render {
-        items: Vec<ToRender>,
-    },
     Open {
         href: String,
-    },
-    /// A table op (`TableOp::slug`, or `move_row` with `to`) on table `src`
-    /// from the cell at `row`, `col`; `key` matches the answer to it.
-    Table {
-        key: String,
-        src: String,
-        op: String,
-        row: usize,
-        col: usize,
-        to: Option<usize>,
     },
     /// A menu to show: what it lists at `place`.
     Menu {
@@ -307,6 +277,7 @@ pub(super) fn CodeEditor(
                 placeholder: if empty.is_empty() { PLACEHOLDER } else { &empty },
                 wiki: wiki.as_deref(),
                 anchors: anchors.as_deref(),
+                items: items_now.peek().as_ref(),
                 ops: TABLE_OPS
                     .iter()
                     .filter(|op| **op != TableOp::AsMarkdown)
@@ -339,19 +310,6 @@ pub(super) fn CodeEditor(
                         FromJs::Shown { seq } => {
                             if let Some(shared) = shared {
                                 shared.took(seq);
-                            }
-                        }
-                        FromJs::Render { items } => {
-                            let links = items_now.peek().clone();
-                            let items = items
-                                .into_iter()
-                                .map(|item| Rendered { html: render_piece(&item.src, links.as_ref()), key: item.key })
-                                .collect();
-                            let _ = eval.send(ToJs::Rendered { items });
-                        }
-                        FromJs::Table { key, src, op, row, col, to } => {
-                            if let Some((src, row, col)) = table_op(&src, &op, row, col, to) {
-                                let _ = eval.send(ToJs::Tabled { key, src, row, col });
                             }
                         }
                         FromJs::Menu { seq, kind, place } => {
@@ -483,10 +441,10 @@ pub(super) fn CodeEditor(
     // Links' titles came in or changed: rendered again.
     use_effect(use_reactive!(|items| {
         if *items_now.peek() != items {
-            items_now.set(items);
             if let Some(js) = *js.peek() {
-                let _ = js.send(ToJs::Flush);
+                let _ = js.send(ToJs::Items { items: items.as_ref() });
             }
+            items_now.set(items);
         }
     }));
 
@@ -616,80 +574,5 @@ fn server_html(source: &str, wiki: Option<&[(String, String)]>) -> String {
     match wiki {
         Some(links) => to_wiki_html(source, links, None),
         None => to_html(source, None),
-    }
-}
-
-/// `src`, a piece of a page's Markdown (an equation, a picture, a link to
-/// something on the board), as a page being read shows it, without the
-/// paragraph around it. An embed shows as a link to what it embeds, here.
-fn render_piece(src: &str, items: Option<&ItemLinks>) -> String {
-    let src = match src.strip_prefix('!') {
-        Some(link) if link.contains("](item:") => link,
-        _ => src,
-    };
-    let html = to_html(src, items);
-    let html = html.trim_end();
-    html.strip_prefix("<p>").and_then(|inner| inner.strip_suffix("</p>")).unwrap_or(html).to_owned()
-}
-
-/// Table `src` changed by op `slug` from the cell at `row`, `col` (the
-/// header is row 0), or `move_row` to row `to`: its new Markdown (empty
-/// when it's deleted, or its last row or column was) and the cell to go
-/// to. `None` if it isn't a table, or the op's unknown or does nothing.
-fn table_op(src: &str, slug: &str, row: usize, col: usize, to: Option<usize>) -> Option<(String, usize, usize)> {
-    let mut table = Table::parse(src)?;
-    let (row, col) = match (slug, to) {
-        ("move_row", Some(to)) => {
-            if !table.move_row(row, to) {
-                return None;
-            }
-            (to, col)
-        }
-        _ => match TableOp::from_slug(slug)? {
-            TableOp::DeleteTable => return Some((String::new(), 0, 0)),
-            op => op.apply(&mut table, row, col)?,
-        },
-    };
-    let src = if table.is_empty() { String::new() } else { table.to_markdown() };
-    Some((src, row, col))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_ops_rewrite_the_tables_markdown() {
-        let src = "| a | b |\n| --- | ---: |\n| 2 | x |\n| 10 | y |\n| 1 | z |";
-        let (sorted, row, col) = table_op(src, "sort_descending", 2, 0, None).unwrap();
-        assert_eq!(sorted, "| a | b |\n| --- | ---: |\n| 10 | y |\n| 2 | x |\n| 1 | z |");
-        assert_eq!((row, col), (0, 0));
-        let (moved, row, _) = table_op(src, "move_row", 3, 0, Some(1)).unwrap();
-        assert!(moved.contains("| a | b |\n| --- | ---: |\n| 1 | z |\n| 2 | x |\n| 10 | y |"), "{moved}");
-        assert_eq!(row, 1);
-        let (wider, _, col) = table_op(src, "column_right", 1, 1, None).unwrap();
-        assert!(wider.starts_with("| a | b |  |"), "{wider}");
-        assert_eq!(col, 2);
-        assert_eq!(table_op(src, "delete_table", 0, 0, None).unwrap().0, "");
-        assert!(table_op(src, "move_row", 0, 0, Some(2)).is_none(), "the header stays put");
-        assert!(table_op("not a table", "row_below", 0, 0, None).is_none());
-        assert!(table_op(src, "as_markdown", 0, 0, None).is_none());
-    }
-
-    #[test]
-    fn pieces_render_as_a_page_does_without_their_paragraph() {
-        let math = render_piece("$x^2$", None);
-        assert!(math.starts_with(r#"<span class="md-math""#) && !math.contains("<p>"), "{math}");
-        let display = render_piece("$$\\frac{a}{b}$$", None);
-        assert!(display.contains(r#"display="block""#), "{display}");
-        let picture = render_piece("![A cat](https://example.com/cat.png)", None);
-        assert!(picture.starts_with("<img") && picture.contains(r#"alt="A cat""#), "{picture}");
-    }
-
-    #[test]
-    fn unsafe_pictures_are_dropped_and_embeds_are_links() {
-        assert!(!render_piece("![x](javascript:alert(1))", None).contains("javascript"));
-        let embed = render_piece("![](item:page/6fbd1ffb-2261-4a17-8d27-3cd7f4f12f4a)", None);
-        assert!(!embed.contains("<!--") && !embed.contains("item:"), "{embed}");
     }
 }

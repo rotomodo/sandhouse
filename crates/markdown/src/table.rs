@@ -201,14 +201,17 @@ impl Table {
     pub fn insert_row(&mut self, at: usize) {
         let at = at.min(self.rows.len());
         let row = (0..self.cols())
-            .map(|col| if at > 0 && self.is_checkbox_column(col) { Check::Unchecked.text().to_owned() } else { String::new() })
+            .map(|col| {
+                if at > 0 && self.is_checkbox_column(col) { Check::Unchecked.text().to_owned() } else { String::new() }
+            })
             .collect();
         self.rows.insert(at, row);
     }
 
     /// Every body cell in `col` is a checkbox, and there's at least one.
     pub fn is_checkbox_column(&self, col: usize) -> bool {
-        self.rows.len() > 1 && self.rows.iter().skip(1).all(|row| row.get(col).is_some_and(|cell| Check::of(cell).is_some()))
+        self.rows.len() > 1
+            && self.rows.iter().skip(1).all(|row| row.get(col).is_some_and(|cell| Check::of(cell).is_some()))
     }
 
     /// Turns column `col`'s body into checkboxes: empty cells become empty
@@ -541,10 +544,32 @@ impl TableOp {
     }
 }
 
+/// Table `src` changed by op `slug` from the cell at `row`, `col` (the
+/// header is row 0), or `move_row` to row `to`: its new Markdown (empty
+/// when it's deleted, or its last row or column was) and the cell to go
+/// to. `None` if it isn't a table, or the op's unknown or does nothing.
+pub fn run_op(src: &str, slug: &str, row: usize, col: usize, to: Option<usize>) -> Option<(String, usize, usize)> {
+    let mut table = Table::parse(src)?;
+    let (row, col) = match (slug, to) {
+        ("move_row", Some(to)) => {
+            if !table.move_row(row, to) {
+                return None;
+            }
+            (to, col)
+        }
+        _ => match TableOp::from_slug(slug)? {
+            TableOp::DeleteTable => return Some((String::new(), 0, 0)),
+            op => op.apply(&mut table, row, col)?,
+        },
+    };
+    let src = if table.is_empty() { String::new() } else { table.to_markdown() };
+    Some((src, row, col))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::markdown::to_html;
+    use crate::to_html;
 
     #[test]
     fn tables_read_and_write_back() {
@@ -713,5 +738,23 @@ mod tests {
         // Already at the top: stays.
         assert_eq!(TableOp::MoveRowUp.apply(&mut table, 1, 0), Some((1, 0)));
         assert_eq!(column(&table, 0), ["1", "3", "2"]);
+    }
+
+    #[test]
+    fn table_ops_rewrite_the_tables_markdown() {
+        let src = "| a | b |\n| --- | ---: |\n| 2 | x |\n| 10 | y |\n| 1 | z |";
+        let (sorted, row, col) = run_op(src, "sort_descending", 2, 0, None).unwrap();
+        assert_eq!(sorted, "| a | b |\n| --- | ---: |\n| 10 | y |\n| 2 | x |\n| 1 | z |");
+        assert_eq!((row, col), (0, 0));
+        let (moved, row, _) = run_op(src, "move_row", 3, 0, Some(1)).unwrap();
+        assert!(moved.contains("| a | b |\n| --- | ---: |\n| 1 | z |\n| 2 | x |\n| 10 | y |"), "{moved}");
+        assert_eq!(row, 1);
+        let (wider, _, col) = run_op(src, "column_right", 1, 1, None).unwrap();
+        assert!(wider.starts_with("| a | b |  |"), "{wider}");
+        assert_eq!(col, 2);
+        assert_eq!(run_op(src, "delete_table", 0, 0, None).unwrap().0, "");
+        assert!(run_op(src, "move_row", 0, 0, Some(2)).is_none(), "the header stays put");
+        assert!(run_op("not a table", "row_below", 0, 0, None).is_none());
+        assert!(run_op(src, "as_markdown", 0, 0, None).is_none());
     }
 }
