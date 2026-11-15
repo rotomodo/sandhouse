@@ -31,7 +31,8 @@
 //                         (code/menus.rs), answered by seq
 //   leave     focus left it
 //   failed    { message } the editor couldn't load
-// The longest the editor stays out of sight for its first look to come in.
+// The longest the editor stays out of sight for what it draws with (KaTeX,
+// its Rust) to load, when it opens before they have.
 const SETTLE_MS = 500;
 const init = await dioxus.recv();
 const send = (msg) => { try { dioxus.send(msg); } catch (_) {} };
@@ -86,11 +87,17 @@ const editor = mod.mountMarkdown(el, {
   // `/image`: the file box Rust put next to the editor.
   onPicture: () => document.getElementById(init.mount + "-picture")?.click(),
 });
-// Ready (and shown) once its first look is in, so it doesn't show half
-// drawn and then change: links' titles still being looked up come through
-// the loop below meanwhile.
+// Shown once it's drawn as it'll stay (`isSettled`): at once, unless what it
+// draws with is still loading. It shows itself, in the frame it's drawn in,
+// rather than waiting on Rust to; Rust hears it's ready after.
 send({ t: "mounted" });
-editor.settled(SETTLE_MS).then(() => send({ t: "ready" }));
+const show = () => {
+  el.style.visibility = "visible";
+  el.style.pointerEvents = "auto";
+  send({ t: "ready" });
+};
+if (editor.isSettled()) show();
+else editor.settled(SETTLE_MS).then(show);
 
 while (true) {
   const msg = await dioxus.recv();

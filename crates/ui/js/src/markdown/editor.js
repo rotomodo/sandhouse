@@ -44,7 +44,7 @@ import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
 import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
-import { TYPESETTING, typesetWithin } from "./typeset.js";
+import { typesetWithin } from "./typeset.js";
 import { nextNumber, renumber } from "./lists.js";
 
 // ---------------------------------------------------------------- language
@@ -1196,7 +1196,7 @@ function keep(key, html) {
 //                   `seq` to answer with answer(seq, value)
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
-// Returns { settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setItems,
+// Returns { isSettled, settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setItems,
 // setWiki, setAnchors, goto, answer, insertPicture, focusStart, focus, destroy }.
 // `parent.shGoto(anchor)` is `goto`, for the reader's "On this page".
 export function mountMarkdown(parent, options = {}) {
@@ -1482,17 +1482,19 @@ export function mountMarkdown(parent, options = {}) {
 
   view = new EditorView({ state, parent });
 
-  return {
-    // Resolves once what it shows first is all in: the pieces the app
-    // renders, their equations set, and links' titles looked up; or after
-    // `ms`, whichever is first. Until then it can still change shape, so
-    // the app keeps it out of sight.
+  const handle = {
+    // Whether it's drawn as it'll stay: what it draws with (KaTeX, its
+    // Rust) is in, which `preload` has seen to unless it opened very soon
+    // after the app. Links whose titles are still coming from the server
+    // don't count: they show their own words meanwhile.
+    isSettled() {
+      return destroyed || !((coreLoading && !core) || (mathLoading && !math));
+    },
+    // Resolves once it's settled (`isSettled`), or after `ms` at most.
     settled(ms) {
       const until = performance.now() + ms;
-      const busy = () =>
-        (coreLoading && !core) || (mathLoading && !math) || parent.querySelector(`${TYPESETTING}, .item-pending`);
       return new Promise((resolve) => {
-        const check = () => (destroyed || !busy() || performance.now() >= until ? resolve() : setTimeout(check, 16));
+        const check = () => (handle.isSettled() || performance.now() >= until ? resolve() : setTimeout(check, 16));
         check();
       });
     },
@@ -1601,6 +1603,7 @@ export function mountMarkdown(parent, options = {}) {
       view.destroy();
     },
   };
+  return handle;
 }
 
 function toWiki(list) {
