@@ -53,6 +53,8 @@
 //!   there on every link; the apps' don't.
 //! - **File inputs on iOS** (`page_files`): the system's picker, which
 //!   Dioxus doesn't open there.
+//! - **The keyboard on iOS** (`keyboard`): the web view shrinks to the
+//!   space above it, so the page doesn't slide up under the status bar.
 //! - **Notifications** (`notify`): outside the window, with a count (or a
 //!   dot) on the app's icon, and on the desktop a bounce or flash for the
 //!   window's attention.
@@ -88,6 +90,8 @@ pub mod links;
 pub mod device;
 #[cfg(target_os = "ios")]
 pub mod haptics;
+#[cfg(target_os = "ios")]
+pub mod keyboard;
 #[cfg(target_os = "ios")]
 mod web_auth;
 mod gate;

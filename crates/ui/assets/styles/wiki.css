@@ -268,7 +268,9 @@
   /* Bigger to tap in the header. */
   .bw-head .wk-icon-button { width: 40px; height: 40px; }
   .bw-head .wk-icon-button .icon { width: 20px; height: 20px; }
-  .bw-head .wk-head-button { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  /* Boxed, so drawn smaller to sit inside the 44px bar; taps still land
+     on 44px (buttons.css). */
+  .bw-head .wk-head-button { width: 34px; height: 34px; padding: 0; justify-content: center; }
   .bw-head .wk-head-button .icon { width: 18px; height: 18px; }
 }
 

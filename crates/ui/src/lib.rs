@@ -649,6 +649,9 @@ fn Session() -> Element {
         // `data-device` on the page, for one model's looks (the Duo's).
         #[cfg(target_os = "ios")]
         native::device::use_device_attribute();
+        // The page fits above the keyboard (`native::keyboard`).
+        #[cfg(target_os = "ios")]
+        native::keyboard::use_fit_above_keyboard();
         let epoch = native::use_session_epoch_provider();
         let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
         rsx! {

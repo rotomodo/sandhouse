@@ -163,20 +163,24 @@ cargo-packager-updater = "0.2.3"
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "block2",
     "NSArray",
     "NSBundle",
     "NSData",
     "NSDictionary",
     "NSError",
     "NSGeometry",
+    "NSNotification",
     "NSObject",
+    "NSOperation",
     "NSString",
     "NSURL",
     "NSValue",
 ] }
 # Sharing (components::share) and notifications (native::notify) on Apple
 # platforms: UIKit's share sheet on iOS, AppKit's share menu on the Mac,
-# and UserNotifications on both. All already in the tree through tao and
+# and UserNotifications on both; on iOS, fitting the page above the
+# keyboard (native::keyboard). All already in the tree through tao and
 # wry; block2 is the completion handlers' blocks.
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
@@ -186,7 +190,9 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "UIActivity",
     "UIActivityViewController",
     "UIApplication",
+    "UIColor",
     "UIFeedbackGenerator",
+    "UIGeometry",
     "UIImpactFeedbackGenerator",
     "UINotificationFeedbackGenerator",
     "UISelectionFeedbackGenerator",
