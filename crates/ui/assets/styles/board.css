@@ -535,6 +535,11 @@ button.bw-link { width: 100%; border: 0; background: none; font: inherit; font-s
   body:has(.bw) .topbar-board {
     transition: transform 300ms var(--drawer-ease), visibility 0s;
   }
+  /* While the finger moves them, each on its own layer from the start, so
+     the first frames don't repaint a whole page (a long one, an editor). */
+  body.sh-drawer .bw-main,
+  body.sh-drawer .bw-side,
+  body.sh-drawer .topbar-board { will-change: transform; }
   .bw[data-view="nav"] .bw-main { transform: translateX(100%); }
   body:has(.bw[data-view="pane"]) :is(.bw-side, .topbar-board) { transform: translateX(-30%); }
   body:not(.sh-drawer) .bw[data-view="nav"] .bw-main,
