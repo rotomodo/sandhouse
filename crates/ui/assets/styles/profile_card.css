@@ -11,6 +11,8 @@
 .profile-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 0 20px; margin-top: -48px; }
 .profile-avatar .avatar-img { box-shadow: 0 0 0 4px var(--surface), 0 0 0 5px var(--border); }
 .profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-bottom: 4px; }
+/* What came of inviting them onto a board (pages/profile.rs). */
+.profile-said { margin: 8px 0 0; text-align: right; color: var(--text-2); font-size: var(--fs-sm); }
 .profile-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 20px; }
 
 .profile-name h1 { font-size: 1.375rem; }

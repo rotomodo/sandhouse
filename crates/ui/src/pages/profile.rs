@@ -12,7 +12,7 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
+        Avatar, BlockButton, DESCRIPTION_CHARS, Dropdown, Footer, FriendButton, InviteItems, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
         ReportButton, TopBar, joined,
     },
     address, error_text,
@@ -94,6 +94,8 @@ fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
     // button last set.
     let mut changed = use_signal(|| None::<bool>);
     let blocked = changed().unwrap_or(loaded_blocked);
+    // What came of the last invite onto a board.
+    let invite_said = use_signal(|| None::<String>);
 
     let description = match profile.bio.as_deref().map(str::trim) {
         Some(bio) if !bio.is_empty() => wiki::excerpt(bio, DESCRIPTION_CHARS),
@@ -133,17 +135,26 @@ fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
                         Link { class: "button button-primary button-small", to: Route::sign_in(), "Message" }
                     }
                     FriendButton { user_id: profile.user.id, signed_in, status: friendship }
-                    // Where inviting will go; shown now so the page has its
-                    // final shape.
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: true,
-                        "Invite to a board"
-                        span { class: "soon", "Soon" }
+                    if signed_in {
+                        Dropdown {
+                            id: "profile-invite",
+                            class: "button button-ghost button-small",
+                            label: "Invite {name} to a board",
+                            align_end: true,
+                            trigger: rsx! { "Invite to a board" },
+                            InviteItems { user_id, name: name.clone(), said: invite_said }
+                        }
+                    } else {
+                        Link { class: "button button-ghost button-small", to: Route::sign_in(), "Invite to a board" }
                     }
                     if signed_in {
                         BlockButton { user_id, name: name.clone(), blocked, on_change: move |now| changed.set(Some(now)) }
                     }
                 }
             },
+        }
+        if let Some(said) = invite_said() {
+            p { class: "profile-said", role: "status", "{said}" }
         }
         if !mine && signed_in && !blocked {
             div { class: "profile-report",

@@ -80,14 +80,3 @@ button.button { font-family: inherit; cursor: pointer; }
 .segmented > :where(button):hover { color: var(--text); }
 .segmented > :where(.segmented-on) { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
 .segmented > :where(button):focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
-/* "Soon" on a control for something not built yet. */
-.soon {
-  margin-left: 2px;
-  padding: 0 5px;
-  border-radius: var(--radius-xs);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  background: var(--layer-hover);
-  color: var(--muted);
-}
-.button-primary .soon { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }

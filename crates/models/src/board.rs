@@ -354,6 +354,12 @@ impl MyBoards {
         self.boards.iter().map(|board| board.pending_count).sum()
     }
 
+    /// The boards you can invite people onto (`manages`: yours, and those
+    /// your role lets you invite to), in the list's order.
+    pub fn invitable(&self) -> impl Iterator<Item = &BoardSummary> {
+        self.boards.iter().filter(|board| board.manages)
+    }
+
     /// Where you were last in `board`, if you've opened anything in it.
     pub fn place(&self, board: Uuid) -> Option<&str> {
         self.places.iter().find(|place| place.board == board).map(|place| place.path.as_str())
@@ -484,5 +490,45 @@ mod tests {
     fn owners_are_members() {
         assert!(Membership::Owner.is_member());
         assert!(!Membership::Requested.is_member());
+    }
+
+    fn summary(name: &str, membership: Membership, manages: bool) -> BoardSummary {
+        BoardSummary {
+            id: Uuid::new_v4(),
+            name: name.to_owned(),
+            image_url: None,
+            color: None,
+            join_policy: JoinPolicy::default(),
+            member_count: 1,
+            membership,
+            pending_count: 0,
+            can_post: false,
+            manages,
+        }
+    }
+
+    #[test]
+    fn invites_go_onto_the_boards_you_manage_in_order() {
+        let mine = MyBoards {
+            boards: vec![
+                summary("Started", Membership::Owner, true),
+                summary("Just on", Membership::Member, false),
+                summary("Admin of", Membership::Member, true),
+            ],
+            last_visited: None,
+            places: Vec::new(),
+        };
+        let names: Vec<&str> = mine.invitable().map(|board| board.name.as_str()).collect();
+        assert_eq!(names, ["Started", "Admin of"]);
+    }
+
+    #[test]
+    fn no_boards_to_manage_means_nothing_to_invite_to() {
+        let mine = MyBoards {
+            boards: vec![summary("Just on", Membership::Member, false)],
+            last_visited: None,
+            places: Vec::new(),
+        };
+        assert_eq!(mine.invitable().count(), 0);
     }
 }

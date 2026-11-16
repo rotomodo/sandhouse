@@ -9,13 +9,12 @@ use dioxus::prelude::*;
 use super::FeedQuery;
 use models::{
     friend::Friendship,
-    inbox::Invited,
     matching::{FindPeople, Listed, You},
 };
 use crate::{
     Route,
     components::{
-        Avatar, BoardTile, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, LoadError, Loading, LoadingBoundary,
+        Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, InviteItems, LoadError, Loading, LoadingBoundary,
         icon::{self, Icon},
     },
     error_text,
@@ -128,20 +127,6 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
     let name = user.display_name().to_owned();
     let mut friendship = use_signal(|| person.friendship);
     let mut status = use_signal(|| None::<String>);
-    let my_boards = use_my_boards();
-    // Boards you can invite people onto: yours, and those you're an admin of.
-    let owned: Vec<(uuid::Uuid, String)> = my_boards
-        .boards
-        .read()
-        .as_ref()
-        .map(|mine| {
-            mine.boards
-                .iter()
-                .filter(|board| board.manages)
-                .map(|board| (board.id, board.name.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
     let id = user.id;
     let tags: Vec<String> =
         person.kinds.iter().map(|kind| kind.label().to_owned()).chain(person.tags.iter().cloned()).take(5).collect();
@@ -215,35 +200,7 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                     }
                     DropdownSeparator {}
                     DropdownLabel { "Invite to a board" }
-                    if owned.is_empty() {
-                        DropdownLink { to: Route::NewBoard {},
-                            Icon { paths: icon::PLUS, size: 16 }
-                            span { class: "dropdown-item-text", "Start a board first" }
-                        }
-                    }
-                    for (board, board_name) in owned {
-                        DropdownAction { key: "{board}",
-                            onclick: {
-                                let board_name = board_name.clone();
-                                let name = name.clone();
-                                move |_| {
-                                    let (board_name, name) = (board_name.clone(), name.clone());
-                                    spawn(async move {
-                                        let said = match api::boards::invite_to_board(board, id).await {
-                                            Ok(Invited::Sent) => format!("Invited to {board_name}"),
-                                            Ok(Invited::AlreadyInvited) => format!("Already invited to {board_name}"),
-                                            Ok(Invited::Joined) => format!("{name} is on {board_name} now"),
-                                            Ok(Invited::AlreadyMember) => format!("Already on {board_name}"),
-                                            Err(err) => error_text(&err),
-                                        };
-                                        status.set(Some(said));
-                                    });
-                                }
-                            },
-                            BoardTile { id: board, name: board_name.clone(), size: 20 }
-                            span { class: "dropdown-item-text", "{board_name}" }
-                        }
-                    }
+                    InviteItems { user_id: id, name: name.clone(), said: status }
                 } else {
                     DropdownLink { to: Route::sign_in(),
                         Icon { paths: icon::PERSON, size: 16 }

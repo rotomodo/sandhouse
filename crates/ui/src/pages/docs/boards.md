@@ -21,7 +21,7 @@ Under **Settings → Access**:
 
 A private board is always invite only. People who ask to join show on the overview under **Asking to join**, with **Let in** and **Decline**. They aren't told if they're declined.
 
-To invite someone, open Discover's **People**, find them, and use **Invite to a board** in their **⋯** menu. On a public board, **Share** on its overview sends its link (with your phone's or computer's own share menu, or by copying it), so people can join or ask from there. Private boards have no link to share: only people you invite can join.
+To invite someone, use **Invite to a board** on their profile, or in their **⋯** menu on Discover's **People**. On a public board, **Share** on its overview sends its link (with your phone's or computer's own share menu, or by copying it), so people can join or ask from there. Private boards have no link to share: only people you invite can join.
 
 Under **Settings → Members**, **People who join** sets the role newcomers **Start as**. Each member can be given another role there, or removed. See [[Roles and permissions]].
 
