@@ -31,7 +31,7 @@ use crate::{
     auth::{
         app_sign_in::{self, AppFlow},
         apple::{Apple, PROVIDER},
-        session,
+        session, signup_alerts,
     },
     db,
     error::ApiError,
@@ -188,7 +188,11 @@ async fn sign_in(
         return Ok(Err(AuthError::AppleNoEmail));
     };
 
-    let user = db::users::find_or_create_from_identity(&state.db, PROVIDER, &identity.subject, &email, None).await?;
+    let db::users::Identified { user, created } =
+        db::users::find_or_create_from_identity(&state.db, PROVIDER, &identity.subject, &email, None).await?;
+    if created {
+        signup_alerts::send(state, &user, signup_alerts::Method::Apple);
+    }
     if user.suspended_at.is_some() {
         return Ok(Err(AuthError::Suspended));
     }

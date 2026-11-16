@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    auth::{admin_domain::AdminDomain, apple::Apple, google::Google},
+    auth::{admin_domain::AdminDomain, apple::Apple, google::Google, signup_alerts::SignupAlerts},
     bus::Bus,
     citations::CitationClient,
     embed::Embedder,
@@ -56,6 +56,9 @@ pub struct AppState {
     pub admin_domain: Option<AdminDomain>,
     /// `None` when SMTP isn't configured; emails are logged instead.
     pub mailer: Option<Arc<Mailer>>,
+    /// Who's emailed about each new account; `None` unless SIGNUP_ALERT_TO
+    /// is set (`auth::signup_alerts`).
+    pub signup_alerts: Option<SignupAlerts>,
     /// Encrypts the short-lived cookie that carries sign-in state across the
     /// round trip to Google. From `COOKIE_KEY`, so every instance shares it;
     /// see `cookie_key` in lib.rs.

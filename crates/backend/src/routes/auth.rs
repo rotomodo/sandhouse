@@ -23,7 +23,7 @@ use crate::{
         app_sign_in::{self, AppFlow},
         password, reset,
         session::{self, SESSION_COOKIE},
-        verification,
+        signup_alerts, verification,
     },
     db,
     error::ApiError,
@@ -217,7 +217,11 @@ async fn google_callback(
         .map(|url| url.as_str())
         .filter(|url| url.starts_with("https://"));
 
-    let user = db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
+    let db::users::Identified { user, created } =
+        db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
+    if created {
+        signup_alerts::send(&state, &user, signup_alerts::Method::Google);
+    }
     // A desktop app's: the browser stays signed out, and the app gets a code.
     if let Some(app) = &flow.app {
         let to = if user.suspended_at.is_some() {
@@ -434,6 +438,7 @@ async fn register(
     if let Err(err) = verification::send_link(&state, &user).await {
         tracing::error!(user_id = %user.id, "storing a verification link failed: {err}");
     }
+    signup_alerts::send(&state, &user, signup_alerts::Method::Password);
 
     // Signed up to connect an app: back to that, and onboarding next time.
     finish_sign_in(&state, jar, &user, "signed up with a password").await

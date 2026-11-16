@@ -34,7 +34,8 @@ async fn a_reset_sets_the_password_verifies_the_email_and_signs_out_everywhere(p
 async fn a_reset_gives_a_google_only_account_a_password(pool: PgPool) {
     let maya = db::users::find_or_create_from_identity(&pool, "google", "sub-1", "maya@test.invalid", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
     assert!(db::passwords::find_by_user(&pool, maya.id).await.unwrap().is_none());
     db::password_resets::create(&pool, maya.id, &maya.email, b"token", 60).await.unwrap();
 

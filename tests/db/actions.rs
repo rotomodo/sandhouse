@@ -47,6 +47,7 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         apple: None,
         admin_domain: None,
         mailer: None,
+        signup_alerts: None,
         cookie_key: Key::generate(),
         secure_cookies: false,
         link_icons: IconClient::new().unwrap(),

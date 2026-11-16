@@ -61,6 +61,14 @@ pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Prof
     Ok(row.map(Profile::from))
 }
 
+/// Who a provider's sign-in turned out to be.
+pub struct Identified {
+    pub user: User,
+    /// Whether this sign-in made the account (a sign-up), rather than
+    /// finding it or linking an existing one.
+    pub created: bool,
+}
+
 /// Resolves a sign-in from an external provider to a user, creating the user
 /// or linking the identity to an existing account on first use. `picture` is
 /// the provider's profile photo, used for users who don't have an avatar.
@@ -73,7 +81,7 @@ pub async fn find_or_create_from_identity(
     subject: &str,
     verified_email: &str,
     picture: Option<&str>,
-) -> sqlx::Result<User> {
+) -> sqlx::Result<Identified> {
     let mut tx = db.begin().await?;
 
     let existing = sqlx::query_as!(
@@ -86,8 +94,8 @@ pub async fn find_or_create_from_identity(
     .fetch_optional(&mut *tx)
     .await?;
 
-    let user = match existing {
-        Some(user) => user,
+    let (user, created) = match existing {
+        Some(user) => (user, false),
         None => link_identity(&mut tx, provider, subject, verified_email).await?,
     };
 
@@ -103,28 +111,41 @@ pub async fn find_or_create_from_identity(
     };
 
     tx.commit().await?;
-    Ok(user)
+    Ok(Identified { user, created })
 }
 
-/// First sign-in with this identity: a new user, or an existing one with the
-/// same email.
+/// First sign-in with this identity: a new user (`true`), or an existing one
+/// with the same email.
 async fn link_identity(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     provider: &str,
     subject: &str,
     verified_email: &str,
-) -> sqlx::Result<User> {
-    // The no-op update makes RETURNING hand back the existing row on a
-    // conflict, so a user who already exists by email gets linked, not duplicated.
-    let user = sqlx::query_as!(
+) -> sqlx::Result<(User, bool)> {
+    let created = sqlx::query_as!(
         User,
         "INSERT INTO users (email, email_verified) VALUES ($1, true)
-         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO UPDATE SET email = users.email
+         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO NOTHING
          RETURNING *",
         verified_email,
     )
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?;
+    // Someone has the email already: they get linked, not duplicated. The
+    // lock holds the row while their other sign-ins may be dropped below.
+    let (user, created) = match created {
+        Some(user) => (user, true),
+        None => {
+            let user = sqlx::query_as!(
+                User,
+                "SELECT * FROM users WHERE lower(email) = lower($1) AND NOT is_guest FOR UPDATE",
+                verified_email,
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            (user, false)
+        }
+    };
 
     sqlx::query!(
         "INSERT INTO user_identities (user_id, provider, subject) VALUES ($1, $2, $3)",
@@ -136,7 +157,7 @@ async fn link_identity(
     .await?;
 
     if user.email_verified {
-        return Ok(user);
+        return Ok((user, created));
     }
 
     // An existing account whose email nobody verified: a password sign-up,
@@ -157,9 +178,10 @@ async fn link_identity(
     sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.id).execute(&mut **tx).await?;
     tracing::warn!(user_id = %user.id, provider, "verified an unverified account's email; dropped its other sign-ins and sessions");
 
-    sqlx::query_as!(User, "UPDATE users SET email_verified = true WHERE id = $1 RETURNING *", user.id,)
+    let user = sqlx::query_as!(User, "UPDATE users SET email_verified = true WHERE id = $1 RETURNING *", user.id,)
         .fetch_one(&mut **tx)
-        .await
+        .await?;
+    Ok((user, false))
 }
 
 /// Sets the user's username. `None` if someone else has it, in any case.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO users (email, email_verified) VALUES ($1, true)\n         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO UPDATE SET email = users.email\n         RETURNING *",
+  "query": "INSERT INTO users (email, email_verified) VALUES ($1, true)\n         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO NOTHING\n         RETURNING *",
   "describe": {
     "columns": [
       {
@@ -84,5 +84,5 @@
       false
     ]
   },
-  "hash": "9ef615c50965faf5e7566f5f4bd719e64551b9a2689ce082eadd5cc5f231cddc"
+  "hash": "c53d0fb00cccba606b406c2338dc773533e4a89d2b42d0c6f2392d64405a22d8"
 }

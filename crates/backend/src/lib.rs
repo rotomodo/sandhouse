@@ -45,7 +45,7 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower_http::trace::TraceLayer;
 
 use crate::{
-    auth::{admin_domain::AdminDomain, apple::Apple, google::Google},
+    auth::{admin_domain::AdminDomain, apple::Apple, google::Google, signup_alerts::SignupAlerts},
     bus::Bus,
     embed::Embedder,
     link_icons::IconClient,
@@ -140,6 +140,7 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         apple: Apple::from_env(&public_url),
         admin_domain: AdminDomain::from_env(),
         mailer: Mailer::from_env(),
+        signup_alerts: SignupAlerts::from_env(),
         cookie_key: cookie_key()?,
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,

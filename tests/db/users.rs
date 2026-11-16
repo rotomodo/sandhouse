@@ -1,4 +1,4 @@
-//! `db::users`: profiles, usernames and account deletion.
+//! `db::users`: profiles, usernames, provider sign-ins and account deletion.
 
 use backend::{
     actions::Actor,
@@ -159,4 +159,38 @@ async fn only_verified_accounts_are_made_admins(pool: PgPool) {
     db::email_verifications::consume(&pool, b"token").await.unwrap().expect("verified");
     db::users::make_admin(&pool, ray.id).await.unwrap();
     assert!(reload().await.is_superuser);
+}
+
+#[sqlx::test]
+async fn a_provider_sign_in_says_when_it_made_the_account(pool: PgPool) {
+    let first =
+        db::users::find_or_create_from_identity(&pool, "google", "g-1", "maya@test.invalid", None).await.unwrap();
+    assert!(first.created);
+    assert!(first.user.email_verified);
+
+    // The same identity again finds it.
+    let again =
+        db::users::find_or_create_from_identity(&pool, "google", "g-1", "maya@test.invalid", None).await.unwrap();
+    assert!(!again.created);
+    assert_eq!(again.user.id, first.user.id);
+
+    // Another provider with the same email, in any case, links to it.
+    let linked =
+        db::users::find_or_create_from_identity(&pool, "apple", "001.abc", "MAYA@test.invalid", None).await.unwrap();
+    assert!(!linked.created);
+    assert_eq!(linked.user.id, first.user.id);
+}
+
+#[sqlx::test]
+async fn a_provider_sign_in_takes_over_an_unverified_password_account(pool: PgPool) {
+    let typed = without_username(&pool, "ray@test.invalid").await;
+    db::sessions::create(&pool, b"session", typed.id, 1).await.unwrap();
+
+    let owner =
+        db::users::find_or_create_from_identity(&pool, "google", "g-2", "ray@test.invalid", None).await.unwrap();
+    assert!(!owner.created);
+    assert_eq!(owner.user.id, typed.id);
+    assert!(owner.user.email_verified);
+    assert!(db::passwords::find_by_user(&pool, typed.id).await.unwrap().is_none());
+    assert!(db::sessions::find_user(&pool, b"session").await.unwrap().is_none());
 }

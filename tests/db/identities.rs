@@ -11,7 +11,8 @@ fn kept(token: &str, client: &str) -> RefreshToken {
 async fn the_latest_refresh_token_is_kept_per_identity(pool: PgPool) {
     let user = db::users::find_or_create_from_identity(&pool, "apple", "001.abc", "x7@privaterelay.appleid.com", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
     db::users::find_or_create_from_identity(&pool, "google", "g-1", "x7@privaterelay.appleid.com", None)
         .await
         .unwrap();
@@ -33,7 +34,8 @@ async fn the_latest_refresh_token_is_kept_per_identity(pool: PgPool) {
 async fn tokens_kept_before_the_client_was_have_none(pool: PgPool) {
     let user = db::users::find_or_create_from_identity(&pool, "apple", "001.abc", "old@test.invalid", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
     sqlx::query("UPDATE user_identities SET refresh_token = 'old' WHERE subject = '001.abc'")
         .execute(&pool)
         .await
@@ -49,7 +51,8 @@ async fn tokens_kept_before_the_client_was_have_none(pool: PgPool) {
 async fn tokens_go_with_the_account(pool: PgPool) {
     let user = db::users::find_or_create_from_identity(&pool, "apple", "001.abc", "gone@test.invalid", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
     db::identities::set_refresh_token(&pool, "apple", "001.abc", "token", "app.sandhouse").await.unwrap();
 
     db::users::delete(&pool, user.id).await.unwrap();
