@@ -1244,6 +1244,9 @@ fn EditorPane(work: Work, files: Vec<LatexFile>, can_edit: bool) -> Element {
 fn PdfPane(work: Work, last: Option<Build>) -> Element {
     let build = last;
     let mut show_log = use_signal(|| false);
+    // The compile whose problems were closed; the next one shows them again.
+    let mut closed_for = use_signal(|| None::<DateTime<Utc>>);
+    let built_at = build.as_ref().map(|build| build.built_at);
     let has_pdf = build.as_ref().is_some_and(|build| build.has_pdf);
     let compile_error = work.compile_error.read().clone();
     let summary = build.as_ref().map(|build| {
@@ -1300,7 +1303,7 @@ fn PdfPane(work: Work, last: Option<Build>) -> Element {
                     }
                 }
             }
-            if !problems.is_empty() || layout > 0 || !log.is_empty() {
+            if (!problems.is_empty() || layout > 0 || !log.is_empty()) && closed_for() != built_at {
                 div { class: "lx-problems",
                     ul {
                         for (i, it) in problems.into_iter().enumerate() {
@@ -1336,6 +1339,14 @@ fn PdfPane(work: Work, last: Option<Build>) -> Element {
                         }
                         button { class: "button-link", r#type: "button", onclick: move |_| show_log.toggle(),
                             if show_log() { "Hide the log" } else { "Show the log" }
+                        }
+                        span { class: "lx-spacer" }
+                        button { class: "lx-icon-button", r#type: "button", title: "Close", "aria-label": "Close",
+                            onclick: move |_| {
+                                closed_for.set(built_at);
+                                show_log.set(false);
+                            },
+                            Icon { paths: icon::CLOSE, size: 14 }
                         }
                     }
                     if show_log() {

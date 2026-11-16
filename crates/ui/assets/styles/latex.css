@@ -106,7 +106,7 @@
 .lx-problem-where { flex: none; font-family: ui-monospace, monospace; color: #b26b00; }
 .lx-problem-error .lx-problem-where { color: var(--down); }
 .lx-problem-text { min-width: 0; }
-.lx-problems-foot { display: flex; align-items: center; gap: 12px; padding: 4px 12px 8px; }
+.lx-problems-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 4px 8px 8px 12px; background: var(--bg); }
 .lx-log { margin: 0; padding: 8px 12px; max-height: 260px; overflow: auto; font-size: var(--fs-2xs); line-height: 1.4; white-space: pre-wrap; word-break: break-word; background: var(--layer); border-top: 1px solid var(--border); }
 
 /* The references dialog. */
