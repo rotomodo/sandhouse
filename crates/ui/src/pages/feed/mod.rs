@@ -170,14 +170,12 @@ fn KindFilter(query: FeedQuery) -> Element {
                 span { class: "kind-filter-text", "{current}" }
                 Icon { paths: icon::CHEVRON_DOWN, size: 16 }
             },
-            DropdownLink { to: Route::Feed { query: query.with_kind(None) }, selected: query.kind.is_none(),
-                span { class: "dropdown-item-text", "All kinds" }
-            }
+            DropdownLink { to: Route::Feed { query: query.with_kind(None) }, selected: query.kind.is_none(), label: "All kinds" }
             DropdownSeparator {}
             for kind in PostKind::OFFERED {
                 DropdownLink { key: "{kind.slug()}", to: Route::Feed { query: query.with_kind(Some(kind)) },
                     selected: query.kind == Some(kind),
-                    span { class: "dropdown-item-text", "{kind.label()}" }
+                    label: kind.label(),
                 }
             }
         }

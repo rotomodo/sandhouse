@@ -156,9 +156,7 @@ fn Composer(start: Option<Uuid>, on_posted: EventHandler<Post>) -> Element {
             span { class: "compose-label", "Kind" }
             DropdownField { id: "post-kind", label: "Kind", text: kind().map(|kind| kind.label().to_string()),
                 for option in PostKind::OFFERED {
-                    DropdownItem { key: "{option.slug()}", selected: kind() == Some(option), onclick: move |_| kind.set(Some(option)),
-                        span { class: "dropdown-item-text", "{option.label()}" }
-                    }
+                    DropdownItem { key: "{option.slug()}", selected: kind() == Some(option), onclick: move |_| kind.set(Some(option)), label: option.label() }
                 }
             }
 
@@ -245,13 +243,9 @@ fn BoardField(board: Signal<Option<Uuid>>) -> Element {
                 id: "post-board",
                 label: "Board",
                 text: Some(owned.iter().find(|(id, _)| board() == Some(*id)).map_or("None".to_string(), |(_, name)| name.clone())),
-                DropdownItem { selected: board().is_none(), onclick: move |_| board.set(None),
-                    span { class: "dropdown-item-text", "None" }
-                }
+                DropdownItem { selected: board().is_none(), onclick: move |_| board.set(None), label: "None" }
                 for (id, name) in owned.clone() {
-                    DropdownItem { key: "{id}", selected: board() == Some(id), onclick: move |_| board.set(Some(id)),
-                        span { class: "dropdown-item-text", "{name}" }
-                    }
+                    DropdownItem { key: "{id}", selected: board() == Some(id), onclick: move |_| board.set(Some(id)), label: name }
                 }
             }
             Link { class: "button button-ghost", to: Route::NewBoard {}, new_tab: true, "Create board" }

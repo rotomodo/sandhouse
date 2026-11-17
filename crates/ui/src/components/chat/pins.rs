@@ -14,9 +14,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine, LoadError, Loading, PopoverDialog, capitalized,
-        icon::{self, Icon},
-        markdown::Mentionable,
+        Avatar, ErrorLine, IconButton, LoadError, Loading, PopoverDialog, capitalized, icon, markdown::Mentionable,
         popover,
     },
     error_text, keyed,
@@ -34,14 +32,12 @@ const PINS: &str = "ch-pins";
 pub(crate) fn PinsButton() -> Element {
     let mut opened = use_chat().pins_opened;
     rsx! {
-        button {
+        IconButton {
             class: "ch-pins-button",
-            r#type: "button",
-            title: "Pinned messages",
-            "aria-label": "Pinned messages",
+            label: "Pinned messages",
+            icon: icon::PIN,
             "popovertarget": PINS,
             onclick: move |_| opened += 1,
-            Icon { paths: icon::PIN, size: 16 }
         }
     }
 }

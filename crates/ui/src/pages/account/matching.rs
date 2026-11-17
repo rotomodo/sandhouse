@@ -58,7 +58,7 @@ fn IntentForm(intent: Option<Intent>) -> Element {
                             save.run(api::matching::set_intent(value), move |_| picked.set(Some(value)));
                         }
                     },
-                    span { class: "dropdown-item-text", {value.label()} }
+                    label: value.label(),
                 }
             }
         }
@@ -120,7 +120,7 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                 for gap in std::iter::once(None).chain(MatchFilters::GAPS.into_iter().map(Some)) {
                     DropdownItem { key: "{gap:?}", selected: current.max_gap_hours == gap,
                         onclick: move |_| draft.write().max_gap_hours = gap,
-                        span { class: "dropdown-item-text", {gap_text(gap)} }
+                        label: gap_text(gap),
                     }
                 }
             }

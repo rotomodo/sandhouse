@@ -17,7 +17,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        BoardTile,
+        BoardTile, IconButton,
         icon::{self, Icon},
     },
     shell::use_my_boards,
@@ -427,11 +427,11 @@ fn Strip(me: Uuid) -> Element {
                         onmouseleave: move |_| tip.set(None),
                         TabFace { path: tab.path.clone(), title: tab.title.clone() }
                         if many {
-                            button {
+                            IconButton {
                                 class: "tab-close",
-                                r#type: "button",
-                                title: "Close tab",
-                                "aria-label": "Close tab",
+                                label: "Close tab",
+                                icon: icon::CLOSE,
+                                size: 14,
                                 onclick: {
                                     let history = history.clone();
                                     move |event: MouseEvent| {
@@ -441,7 +441,6 @@ fn Strip(me: Uuid) -> Element {
                                         version += 1;
                                     }
                                 },
-                                Icon { paths: icon::CLOSE, size: 14 }
                             }
                         }
                     }

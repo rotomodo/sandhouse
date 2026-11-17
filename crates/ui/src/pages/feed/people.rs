@@ -179,9 +179,10 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                 align_end: true,
                 trigger: rsx! { Icon { paths: icon::DOTS, size: 18 } },
                 if signed_in {
-                    DropdownLink { to: Route::NewMessage { handle: user.handle(), about: String::new() },
-                        Icon { paths: icon::CHAT, size: 16 }
-                        span { class: "dropdown-item-text", "Message" }
+                    DropdownLink {
+                        to: Route::NewMessage { handle: user.handle(), about: String::new() },
+                        icon: icon::CHAT,
+                        label: "Message",
                     }
                     if let Some((_, label)) = step {
                         DropdownAction { icon: icon::PERSON, label, onclick: befriend }
@@ -190,10 +191,7 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                     DropdownLabel { "Invite to a board" }
                     InviteItems { user_id: id, name: name.clone(), said: status }
                 } else {
-                    DropdownLink { to: Route::sign_in(),
-                        Icon { paths: icon::PERSON, size: 16 }
-                        span { class: "dropdown-item-text", "Sign in to connect" }
-                    }
+                    DropdownLink { to: Route::sign_in(), icon: icon::PERSON, label: "Sign in to connect" }
                 }
             }
             if verified_student {

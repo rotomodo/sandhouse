@@ -12,9 +12,9 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    DropdownAction,
+    DropdownAction, IconButton,
     download::{download, unsafe_in_names},
-    icon::{self, Icon},
+    icon,
 };
 
 /// A board's page, or a wiki page on its board.
@@ -44,15 +44,13 @@ pub fn PdfButton(
     let busy = use_signal(|| false);
     let label = if busy() { "Exporting…" } else { "Export to PDF" };
     rsx! {
-        button {
+        IconButton {
             class,
-            r#type: "button",
-            title: label,
-            "aria-label": label,
+            label,
+            icon: icon::DOWNLOAD,
             "aria-busy": busy(),
             disabled: busy(),
             onclick: move |_| export(href.clone(), title.clone(), before, onerror, busy),
-            Icon { paths: icon::DOWNLOAD, size: 16 }
         }
     }
 }
