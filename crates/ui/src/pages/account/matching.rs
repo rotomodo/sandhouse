@@ -80,7 +80,7 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
         evt.prevent_default();
         let filters = draft();
         if let Err(err) = filters.validate() {
-            status.set(FormStatus::Failed(err));
+            status.set(FormStatus::Failed(err.0));
             return;
         }
         FormStatus::run(status, api::matching::save_match_filters(filters, open()), |_| "Saved.");

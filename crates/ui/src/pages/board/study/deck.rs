@@ -20,10 +20,11 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, pages_space::when_edited, use_board},
-    DeckCrumbs, DeckMissing, box_title, capitalized,
+    DeckCrumbs, DeckMissing, box_title,
     card::{CardDialog, CardSide},
     plural, use_deck,
 };
+use crate::components::download::sentence;
 use crate::{
     Route,
     components::{
@@ -384,7 +385,7 @@ fn CardRow(card: Card, can_edit: bool, can_delete: bool, deck: Uuid, on_edit: Ev
                         on_confirm: move |_| {
                             let gone = docs.change::<DeckFile, _>(board, deck, |file| file.cards.retain(|card| card.id != id));
                             if let Err(err) = gone {
-                                delete.fail(capitalized(&err));
+                                delete.fail(sentence(&err));
                             }
                         },
                         Icon { paths: icon::TRASH, size: 14 }
@@ -415,7 +416,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandl
                 .into_iter()
                 .map(|(front, back)| CardFile { id: new_id(), front, back, front_diagram: None, back_diagram: None })
                 .collect(),
-            Err(err) => return adding.fail(capitalized(&err.0)),
+            Err(err) => return adding.fail(sentence(&err.0)),
         };
         let ids: Vec<String> = cards.iter().rev().map(|card| card.id.clone()).collect();
         match docs.change::<DeckFile, _>(board, deck, |file| file.cards.extend(cards)) {
@@ -425,14 +426,14 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandl
                 several.set(false);
                 adding.clear();
             }
-            Err(err) => adding.fail(capitalized(&err)),
+            Err(err) => adding.fail(sentence(&err)),
         }
     };
     // A count of what's ready, as you paste.
     let ready = match parse_bulk(&pasted()) {
         Ok(cards) => format!("{} ready to add", plural(cards.len() as i64, "card")),
         Err(_) if pasted().trim().is_empty() => String::new(),
-        Err(err) => capitalized(&err.0),
+        Err(err) => sentence(&err.0),
     };
 
     rsx! {

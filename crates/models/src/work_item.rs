@@ -837,7 +837,7 @@ impl crate::space_doc::Kind for WorkItemKind {
     }
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
-        use crate::space_doc::{object_uuid, parse_as};
+        use crate::space_doc::{parse_as, stable_id};
         parse_as(value, |body: &mut WorkItemBody| {
             trim_in_place(&mut body.title);
             filled(&body.title, WorkItemInput::MAX_TITLE, "the title")?;

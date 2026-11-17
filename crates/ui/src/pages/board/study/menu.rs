@@ -11,8 +11,9 @@ use super::{
         doc_space::{DocMenu, doc_menu_id},
         use_board,
     },
-    capitalized, plural,
+    plural,
 };
+use crate::components::download::sentence;
 use crate::{
     Route,
     components::{
@@ -243,7 +244,7 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
                     }
                 }
             }
-            ErrorLine { error: copy.error().map(|err| capitalized(&err)) }
+            ErrorLine { error: copy.error().map(|err| sentence(&err)) }
         }
     }
 }

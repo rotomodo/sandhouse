@@ -249,7 +249,7 @@ pub async fn react(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: 
     let added = db::channels::react(&actor.state.db, channel, message, actor.user, &emoji)
         .await?
         .found("no such message".into())?;
-    if added { Ok(()) } else { Err(invalid(Reaction::too_many())) }
+    if added { Ok(()) } else { Err(Reaction::too_many().into()) }
 }
 
 /// Takes their `emoji` reaction off a message, if it's on it.

@@ -14,7 +14,8 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{super::use_board, capitalized};
+use super::super::use_board;
+use crate::components::download::sentence;
 use crate::{
     components::{
         ErrorLine, IconButton, Markdown,
@@ -187,7 +188,7 @@ pub(super) fn CardDialog(
         }
         let card = input();
         if let Err(err) = card.validate() {
-            saving.fail(capitalized(&err.0));
+            saving.fail(sentence(&err.0));
             // To the side that's missing something.
             let front_empty = card.front.is_empty() && card.front_diagram.is_none();
             face.set(if front_empty { Face::Front } else { Face::Back });
@@ -208,7 +209,7 @@ pub(super) fn CardDialog(
                 None => deck.cards.push(file),
             });
         if let Err(err) = written {
-            return saving.fail(capitalized(&err));
+            return saving.fail(sentence(&err));
         }
         saving.clear();
         if editing.is_none() {
@@ -237,7 +238,7 @@ pub(super) fn CardDialog(
         spawn(async move {
             match api::study::upload_card_image(board, deck, file.into()).await {
                 Ok(url) => draft.append(&format!("![]({url})")),
-                Err(err) => saving.fail(capitalized(&error_text(&err))),
+                Err(err) => saving.fail(sentence(&error_text(&err))),
             }
             uploading.set(false);
             picks += 1;

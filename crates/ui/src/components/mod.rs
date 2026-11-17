@@ -68,7 +68,7 @@ pub use dropped_files::{take_dropped_files, take_picked_files};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};
 pub use footer::Footer;
 pub use form::{
-    ErrorLine, FormStatus, Mutation, MutationError, PasswordField, StatusLine, SubmitButton, fit_to_text, use_mutation,
+    ErrorLine, FormStatus, Mutation, PasswordField, StatusLine, SubmitButton, fit_to_text, use_mutation,
 };
 pub use friend_button::FriendButton;
 pub(crate) use friend_button::FriendAction;

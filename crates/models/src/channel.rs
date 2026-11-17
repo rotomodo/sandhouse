@@ -159,7 +159,7 @@ impl Channel {
         Ok(())
     }
 
-    fn too_many_in_chat() -> String {
+    fn too_many_in_chat() -> Invalid {
         "that's too many people for one chat".into()
     }
 }
@@ -429,8 +429,8 @@ impl Reaction {
 
     /// Why a new emoji can't go on a message that has
     /// `MAX_PER_MESSAGE` already.
-    pub fn too_many() -> String {
-        format!("a message can have at most {} different reactions", Self::MAX_PER_MESSAGE)
+    pub fn too_many() -> Invalid {
+        Invalid(format!("a message can have at most {} different reactions", Self::MAX_PER_MESSAGE))
     }
 
     /// Who reacted, for its tooltip: "Ana, Ben and you", "Ana and 4

@@ -13,10 +13,11 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, doc_space::rename_doc, pages_space::when_edited, use_board},
-    DeckCrumbs, DeckMissing, capitalized,
+    DeckCrumbs, DeckMissing,
     menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
     plural, quiz_summary, use_deck,
 };
+use crate::components::download::sentence;
 use crate::{
     Route,
     components::{
@@ -119,7 +120,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                 popover::hide(NEW_QUIZ);
                 navigator().push(Route::QuizPage { id: board, deck: id, quiz });
             }
-            Err(err) => generating.fail(capitalized(&err)),
+            Err(err) => generating.fail(sentence(&err)),
         }
     });
 
@@ -416,7 +417,7 @@ fn ImportQuiz(deck: Deck, on_imported: EventHandler<()>, on_cancel: EventHandler
     let ready = match &parsed {
         Ok(quiz) => format!("“{}”: {} ready to import", quiz.title, plural(quiz.questions.len() as i64, "question")),
         Err(_) if pasted().trim().is_empty() => String::new(),
-        Err(err) => capitalized(&err.0),
+        Err(err) => sentence(&err.0),
     };
     let submit = move |event: FormEvent| {
         event.prevent_default();
@@ -425,7 +426,7 @@ fn ImportQuiz(deck: Deck, on_imported: EventHandler<()>, on_cancel: EventHandler
             .and_then(|quiz| add_quiz(docs, board, &deck, quiz));
         match added {
             Ok(_) => on_imported.call(()),
-            Err(err) => importing.fail(capitalized(&err)),
+            Err(err) => importing.fail(sentence(&err)),
         }
     };
 

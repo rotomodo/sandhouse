@@ -365,7 +365,7 @@ pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Re
 /// in one query (in no particular order): a page's pictures, for its PDF.
 pub async fn card_image_objects(db: &PgPool, ids: &[Uuid], viewer: Option<Uuid>) -> sqlx::Result<Vec<(Uuid, String)>> {
     let shown: Vec<String> =
-        ids.iter().map(|id| format!("%{}%", super::pages::like_escape(&models::study::card_image_url(*id)))).collect();
+        ids.iter().map(|id| format!("%{}%", super::like_escape(&models::study::card_image_url(*id)))).collect();
     let pictured = pictured();
     let rows = sqlx::query!(
         r#"SELECT i.id AS "id!", i.object_key AS "object_key!"
