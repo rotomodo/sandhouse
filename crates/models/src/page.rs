@@ -401,14 +401,15 @@ impl crate::space_doc::Kind for PageKind {
     }
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
-        let mut page: PageFile = serde_json::from_value(value).map_err(|e| crate::space_doc::err(e.to_string()))?;
-        page.title = page.title.trim().to_owned();
-        Page::validate(&page.title, &page.body).map_err(crate::space_doc::DocError)?;
-        page.emoji = match page.emoji.as_deref().map(str::trim) {
-            None | Some("") => None,
-            Some(emoji) => Some(crate::space::clean_emoji(emoji).map_err(crate::space_doc::DocError)?),
-        };
-        serde_json::to_value(&page).map_err(|e| crate::space_doc::err(e.to_string()))
+        crate::space_doc::parse_as(value, |page: &mut PageFile| {
+            page.title = page.title.trim().to_owned();
+            Page::validate(&page.title, &page.body)?;
+            page.emoji = match page.emoji.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(emoji) => Some(crate::space::clean_emoji(emoji)?),
+            };
+            Ok(())
+        })
     }
 
     /// Markdown under a header: `---`, `key: value` lines (values as JSON
