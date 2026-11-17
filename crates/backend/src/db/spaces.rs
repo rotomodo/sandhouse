@@ -373,14 +373,37 @@ pub async fn sight(db: &PgPool, board: Uuid, thing: Holder, viewer: Uuid) -> sql
     let Some(row) = row else {
         return Ok(Sight::Shared);
     };
-    let sight = match (row.private_to, row.members_only) {
+    Ok(sight_of(row.private_to, row.members_only, row.listed, viewer))
+}
+
+/// How `viewer` sees a space by its rule: private to someone, members
+/// only, and whether they're on its list.
+fn sight_of(private_to: Option<Uuid>, members_only: bool, listed: bool, viewer: Uuid) -> Sight {
+    match (private_to, members_only) {
         (Some(owner), _) if owner == viewer => Sight::Own,
         (Some(_), _) => Sight::Hidden,
-        (None, true) if row.listed => Sight::Listed,
+        (None, true) if listed => Sight::Listed,
         (None, true) => Sight::Hidden,
         (None, false) => Sight::Shared,
-    };
-    Ok(sight)
+    }
+}
+
+/// `sight` of each of space documents `docs` on `board` there is, in one
+/// query (in no particular order); one that isn't there is `Shared`, as
+/// `sight` has it.
+pub async fn doc_sights(db: &PgPool, board: Uuid, docs: &[Uuid], viewer: Uuid) -> sqlx::Result<Vec<(Uuid, Sight)>> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, s.private_to, s.members_only,
+                  EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id AND m.user_id = $3) AS "listed!"
+           FROM space_docs d JOIN spaces s ON s.id = d.space_id AND s.board_id = $1
+           WHERE d.board_id = $1 AND d.id = ANY($2)"#,
+        board,
+        docs,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, sight_of(row.private_to, row.members_only, row.listed, viewer))).collect())
 }
 
 /// Moves a space just before space `before`, or last if that's `None` (or

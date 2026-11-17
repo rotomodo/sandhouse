@@ -244,6 +244,23 @@ impl<'a> Actor<'a> {
         Ok(())
     }
 
+    /// Looks up how they see the spaces of space documents `docs` on
+    /// `board` all at once (`db::spaces::doc_sights`), for checks that then
+    /// ask of each (`within`, with `Holder::SpaceDoc`): one query, not one
+    /// a document. Only for documents already there: one made after would
+    /// read as the missing one did.
+    pub async fn see_docs(&self, board: Uuid, docs: &[Uuid]) -> ActionResult<()> {
+        let found = db::spaces::doc_sights(&self.state.db, board, docs, self.user).await?;
+        let mut sights = self.sights.lock().expect("not poisoned");
+        for (doc, sight) in found {
+            sights.insert((board, Holder::SpaceDoc(doc)), sight);
+        }
+        for &doc in docs {
+            sights.entry((board, Holder::SpaceDoc(doc))).or_insert(Sight::Shared);
+        }
+        Ok(())
+    }
+
     /// `db::spaces::sight`, looked up once per thing.
     pub async fn sight(&self, board: Uuid, thing: Holder) -> ActionResult<Sight> {
         let key = (board, thing);

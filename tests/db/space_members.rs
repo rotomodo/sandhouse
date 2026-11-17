@@ -39,6 +39,36 @@ fn members(list: &[Uuid]) -> Visibility {
 }
 
 #[sqlx::test]
+async fn many_documents_sights_at_once_are_each_ones_sight(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let priya = user(&pool, "priya").await;
+    let board = board_with(&pool, maya.id, &[jonah.id, priya.id]).await;
+    let shared = new_space(&pool, board, SpaceKind::Pages, maya.id, false).await;
+    let listed = new_space(&pool, board, SpaceKind::Pages, maya.id, false).await;
+    assert!(spaces::set_visibility(&pool, board, listed, &members(&[maya.id, jonah.id]), maya.id).await.unwrap());
+    let mine = new_space(&pool, board, SpaceKind::Pages, maya.id, true).await;
+    let mut docs = Vec::new();
+    for space in [shared, listed, mine] {
+        docs.push(new_page(&pool, board, space, maya.id, "Notes").await);
+    }
+    let elsewhere = board_with(&pool, maya.id, &[]).await;
+    let theirs = new_space(&pool, elsewhere, SpaceKind::Pages, maya.id, true).await;
+    docs.push(new_page(&pool, elsewhere, theirs, maya.id, "Not this board's").await);
+    docs.push(Uuid::new_v4());
+
+    for who in [maya.id, jonah.id, priya.id] {
+        let found = spaces::doc_sights(&pool, board, &docs, who).await.unwrap();
+        assert_eq!(found.len(), 3, "only this board's documents");
+        for doc in &docs {
+            let one = spaces::sight(&pool, board, Holder::SpaceDoc(*doc), who).await.unwrap();
+            let many = found.iter().find(|(id, _)| id == doc).map_or(Sight::Shared, |(_, sight)| *sight);
+            assert_eq!(many, one, "{who} on {doc}");
+        }
+    }
+}
+
+#[sqlx::test]
 async fn only_the_chosen_members_see_a_space_and_what_is_in_it(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
