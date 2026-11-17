@@ -158,9 +158,14 @@ pub(super) fn menu_id(place: &str, page: Uuid) -> String {
 
 /// The page's title as a box to type a new one in, in place of its link
 /// (`TitleField`). The list shows the new title at once, and goes back to
-/// the old one if the save fails.
+/// the old one if the save fails, saying why to `onerror`.
 #[component]
-pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: EventHandler<()>) -> Element {
+pub(super) fn RenameField(
+    page: PageSummary,
+    class: &'static str,
+    on_done: EventHandler<()>,
+    onerror: EventHandler<String>,
+) -> Element {
     let ctx = use_board();
     let id = page.id;
     rsx! {
@@ -172,18 +177,15 @@ pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: Event
             placeholder: "Untitled",
             allow_empty: true,
             on_done: move |next: Option<String>| {
-                if let Some(title) = next {
-                    rename(ctx, id, title);
+                if let Some(title) = next
+                    && let Err(err) = ctx.docs.change::<PageFile, _>(ctx.id(), id, |page| page.title = title)
+                {
+                    onerror.call(format!("Couldn't rename it: {err}"));
                 }
                 on_done.call(());
             },
         }
     }
-}
-
-/// Writes a new title to the page's document.
-fn rename(ctx: BoardCtx, id: Uuid, title: String) {
-    let _ = ctx.docs.change::<PageFile, _>(ctx.id(), id, |page| page.title = title);
 }
 
 /// Moves the page (or folder), with what's under it, to the trash (here at

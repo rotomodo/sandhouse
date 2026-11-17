@@ -82,9 +82,15 @@ fn move_doc(ctx: BoardCtx, doc: Uuid, to: Option<Uuid>, on_moved: EventHandler<(
 }
 
 /// A folder's name as a box to type a new one in: Enter or clicking away
-/// saves, Esc doesn't. Shown at once; the side panel's copy follows.
+/// saves, Esc doesn't. Shown at once; the side panel's copy follows. If
+/// it can't be written, the old name stays and `onerror` hears why.
 #[component]
-pub(super) fn FolderRename(folder: PageSummary, class: &'static str, on_done: EventHandler<()>) -> Element {
+pub(super) fn FolderRename(
+    folder: PageSummary,
+    class: &'static str,
+    on_done: EventHandler<()>,
+    onerror: EventHandler<String>,
+) -> Element {
     let ctx = use_board();
     let id = folder.id;
     rsx! {
@@ -100,7 +106,9 @@ pub(super) fn FolderRename(folder: PageSummary, class: &'static str, on_done: Ev
                 }
                 on_done.call(());
                 let Some(title) = next else { return };
-                let _ = ctx.docs.change::<FolderFile, _>(ctx.id(), id, |folder| folder.title = title);
+                if let Err(err) = ctx.docs.change::<FolderFile, _>(ctx.id(), id, |folder| folder.title = title) {
+                    onerror.call(format!("Couldn't rename it: {err}"));
+                }
             },
         }
     }
@@ -185,7 +193,7 @@ fn FolderCard(folder: PageSummary, onerror: EventHandler<String>) -> Element {
             if editing {
                 div { class: "card fd-card",
                     Icon { paths: icon::FOLDER, size: 18 }
-                    FolderRename { folder: folder.clone(), class: "dg-title-input", on_done: move |_| renaming.set(false) }
+                    FolderRename { folder: folder.clone(), class: "dg-title-input", on_done: move |_| renaming.set(false), onerror }
                 }
             } else {
                 Link { class: "card fd-card", to: folder_route(ctx, folder.space_id, Some(id)),

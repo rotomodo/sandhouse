@@ -141,9 +141,19 @@ pub(super) fn PageTreeItem(
                             Icon { paths: page_icon, size: 16 }
                         }
                         if is_folder {
-                            FolderRename { folder: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                            FolderRename {
+                                folder: page.clone(),
+                                class: "bw-rename",
+                                on_done: move |_| renaming.set(false),
+                                onerror: move |err| error.set(Some(err)),
+                            }
                         } else {
-                            RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                            RenameField {
+                                page: page.clone(),
+                                class: "bw-rename",
+                                on_done: move |_| renaming.set(false),
+                                onerror: move |err| error.set(Some(err)),
+                            }
                         }
                     }
                 } else if is_folder {

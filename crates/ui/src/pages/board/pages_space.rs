@@ -125,7 +125,12 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
                 div { class: "wk-row-link", style: "padding-left: {indent}px;",
                     Icon { paths: icon::FOLDER, size: 16 }
                     if editing {
-                        FolderRename { folder: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
+                        FolderRename {
+                            folder: page.clone(),
+                            class: "wk-rename",
+                            on_done: move |_| renaming.set(false),
+                            onerror: move |err| error.set(Some(err)),
+                        }
                     } else {
                         span { class: "wk-row-title", "{page.title}" }
                     }
@@ -141,7 +146,12 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
             } else if editing {
                 div { class: "wk-row-link", style: "padding-left: {indent}px;",
                     PageIcon { emoji: page.emoji.clone() }
-                    RenameField { page: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
+                    RenameField {
+                        page: page.clone(),
+                        class: "wk-rename",
+                        on_done: move |_| renaming.set(false),
+                        onerror: move |err| error.set(Some(err)),
+                    }
                 }
             } else {
                 Link {
