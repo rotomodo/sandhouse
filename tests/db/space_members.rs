@@ -96,6 +96,40 @@ async fn only_the_chosen_members_see_a_space_and_what_is_in_it(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn hidden_docs_are_those_sight_hides(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let shared = new_space(&pool, board, SpaceKind::Pages, maya.id, false).await;
+    let chosen = new_space(&pool, board, SpaceKind::Pages, maya.id, false).await;
+    let private = new_space(&pool, board, SpaceKind::Pages, maya.id, true).await;
+    assert!(spaces::set_visibility(&pool, board, chosen, &members(&[maya.id]), maya.id).await.unwrap());
+    let docs = [
+        new_page(&pool, board, shared, maya.id, "Shared").await,
+        new_page(&pool, board, chosen, maya.id, "Chosen").await,
+        new_page(&pool, board, private, maya.id, "Private").await,
+    ];
+
+    for who in [maya.id, jonah.id] {
+        let mut hidden = spaces::hidden_docs(&pool, board, &docs, who).await.unwrap();
+        hidden.sort();
+        let mut expected = Vec::new();
+        for doc in docs {
+            if spaces::sight(&pool, board, Holder::Page(doc), who).await.unwrap() == Sight::Hidden {
+                expected.push(doc);
+            }
+        }
+        expected.sort();
+        assert_eq!(hidden, expected, "{who}");
+    }
+    let mut jonahs = spaces::hidden_docs(&pool, board, &docs, jonah.id).await.unwrap();
+    jonahs.sort();
+    let mut expected = vec![docs[1], docs[2]];
+    expected.sort();
+    assert_eq!(jonahs, expected);
+}
+
+#[sqlx::test]
 async fn links_from_and_to_a_members_space_show_only_to_those_who_see_both(pool: PgPool) {
     let fred = user(&pool, "fred").await;
     let ray = user(&pool, "ray").await;

@@ -399,6 +399,21 @@ pub async fn sight(db: &PgPool, board: Uuid, thing: Holder, viewer: Uuid) -> sql
     Ok(sight)
 }
 
+/// Which of `docs` (space documents on `board`) `viewer` can't see, as
+/// `sight` would find them `Hidden`, in one query rather than one each.
+pub async fn hidden_docs(db: &PgPool, board: Uuid, docs: &[Uuid], viewer: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        "SELECT d.id FROM space_docs d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = ANY($2) AND s.board_id = $1
+           AND NOT space_visible(s.id, s.private_to, s.members_only, $3)",
+        board,
+        docs,
+        viewer,
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// Moves a space just before space `before`, or last if that's `None` (or
 /// isn't there). False if there's no such space, or it's in the trash.
 pub async fn place(db: &PgPool, board: Uuid, id: Uuid, before: Option<Uuid>) -> sqlx::Result<bool> {
