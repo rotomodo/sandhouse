@@ -16,8 +16,9 @@ use uuid::Uuid;
 use super::{
     BoardCtx, folders,
     space::{SpaceIcon, space_route},
-    templates, use_board,
-    visibility::{self, VisibilityChoice, level_icon, levels, why_not},
+    templates::TemplateFor,
+    use_board,
+    visibility::{VisibilityChoice, level_icon, levels, why_not},
 };
 use crate::{
     Route,
@@ -28,7 +29,7 @@ use crate::{
         popover,
         share::{Shared, share},
     },
-    error_text, keyed,
+    error_text,
     shell::use_me,
 };
 use models::{
@@ -39,16 +40,8 @@ use models::{
     space_doc::Kind,
 };
 
-const DIALOG: &str = "space-dialog";
-const ICON_DIALOG: &str = "space-icon-dialog";
-
-/// Opens the dialog: for a new space (`None`), or to change `space`.
-pub(super) fn open(ctx: BoardCtx, space: Option<Space>) {
-    let mut dialog = ctx.dialog;
-    let opened = dialog.peek().0 + 1;
-    dialog.set((opened, space));
-    popover::show(DIALOG);
-}
+pub(super) const DIALOG: &str = "space-dialog";
+pub(super) const ICON_DIALOG: &str = "space-icon-dialog";
 
 fn close() {
     popover::hide(DIALOG);
@@ -59,14 +52,6 @@ fn close() {
 pub(crate) enum IconFor {
     Space(Space),
     Page(PageSummary),
-}
-
-/// Opens `IconDialog` for a space or a page.
-pub(super) fn open_icon(ctx: BoardCtx, of: IconFor) {
-    let mut icon = ctx.icon;
-    let opened = icon.peek().0 + 1;
-    icon.set((opened, Some(of)));
-    popover::show(ICON_DIALOG);
 }
 
 /// The id of `space`'s ⋯ menu (`SpaceActions`) at `place`, to open it from
@@ -110,12 +95,10 @@ fn kinds_for_menu(order: &[SpaceKind]) -> (Vec<SpaceKind>, Vec<SpaceKind>) {
 #[component]
 pub(super) fn SpaceDialog() -> Element {
     let ctx = use_board();
-    let (opened, space) = ctx.dialog.read().clone();
-    let title = if space.is_some() { "Space settings" } else { "New project space" };
+    let title = if ctx.dialog.value().flatten().is_some() { "Space settings" } else { "New project space" };
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog", title,
-            // Keyed, so each opening starts with a fresh form.
-            {keyed(rsx! { SpaceForm { key: "{opened}", space } })}
+            {ctx.dialog.render(|space| rsx! { SpaceForm { space } })}
         }
     }
 }
@@ -437,7 +420,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                                         // The same level again is nothing to change,
                                         // but a list to pick again.
                                         if !on || matches!(to, Visibility::Members(_)) {
-                                            visibility::open(ctx, space.clone(), to.clone());
+                                            ctx.visibility.open((space.clone(), to.clone()));
                                         }
                                     },
                                     span { class: "dropdown-sub-icon", Icon { paths: level_icon(&level), size: 16 } }
@@ -460,18 +443,18 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                 }
             }
             if from_template {
-                DropdownAction { onclick: move |_| templates::open(ctx, id, None),
+                DropdownAction { onclick: move |_| ctx.template.open(TemplateFor { space: id, parent: None }),
                     Icon { paths: icon::TEMPLATE, size: 16 }
                     span { class: "dropdown-item-text", "New page from template…" }
                 }
             }
             if can_edit {
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| open_icon(ctx, IconFor::Space(icon_of.clone())),
+                DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Space(icon_of.clone())),
                     Icon { paths: icon::SMILE, size: 16 }
                     span { class: "dropdown-item-text", "Change icon" }
                 }
-                DropdownAction { onclick: move |_| open(ctx, Some(settings.clone())),
+                DropdownAction { onclick: move |_| ctx.dialog.open(Some(settings.clone())),
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Settings" }
                 }
@@ -498,19 +481,17 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
 #[component]
 pub(super) fn IconDialog() -> Element {
     let ctx = use_board();
-    let (opened, of) = ctx.icon.read().clone();
-    let title = match &of {
+    let title = match ctx.icon.value() {
         Some(IconFor::Space(space)) => format!("Icon for {}", space.title),
         Some(IconFor::Page(page)) => format!("Icon for {}", page.display_title()),
         None => "Icon".to_owned(),
     };
     rsx! {
         PopoverDialog { id: ICON_DIALOG, class: "space-dialog", title,
-            match of {
-                Some(IconFor::Space(space)) => keyed(rsx! { IconForm { key: "{opened}", space } }),
-                Some(IconFor::Page(page)) => keyed(rsx! { PageIconForm { key: "{opened}", page } }),
-                None => rsx! {},
-            }
+            {ctx.icon.render(|of| match of {
+                IconFor::Space(space) => rsx! { IconForm { space } },
+                IconFor::Page(page) => rsx! { PageIconForm { page } },
+            })}
         }
     }
 }

@@ -72,7 +72,7 @@ pub use join_button::JoinButton;
 pub use link_icon::LinkIcon;
 pub use markdown::Markdown;
 pub use pdf_button::{PdfButton, PdfMenuItem, board_page_pdf, public_wiki_page_pdf};
-pub use popover::{DialogActions, PopoverDialog};
+pub use popover::{DialogActions, DialogSlot, PopoverDialog, use_dialog_slot};
 pub use post_card::{PostCard, ago};
 pub use post_form::PostForm;
 pub use profile_card::{ProfileCard, ProfileLinks, joined};

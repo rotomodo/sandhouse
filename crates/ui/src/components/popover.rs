@@ -80,6 +80,71 @@ pub fn DialogActions(
     }
 }
 
+/// A popover dialog there's one of per page (or board), opened for one
+/// thing at a time: which (`T`), and how many times it's been opened, so
+/// each opening can start a fresh form. `Copy`, for contexts and handlers.
+pub struct DialogSlot<T: 'static> {
+    id: &'static str,
+    state: Signal<(u64, Option<T>)>,
+}
+
+impl<T: 'static> Clone for DialogSlot<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: 'static> Copy for DialogSlot<T> {}
+
+impl<T: 'static> PartialEq for DialogSlot<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.state == other.state
+    }
+}
+
+/// The `DialogSlot` for popover `id`, never opened yet.
+pub fn use_dialog_slot<T: 'static>(id: &'static str) -> DialogSlot<T> {
+    DialogSlot { id, state: use_signal(|| (0, None)) }
+}
+
+impl<T: 'static> DialogSlot<T> {
+    /// Its popover's id (for a `popovertarget` Cancel, `DialogActions`).
+    pub fn id(&self) -> &'static str {
+        self.id
+    }
+
+    /// Opens it for `value`, starting afresh.
+    pub fn open(mut self, value: T) {
+        let opened = self.state.peek().0 + 1;
+        self.state.set((opened, Some(value)));
+        show(self.id);
+    }
+
+    /// Closes it.
+    pub fn close(self) {
+        hide(self.id);
+    }
+}
+
+impl<T: Clone + 'static> DialogSlot<T> {
+    /// What it was last opened for (`None` before the first time), for
+    /// its title.
+    pub fn value(&self) -> Option<T> {
+        self.state.read().1.clone()
+    }
+
+    /// `form` for what it was last opened for (nothing before the first
+    /// time), keyed by the opening, so each opening starts with fresh
+    /// hooks and signals.
+    pub fn render(&self, form: impl FnOnce(T) -> Element) -> Element {
+        let (opened, value) = self.state.read().clone();
+        match value {
+            Some(value) => crate::keyed(rsx! { Fragment { key: "{opened}", {form(value)} } }),
+            None => rsx! {},
+        }
+    }
+}
+
 /// Opens popover `id` from code (a button can use `popovertarget`).
 pub fn show(id: &str) {
     let _ = document::eval("document.getElementById(await dioxus.recv())?.showPopover()").send(id);

@@ -128,7 +128,7 @@ use crate::{
     components::{
         Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
         icon::{self, Icon},
-        not_found, use_waiting,
+        not_found, use_dialog_slot, use_waiting,
     },
     error_text,
     gateway::use_topic,
@@ -248,12 +248,12 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     let drag = use_signal(|| None);
     let target = use_signal(|| None);
     let trashed = use_signal(|| 0);
-    let dialog = use_signal(|| (0, None));
-    let visibility = use_signal(|| (0, None));
-    let icon = use_signal(|| (0, None));
+    let dialog = use_dialog_slot(space_dialog::DIALOG);
+    let visibility = use_dialog_slot(visibility::DIALOG);
+    let icon = use_dialog_slot(space_dialog::ICON_DIALOG);
     let mut full = use_signal(|| false);
-    let people = use_signal(|| (0, None));
-    let template = use_signal(|| (0, None));
+    let people = use_dialog_slot(channel_dialog::DIALOG);
+    let template = use_dialog_slot(templates::DIALOG);
     let expanded = use_signal(HashMap::new);
     let renaming = use_signal(|| None);
     let ctx = use_context_provider(|| BoardCtx {

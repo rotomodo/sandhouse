@@ -16,7 +16,7 @@ use crate::{
         icon::{self, Icon},
         popover,
     },
-    error_text, keyed,
+    error_text,
     shell::use_me,
 };
 use models::{
@@ -24,7 +24,7 @@ use models::{
     space::{Space, SpaceKind, Visibility},
 };
 
-const DIALOG: &str = "space-visibility";
+pub(super) const DIALOG: &str = "space-visibility";
 
 /// The levels, fewest who see it first; public only for kinds that can be.
 pub(super) fn levels(kind: SpaceKind, me: Option<Uuid>) -> Vec<Visibility> {
@@ -239,29 +239,18 @@ pub(super) fn MemberChecklist(
     }
 }
 
-/// Opens `VisibilityDialog` for `space`, starting at `to`.
-pub(super) fn open(ctx: BoardCtx, space: Space, to: Visibility) {
-    let mut visibility = ctx.visibility;
-    let opened = visibility.peek().0 + 1;
-    visibility.set((opened, Some((space, to))));
-    popover::show(DIALOG);
-}
-
 /// Who sees a space, on its own: what its ⋯ menu's Visibility opens. One
 /// per board, like the space dialog.
 #[component]
 pub(super) fn VisibilityDialog() -> Element {
     let ctx = use_board();
-    let (opened, picked) = ctx.visibility.read().clone();
-    let title = match &picked {
+    let title = match ctx.visibility.value() {
         Some((space, _)) => format!("Who sees {}", space.title),
         None => "Who sees it".to_owned(),
     };
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog", title,
-            if let Some((space, to)) = picked {
-                {keyed(rsx! { VisibilityForm { key: "{opened}", space, to } })}
-            }
+            {ctx.visibility.render(|(space, to)| rsx! { VisibilityForm { space, to } })}
         }
     }
 }

@@ -12,12 +12,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx,
-    dnd::is_ancestor,
-    new_page,
-    space::space_route,
-    space_dialog::{IconFor, open_icon},
-    templates, use_board,
+    BoardCtx, dnd::is_ancestor, new_page, space::space_route, space_dialog::IconFor, templates::TemplateFor, use_board,
 };
 use crate::{
     Route,
@@ -110,7 +105,7 @@ pub(super) fn PageActions(
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Rename" }
                 }
-                DropdownAction { onclick: move |_| open_icon(ctx, IconFor::Page(icon_of.clone())),
+                DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Page(icon_of.clone())),
                     Icon { paths: icon::SMILE, size: 16 }
                     span { class: "dropdown-item-text", "Change icon" }
                 }
@@ -119,7 +114,7 @@ pub(super) fn PageActions(
                     span { class: "dropdown-item-text", "Duplicate" }
                 }
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| templates::open(ctx, space, Some(id)),
+                DropdownAction { onclick: move |_| ctx.template.open(TemplateFor { space, parent: Some(id) }),
                     Icon { paths: icon::PLUS, size: 16 }
                     span { class: "dropdown-item-text", "New page from template…" }
                 }

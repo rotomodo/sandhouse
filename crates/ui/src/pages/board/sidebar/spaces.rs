@@ -5,7 +5,7 @@ use super::{
         ctx::{Drag, DropTarget, new_page, use_board},
         dnd::{DropArea, drop_space, next_space, start_drag, welcome_drop},
         space::{SpaceIcon, space_route},
-        space_dialog::{self, SpaceActions, menu_id},
+        space_dialog::{SpaceActions, menu_id},
     },
     tree::PageTreeItem,
 };
@@ -39,7 +39,7 @@ pub(super) fn SpacesSection() -> Element {
                     r#type: "button",
                     title: "New project space",
                     "aria-label": "New project space",
-                    onclick: move |_| space_dialog::open(ctx, None),
+                    onclick: move |_| ctx.dialog.open(None),
                     Icon { paths: icon::PLUS, size: 14 }
                 }
             }

@@ -21,7 +21,6 @@ use crate::{
         editor::templates::{TemplateChoice, TemplateSource, local_now},
         popover,
     },
-    keyed,
     shell::use_me,
 };
 use models::{
@@ -30,7 +29,7 @@ use models::{
     user::PublicUser,
 };
 
-const DIALOG: &str = "template-dialog";
+pub(super) const DIALOG: &str = "template-dialog";
 
 /// Where a page made from a template goes: `space`, under `parent` if
 /// given.
@@ -38,14 +37,6 @@ const DIALOG: &str = "template-dialog";
 pub(crate) struct TemplateFor {
     pub space: Uuid,
     pub parent: Option<Uuid>,
-}
-
-/// Opens `TemplateDialog`, for a new page in `space` (under `parent`).
-pub(super) fn open(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) {
-    let mut template = ctx.template;
-    let opened = template.peek().0 + 1;
-    template.set((opened, Some(TemplateFor { space, parent })));
-    popover::show(DIALOG);
 }
 
 /// The board's templates, grouped by space: `first`'s, then the others'
@@ -92,12 +83,9 @@ pub(super) fn template_source(ctx: BoardCtx, space: Uuid, page: Uuid) -> Templat
 #[component]
 pub(super) fn TemplateDialog() -> Element {
     let ctx = use_board();
-    let (opened, target) = *ctx.template.read();
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog template-dialog", title: "New page from template",
-            if let Some(target) = target {
-                {keyed(rsx! { TemplateList { key: "{opened}", target } })}
-            }
+            {ctx.template.render(|target| rsx! { TemplateList { target } })}
         }
     }
 }

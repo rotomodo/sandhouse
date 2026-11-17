@@ -106,6 +106,14 @@ Something small that loads on a page (a status pill, a count) uses
 a close button (the contact form, the space and meeting dialogs).
 `popover::show(id)` and `popover::hide(id)` open and close it from code.
 
+A dialog there's one of per page or board, opened for one thing at a time
+(the space dialog, the meeting dialog), keeps what it's for in a
+`DialogSlot<T>` (`use_dialog_slot(DIALOG)`; the board's are on
+`BoardCtx`): `slot.open(value)` opens it for `value`, `slot.close()`
+closes it, `slot.value()` is what it was last opened for (for its title),
+and `slot.render(|value| rsx! { Form { value } })` draws the form keyed by
+the opening, so each one starts with fresh signals.
+
 `DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy() }` is
 a dialog form's footer: the button that submits it and Cancel, which
 closes `dialog`. `busy_label` ("Saving…") while busy, `disabled` when
