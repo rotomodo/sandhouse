@@ -1,7 +1,7 @@
 //! A board's settings, one at a time: its profile, look and pictures, who
 //! can see and join it, and what it has turned on.
 
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use crate::db::Affects;
 use models::board::{BoardBackground, BoardImageKind, BoardTheme, JoinPolicy, Visibility};
@@ -110,7 +110,7 @@ pub async fn set_access(db: &PgPool, board: Uuid, visibility: Visibility, policy
 
 /// How people get on the board, private boards counting as invite only;
 /// `None` if there's no such board.
-pub async fn join_policy(db: &PgPool, board: Uuid) -> sqlx::Result<Option<JoinPolicy>> {
+pub async fn join_policy(db: impl PgExecutor<'_>, board: Uuid) -> sqlx::Result<Option<JoinPolicy>> {
     let row =
         sqlx::query!("SELECT visibility, join_policy FROM boards WHERE id = $1", board).fetch_optional(db).await?;
     Ok(row.map(|row| JoinPolicy::from_slug(&row.join_policy).effective(Visibility::from_slug(&row.visibility))))

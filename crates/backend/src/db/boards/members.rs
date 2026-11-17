@@ -1,18 +1,18 @@
 //! Who's on a board and how they get on it: requests to join, invites,
 //! letting people in and taking them off.
 
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{Acquire, PgConnection, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::{access_from, membership_from};
-use crate::db::Affects;
+use crate::db::{Affects, blocks, inbox};
 use models::{
-    board::{Access, BoardMember, MEMBERS_PAGE, MemberOrder, Membership, Role},
-    inbox::Invited,
+    board::{Access, BoardMember, JoinPolicy, MEMBERS_PAGE, MemberOrder, Membership, Role},
+    inbox::{Invited, NoticeKind},
     user::PublicUser,
 };
 
 /// Where `user` stands with the board; `None` if there's no such board.
-pub async fn membership(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Membership>> {
+pub async fn membership(db: impl PgExecutor<'_>, board: Uuid, user: Uuid) -> sqlx::Result<Option<Membership>> {
     let row = sqlx::query!(
         r#"SELECT CASE WHEN m.user_id IS NULL THEN NULL
                        WHEN m.joined_at IS NULL THEN 'requested'
@@ -139,7 +139,7 @@ pub async fn members_page(
 /// Asks to join, and says whether that's new. Does nothing if `user` is
 /// already on it or has asked, even if that ask was declined. Callers check
 /// the board exists.
-pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+pub async fn request(db: impl PgExecutor<'_>, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
     sqlx::query!("INSERT INTO board_members (board_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", board, user,)
         .one(db)
         .await
@@ -149,7 +149,12 @@ pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool>
 /// (and wasn't turned down), that's an answer, and they're in. `None`
 /// unless `by` manages the board. Callers check `user` exists and isn't
 /// blocked.
-pub async fn invite(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Result<Option<Invited>> {
+pub async fn invite(
+    db: impl Acquire<'_, Database = Postgres>,
+    board: Uuid,
+    by: Uuid,
+    user: Uuid,
+) -> sqlx::Result<Option<Invited>> {
     let mut tx = db.begin().await?;
     let manages = sqlx::query_scalar!(
         r#"SELECT coalesce('members.invite' = ANY (board_member_permissions($1, $2)), false) AS "manages!""#,
@@ -206,7 +211,11 @@ pub async fn invite(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Res
 /// Takes up an invite: `user` is on the board now, even if they'd been
 /// turned down before. Returns who invited them, or `None` if there's no
 /// invite (`Some(None)` if the inviter has since deleted their account).
-pub async fn accept_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Option<Uuid>>> {
+pub async fn accept_invite(
+    db: impl Acquire<'_, Database = Postgres>,
+    board: Uuid,
+    user: Uuid,
+) -> sqlx::Result<Option<Option<Uuid>>> {
     let mut tx = db.begin().await?;
     let invite = sqlx::query_scalar!(
         "DELETE FROM board_invites WHERE board_id = $1 AND user_id = $2 RETURNING invited_by",
@@ -246,7 +255,7 @@ pub async fn decline_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Resul
 /// Takes back a request to join, or leaves. The owner can't leave, and a
 /// declined request stays (so the person can't keep asking), though to them
 /// it looks taken back.
-pub async fn withdraw(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
+pub async fn withdraw(db: impl PgExecutor<'_>, board: Uuid, user: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "DELETE FROM board_members m USING boards b
          WHERE m.board_id = $1 AND m.user_id = $2 AND b.id = m.board_id
@@ -308,7 +317,7 @@ pub async fn remove(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> 
 
 /// `user` joins a board anyone can join, at once, in its default role.
 /// False if it isn't one, or they asked before and were turned down.
-pub async fn join_open(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+pub async fn join_open(db: impl PgExecutor<'_>, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
     sqlx::query!(
         "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)
          SELECT id, $2, now(),
@@ -323,4 +332,102 @@ pub async fn join_open(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<boo
     )
     .one(db)
     .await
+}
+
+/// What came of asking to join (`join`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Joining {
+    NoBoard,
+    /// They and the board's owner have blocked one another.
+    Blocked,
+    /// Only an invite gets anyone in.
+    InviteOnly,
+    /// A board anyone can join, but they asked before and were turned down.
+    Refused,
+    /// Where they stand now.
+    Now(Membership),
+}
+
+/// `user` asks to join. Invited, they take the invite up; on a board
+/// anyone can join, they're in at once; on one that takes requests, the
+/// managers hear of it. Already on it, or already asked, it changes
+/// nothing. Every write, notices included, in one transaction.
+pub async fn join(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Joining> {
+    let mut tx = db.begin().await?;
+    match membership(&mut *tx, board, user).await? {
+        None => return Ok(Joining::NoBoard),
+        Some(Membership::None) => {}
+        Some(already) => return Ok(Joining::Now(already)),
+    }
+    if blocks::with_board_owner(&mut *tx, board, user).await? {
+        return Ok(Joining::Blocked);
+    }
+    if let Some(inviter) = accept_invite(&mut *tx, board, user).await? {
+        joined(&mut tx, board, user, inviter).await?;
+        tx.commit().await?;
+        return Ok(Joining::Now(Membership::Member));
+    }
+    let joining = match super::join_policy(&mut *tx, board).await? {
+        None => return Ok(Joining::NoBoard),
+        Some(JoinPolicy::Invite) => return Ok(Joining::InviteOnly),
+        Some(JoinPolicy::Open) => {
+            if !join_open(&mut *tx, board, user).await? {
+                return Ok(Joining::Refused);
+            }
+            joined(&mut tx, board, user, None).await?;
+            Joining::Now(Membership::Member)
+        }
+        Some(JoinPolicy::Request) => {
+            if request(&mut *tx, board, user).await? {
+                inbox::notify_managers(&mut *tx, board, NoticeKind::JoinRequest, user).await?;
+            }
+            Joining::Now(Membership::Requested)
+        }
+    };
+    tx.commit().await?;
+    Ok(joining)
+}
+
+/// Takes up an invite (`accept_invite`) and tells whoever should hear of
+/// it, in one go. False if there's no invite.
+pub async fn take_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let Some(inviter) = accept_invite(&mut *tx, board, user).await? else {
+        return Ok(false);
+    };
+    joined(&mut tx, board, user, inviter).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Tells the board's owner `member` joined, and whoever invited them if
+/// that was someone else.
+async fn joined(conn: &mut PgConnection, board: Uuid, member: Uuid, inviter: Option<Uuid>) -> sqlx::Result<()> {
+    inbox::notify_owner(&mut *conn, board, NoticeKind::MemberJoined, member).await?;
+    let owner = super::owner(&mut *conn, board).await?;
+    if let Some(inviter) = inviter.filter(|inviter| Some(*inviter) != owner && *inviter != member) {
+        inbox::notify(&mut *conn, &[inviter], NoticeKind::MemberJoined, board, member, None).await?;
+    }
+    Ok(())
+}
+
+/// Takes back a request to join, or leaves (`withdraw`), and drops the
+/// managers' notice of the request, in one go.
+pub async fn leave(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    withdraw(&mut *tx, board, user).await?;
+    inbox::forget_request(&mut *tx, board, user).await?;
+    tx.commit().await
+}
+
+/// `invite`, and when that sent a new invite, the notice that tells
+/// `user` of it, in one go.
+pub async fn invite_and_tell(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Result<Option<Invited>> {
+    let mut tx = db.begin().await?;
+    let invited = invite(&mut *tx, board, by, user).await?;
+    if invited == Some(Invited::Sent) {
+        inbox::notify(&mut *tx, &[user], NoticeKind::BoardInvite, board, by, None).await?;
+    }
+    tx.commit().await?;
+    Ok(invited)
 }
