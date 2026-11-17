@@ -121,10 +121,7 @@ pub fn Notifications(me: Uuid) -> Element {
 /// of the app launched (`native::instance`).
 #[cfg(feature = "desktop")]
 pub(in crate::native) fn bring_to_front() {
-    let window = super::platform::window();
-    window.window.set_visible(true);
-    window.window.set_minimized(false);
-    window.window.set_focus();
+    super::window::bring_forward(&super::platform::window().window);
 }
 
 #[cfg(feature = "desktop")]

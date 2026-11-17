@@ -134,15 +134,20 @@ struct Opened {
 /// The windows `open_window` asked for, drawn by `SecondWindows`.
 static WINDOWS: GlobalSignal<Vec<Opened>> = Signal::global(Vec::new);
 
+/// Shows `window` in front: out of hiding, unminimized, focused.
+pub(in crate::native) fn bring_forward(window: &Window) {
+    window.set_visible(true);
+    window.set_minimized(false);
+    window.set_focus();
+}
+
 /// Opens `route` in a window of its own, `width` by `height`: the app
 /// again, on that page. `name` says which window, as `window.open`'s does:
 /// while one of that name is open, it's brought forward instead.
 pub(crate) fn open_window(name: String, route: Route, width: f64, height: f64) {
     let open = OPENED.with(|opened| opened.borrow().get(&name).and_then(Weak::upgrade));
     if let Some(open) = open {
-        open.window.set_visible(true);
-        open.window.set_minimized(false);
-        open.window.set_focus();
+        bring_forward(&open.window);
         return;
     }
     let mut windows = WINDOWS.write();
@@ -256,12 +261,7 @@ pub fn use_remember_window() {
             Event::LoopDestroyed => return on_event.borrow_mut().flush(),
             // The Dock icon, clicked with the window hidden (closed).
             #[cfg(target_os = "macos")]
-            Event::Reopen { .. } => {
-                desktop.window.set_visible(true);
-                desktop.window.set_minimized(false);
-                desktop.window.set_focus();
-                return;
-            }
+            Event::Reopen { .. } => return bring_forward(&desktop.window),
             _ => return,
         };
         let mut memory = on_event.borrow_mut();
