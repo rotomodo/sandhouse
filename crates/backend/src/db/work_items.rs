@@ -297,56 +297,36 @@ pub async fn change(
     by: Uuid,
 ) -> sqlx::Result<Changed<()>> {
     let done = |changed: bool| if changed { Changed::Done(()) } else { Changed::Gone };
-    // Each: only an item out of the trash, on a todo board that is too.
+    // Sets `$column` to `$value`: only on an item out of the trash, on a
+    // todo board that is too, and as `$and` adds.
+    macro_rules! set {
+        ($column:tt = $value:expr $(, $and:tt)?) => {
+            sqlx::query!(
+                "UPDATE work_items w SET " + $column + " = $3
+                 WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+                   AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)"
+                    $(+ $and)?,
+                board,
+                number,
+                $value,
+            )
+            .one(db)
+            .await
+            .map(done)
+        };
+    }
     match change {
         WorkItemChange::State(state) => set_state(db, board, number, *state).await.map(done),
         WorkItemChange::Title(title) => retitle(db, board, number, title, by).await,
-        WorkItemChange::Priority(priority) => sqlx::query!(
-            "UPDATE work_items w SET priority = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
-            board,
-            number,
-            *priority as Priority,
-        )
-        .one(db)
-        .await
-        .map(done),
-        WorkItemChange::Assignee(assignee) => sqlx::query!(
-            "UPDATE work_items w SET assignee_id = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
-            board,
-            number,
-            *assignee,
-        )
-        .one(db)
-        .await
-        .map(done),
-        WorkItemChange::Due(due) => sqlx::query!(
-            "UPDATE work_items w SET due_on = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
-            board,
-            number,
-            *due,
-        )
-        .one(db)
-        .await
-        .map(done),
+        WorkItemChange::Priority(priority) => set!("priority" = *priority as Priority),
+        WorkItemChange::Assignee(assignee) => set!("assignee_id" = *assignee),
+        WorkItemChange::Due(due) => set!("due_on" = *due),
         // Only one of the item's own todo board's cycles.
-        WorkItemChange::Cycle(cycle) => sqlx::query!(
-            "UPDATE work_items w SET cycle_id = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)
-               AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM work_item_cycles c WHERE c.id = $3 AND c.space_id = w.space_id))",
-            board,
-            number,
-            *cycle,
-        )
-        .one(db)
-        .await
-        .map(done),
+        WorkItemChange::Cycle(cycle) => set!(
+            "cycle_id" = *cycle,
+            " AND ($3::uuid IS NULL
+                   OR EXISTS (SELECT 1 FROM work_item_cycles c WHERE c.id = $3 AND c.space_id = w.space_id))"
+        ),
         WorkItemChange::Labels(labels) => set_labels(db, board, number, labels).await.map(done),
     }
 }
