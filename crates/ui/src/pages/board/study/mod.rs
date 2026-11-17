@@ -396,7 +396,7 @@ fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> El
         event.prevent_default();
         let (title, description) = (title().trim().to_owned(), description().trim().to_owned());
         if let Err(err) = validate_deck(&title, &description) {
-            creating.fail(sentence(&err));
+            creating.fail(sentence(&err.0));
             return;
         }
         let board = ctx.id();

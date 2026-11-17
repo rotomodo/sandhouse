@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::{Invalid, not_too_long, trim_in_place};
 
 use super::{
     matching::MatchProfile,
@@ -59,11 +60,18 @@ pub struct StartInput {
 }
 
 impl StartInput {
-    pub fn normalize(&mut self) {
-        self.username = self.username.trim().to_owned();
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.username);
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn validate(&self) -> Result<(), Invalid> {
         match self.username() {
             Some(username) => User::validate_username(username),
             None => Ok(()),
@@ -77,15 +85,13 @@ impl StartInput {
 }
 
 /// The profile's last screen: a few lines about them, for their bio.
-pub fn validate_bio(bio: &str) -> Result<(), String> {
-    if bio.chars().count() > ProfileInput::MAX_BIO {
-        return Err(format!("your bio is too long (at most {} characters)", ProfileInput::MAX_BIO));
-    }
+pub fn validate_bio(bio: &str) -> Result<(), Invalid> {
+    not_too_long(bio, ProfileInput::MAX_BIO, "your bio")?;
     check_text(bio, "bio")
 }
 
 /// A bio as typed, trimmed, if `validate_bio` takes it.
-pub fn clean_bio(bio: &str) -> Result<&str, String> {
+pub fn clean_bio(bio: &str) -> Result<&str, Invalid> {
     let bio = bio.trim();
     validate_bio(bio)?;
     Ok(bio)

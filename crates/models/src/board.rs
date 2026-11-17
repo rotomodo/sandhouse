@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::{Invalid, at_most, required};
 use uuid::Uuid;
 
 use super::{
@@ -136,10 +137,8 @@ pub struct BoardLook {
 pub const MAX_DESCRIPTION: usize = 500;
 
 /// Checks a board's description, already trimmed.
-pub fn validate_description(description: &str) -> Result<(), String> {
-    if description.chars().count() > MAX_DESCRIPTION {
-        return Err(format!("descriptions are at most {MAX_DESCRIPTION} characters"));
-    }
+pub fn validate_description(description: &str) -> Result<(), Invalid> {
+    at_most(description, MAX_DESCRIPTION, "descriptions are")?;
     check_text(description, "description")
 }
 
@@ -423,18 +422,14 @@ pub const MAX_NAME: usize = 120;
 
 /// Checks a new board's name, already trimmed. The browser and the server
 /// both run it.
-pub fn validate_name(name: &str) -> Result<(), String> {
-    if name.is_empty() {
-        return Err("give the board a name".into());
-    }
-    if name.chars().count() > MAX_NAME {
-        return Err(format!("names are at most {MAX_NAME} characters"));
-    }
+pub fn validate_name(name: &str) -> Result<(), Invalid> {
+    required(name, "give the board a name")?;
+    at_most(name, MAX_NAME, "names are")?;
     check_text(name, "name")
 }
 
 /// A board's name as typed, trimmed, if `validate_name` takes it.
-pub fn clean_name(name: &str) -> Result<&str, String> {
+pub fn clean_name(name: &str) -> Result<&str, Invalid> {
     let name = name.trim();
     validate_name(name)?;
     Ok(name)
@@ -442,7 +437,7 @@ pub fn clean_name(name: &str) -> Result<&str, String> {
 
 /// A board's description as typed, trimmed, if `validate_description`
 /// takes it.
-pub fn clean_description(description: &str) -> Result<&str, String> {
+pub fn clean_description(description: &str) -> Result<&str, Invalid> {
     let description = description.trim();
     validate_description(description)?;
     Ok(description)

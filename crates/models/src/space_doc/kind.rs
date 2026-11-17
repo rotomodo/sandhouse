@@ -59,8 +59,10 @@ pub trait Kind: Sync {
     fn unrender(&self, text: &str) -> Result<Value, DocError> {
         serde_json::from_str(text).map_err(|e| err(format!("that isn't JSON: {e}")))
     }
-    /// What it's called, from its JSON as `read` gives it.
-    fn title(&self, value: &Value) -> String;
+    /// What it's called, from its JSON as `read` gives it: its `title`.
+    fn title(&self, value: &Value) -> String {
+        value["title"].as_str().unwrap_or_default().to_owned()
+    }
     /// Its words, for search and embeddings.
     fn plain_text(&self, value: &Value) -> String;
     /// The ids of what's in it that people's own records point at (a
@@ -87,11 +89,34 @@ pub trait Kind: Sync {
 /// is what's saved.
 pub fn parse_as<T: Serialize + DeserializeOwned>(
     value: Value,
-    check: impl FnOnce(&mut T) -> Result<(), String>,
+    check: impl FnOnce(&mut T) -> Result<(), DocError>,
 ) -> Result<Value, DocError> {
     let mut typed: T = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-    check(&mut typed).map_err(DocError)?;
+    check(&mut typed)?;
     serde_json::to_value(&typed).map_err(|e| err(e.to_string()))
+}
+
+/// For `Kind::plain_text`: the texts that aren't empty, a blank line
+/// between each.
+pub fn join_texts<T: AsRef<str>>(texts: impl IntoIterator<Item = T>) -> String {
+    let mut out = String::new();
+    for text in texts {
+        let text = text.as_ref();
+        if text.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(text);
+    }
+    out
+}
+
+/// For `Kind::size`: how many items `value`'s list `key` holds (none if it
+/// isn't a list).
+pub fn list_len(value: &Value, key: &str) -> i32 {
+    value[key].as_array().map_or(0, |list| i32::try_from(list.len()).unwrap_or(i32::MAX))
 }
 
 /// `Kind::render` for a kind whose file is `T`: its fields in order, as
@@ -141,6 +166,16 @@ pub fn object_uuid(id: &str) -> Uuid {
     /// Names' namespace (any fixed uuid).
     const NAMES: Uuid = Uuid::from_u128(0x5348_4f55_5345_4f42_4a45_4354_4e41_4d45);
     Uuid::parse_str(id).unwrap_or_else(|_| Uuid::new_v5(&NAMES, id.as_bytes()))
+}
+
+/// `object_uuid` as text, for an object written with `id`: from its own id
+/// if it has one, or else from `fallback` (its place, say), so one written
+/// without an id gets the same one each time its file is written.
+pub fn stable_id(id: &str, fallback: impl FnOnce() -> String) -> String {
+    match id.trim() {
+        "" => object_uuid(fallback().trim()).to_string(),
+        id => object_uuid(id).to_string(),
+    }
 }
 
 /// Gives every list item that has no id one (`new_id`): an assistant

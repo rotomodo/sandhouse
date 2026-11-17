@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{slug::slug_enum, user::PublicUser};
+use crate::text::{Invalid, at_most, required};
 
 slug_enum! {
     /// What a space is. `ALL` is in the order the new space dialog offers
@@ -210,7 +211,7 @@ impl Space {
     }
 
     /// Checks a trimmed title. The browser and the server both run it.
-    pub fn validate_title(title: &str) -> Result<(), String> {
+    pub fn validate_title(title: &str) -> Result<(), Invalid> {
         check_title(title, Self::MAX_TITLE)
     }
 
@@ -327,7 +328,7 @@ pub const EMOJI_CHOICES: &[&str] = &[
 /// sequences can be several characters long): something short, with no
 /// spaces or letters in it, but for letters drawn as emoji (🅰️, ℹ️, Ⓜ️:
 /// a letter with U+FE0F, emoji presentation, right after it).
-pub fn clean_emoji(emoji: &str) -> Result<String, String> {
+pub fn clean_emoji(emoji: &str) -> Result<String, Invalid> {
     const EMOJI_STYLE: char = '\u{FE0F}';
     let emoji = emoji.trim();
     let chars: Vec<char> = emoji.chars().collect();
@@ -345,14 +346,9 @@ pub fn clean_emoji(emoji: &str) -> Result<String, String> {
 /// Checks a trimmed title of a space or something in one (a diagram, a
 /// presentation, a LaTeX document): not empty, at most `max` characters.
 /// Each kind's `validate_title` is this with its own limit.
-pub fn check_title(title: &str, max: usize) -> Result<(), String> {
-    if title.is_empty() {
-        return Err("give it a title".into());
-    }
-    if title.chars().count() > max {
-        return Err(format!("titles are at most {max} characters"));
-    }
-    Ok(())
+pub fn check_title(title: &str, max: usize) -> Result<(), Invalid> {
+    required(title, "give it a title")?;
+    at_most(title, max, "titles are")
 }
 
 #[cfg(test)]

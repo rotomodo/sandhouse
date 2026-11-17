@@ -25,6 +25,7 @@ use crate::db::{self, direct::Standing};
 use models::{
     channel::{Channel, ChannelKind, ChannelMessage, ChannelThread, ChatOpen, Reaction, too_many_pins},
     notify::NotifyLevel,
+    space::clean_emoji,
 };
 
 /// Messages per page of `messages`.
@@ -175,7 +176,7 @@ pub async fn send(
     let body = body.trim();
     let mut seen = HashSet::new();
     let files: Vec<Uuid> = files.iter().copied().filter(|file| seen.insert(*file)).collect();
-    ChannelMessage::validate(body, files.len()).map_err(invalid)?;
+    ChannelMessage::validate(body, files.len())?;
     let need = if thread.is_some() || !files.is_empty() { ChatNeed::Act } else { ChatNeed::Send };
     actor.chat(on, channel, need).await?.text()?;
     match db::channels::send_in(&actor.state.db, channel, thread, actor.user, body, &files).await? {
@@ -221,7 +222,7 @@ pub async fn edit(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: U
     actor.require_verified()?;
     let body = body.trim();
     if !body.is_empty() {
-        ChannelMessage::validate_body(body).map_err(invalid)?;
+        ChannelMessage::validate_body(body)?;
     }
     actor.chat(on, channel, ChatNeed::Own).await?.text()?;
     db::channels::edit_message(&actor.state.db, channel, message, actor.user, body)
@@ -238,12 +239,12 @@ pub async fn delete(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message:
         .found("no such message of yours".into())
 }
 
-/// Reacts to a message with `emoji` (one emoji: `Reaction::clean`), or
+/// Reacts to a message with `emoji` (one emoji: `space::clean_emoji`), or
 /// again with one it has already: up to `Reaction::MAX_PER_MESSAGE`
 /// different ones a message. Reacting twice is once.
 pub async fn react(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: Uuid, emoji: &str) -> ActionResult<()> {
     actor.require_verified()?;
-    let emoji = Reaction::clean(emoji).map_err(invalid)?;
+    let emoji = clean_emoji(emoji)?;
     actor.chat(on, channel, ChatNeed::Act).await?.text()?;
     let added = db::channels::react(&actor.state.db, channel, message, actor.user, &emoji)
         .await?
@@ -308,7 +309,7 @@ pub async fn mark_read(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid) -> Ac
 pub async fn start_direct(actor: &Actor<'_>, to: Uuid, body: &str) -> ActionResult<(Uuid, ChannelMessage)> {
     actor.require_verified()?;
     let body = body.trim();
-    ChannelMessage::validate(body, 0).map_err(invalid)?;
+    ChannelMessage::validate(body, 0)?;
     if to == actor.user {
         return Err(invalid("that's you".into()));
     }

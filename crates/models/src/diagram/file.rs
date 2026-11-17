@@ -14,7 +14,8 @@ use super::{
     Align, Arrow, DiagramDoc, EDGE_FIELDS, Edge, End, Head, LineWidth, MAX_EDGES, MAX_SHAPES, MAX_TITLE, Routing,
     SHAPE_FIELDS, Shape, ShapeKind, Side, TextSize, VAlign, validate_title,
 };
-use crate::space_doc::{DocError, Field, Kind, Shape as DocShape, err, object_uuid};
+use crate::space_doc::{DocError, Field, Kind, Shape as DocShape, err, join_texts, list_len, object_uuid};
+use crate::text::Invalid;
 
 /// A diagram's document, as the app reads it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -143,7 +144,7 @@ struct EdgeIn {
 }
 
 /// The drawing written, as the app keeps it, checked.
-fn diagram_file(file: FileIn) -> Result<DiagramFile, String> {
+fn diagram_file(file: FileIn) -> Result<DiagramFile, Invalid> {
     let title = file.title.trim().to_owned();
     validate_title(&title)?;
     let mut doc = DiagramDoc::default();
@@ -151,7 +152,7 @@ fn diagram_file(file: FileIn) -> Result<DiagramFile, String> {
     for shape in file.shapes {
         let id = object_uuid(&shape.id);
         if !seen.insert(id) {
-            return Err(format!("two shapes have the id {:?}", shape.id));
+            return Err(Invalid(format!("two shapes have the id {:?}", shape.id)));
         }
         let (dw, dh) = shape.kind.default_size();
         doc.shapes.push(Shape {
@@ -175,7 +176,7 @@ fn diagram_file(file: FileIn) -> Result<DiagramFile, String> {
     }
     let mut edges = HashSet::new();
     for (i, edge) in file.edges.into_iter().enumerate() {
-        let end = |end: EndIn, side: Option<Side>| -> Result<End, String> {
+        let end = |end: EndIn, side: Option<Side>| -> Result<End, Invalid> {
             let (name, point, anchor) = match end {
                 EndIn::Shape(name) => (Some(name), None, None),
                 EndIn::Point { x, y, shape, anchor } => (shape, Some((x, y)), anchor),
@@ -189,7 +190,7 @@ fn diagram_file(file: FileIn) -> Result<DiagramFile, String> {
                         Some((x, y)) => Ok(End { shape: Some(shape.id), x, y, anchor }),
                         None => Ok(End { anchor, ..End::on(shape) }),
                     },
-                    None => Err(format!("edge {}: there's no shape with the id {name:?}", i + 1)),
+                    None => Err(Invalid(format!("edge {}: there's no shape with the id {name:?}", i + 1))),
                 },
                 None => {
                     let (x, y) = point.unwrap_or_default();
@@ -211,7 +212,7 @@ fn diagram_file(file: FileIn) -> Result<DiagramFile, String> {
             None => object_uuid(&format!("edge {i} {from:?} {to:?}")),
         };
         if !edges.insert(id) {
-            return Err(format!("edge {}: two edges have the same id", i + 1));
+            return Err(Invalid(format!("edge {}: two edges have the same id", i + 1)));
         }
         doc.edges.push(Edge {
             id,
@@ -255,7 +256,7 @@ impl Kind for DiagramKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         let file: FileIn = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-        let file = diagram_file(file).map_err(DocError)?;
+        let file = diagram_file(file)?;
         serde_json::to_value(&file).map_err(|e| err(e.to_string()))
     }
 
@@ -304,10 +305,6 @@ impl Kind for DiagramKind {
         serde_json::to_string_pretty(&out).unwrap_or_default()
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     /// Its words, and its shapes' links as Markdown, which the links
     /// table reads (`relink_space_doc`).
     fn plain_text(&self, value: &Value) -> String {
@@ -323,11 +320,11 @@ impl Kind for DiagramKind {
             text.extend(edge["label"].as_str().map(str::to_owned));
         }
         text.extend(links);
-        text.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        join_texts(text)
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["shapes"].as_array().map_or(0, |shapes| i32::try_from(shapes.len()).unwrap_or(i32::MAX))
+        list_len(value, "shapes")
     }
 }
 

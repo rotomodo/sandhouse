@@ -35,7 +35,10 @@ or a type the browser sees.
    field types must be plain (`String`, `Uuid`, `Vec<…>`, your own enums), and
    anything from sqlx goes behind `#[cfg_attr(feature = "server", …)]`.
    Limits and checks go in a `validate` method there, so the browser and the
-   server run the same code. The desktop and phone apps aren't updated
+   server run the same code; it answers in `Invalid`, a message for the
+   user, and checks lengths with `models::text`'s helpers. An input type
+   that's tidied first (trimmed) has `clean(self) -> Result<Self, Invalid>`
+   doing both, which server functions and actions call. The desktop and phone apps aren't updated
    with the server: a change older apps can't read (a field removed or
    renamed, a new required one, an enum variant they don't know) needs
    `MIN_APP_VERSION` raised (see [Native apps](native-apps.md#versions-and-updates)).

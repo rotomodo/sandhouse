@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
+use crate::text::{Invalid, at_most, required};
 
 /// The most an app's HTML can be, in bytes (as the table's `CHECK`).
 pub const MAX_SOURCE: usize = 512 * 1024;
@@ -72,21 +73,17 @@ pub enum SetOutcome {
 }
 
 /// Checks the source fits. The browser and the server both run it.
-pub fn validate_source(source: &str) -> Result<(), String> {
+pub fn validate_source(source: &str) -> Result<(), Invalid> {
     if source.len() > MAX_SOURCE {
-        return Err(format!("an app can be at most {} KB of HTML", MAX_SOURCE / 1024));
+        return Err(Invalid(format!("an app can be at most {} KB of HTML", MAX_SOURCE / 1024)));
     }
     Ok(())
 }
 
 /// Checks a key: something, not too long, and no control characters.
-pub fn validate_key(key: &str) -> Result<(), String> {
-    if key.is_empty() {
-        return Err("keys can't be empty".into());
-    }
-    if key.chars().count() > MAX_KEY {
-        return Err(format!("keys are at most {MAX_KEY} characters"));
-    }
+pub fn validate_key(key: &str) -> Result<(), Invalid> {
+    required(key, "keys can't be empty")?;
+    at_most(key, MAX_KEY, "keys are")?;
     if key.chars().any(char::is_control) {
         return Err("keys can't have control characters in them".into());
     }
@@ -94,12 +91,12 @@ pub fn validate_key(key: &str) -> Result<(), String> {
 }
 
 /// Checks a value's size; whether it's JSON is the server's to check.
-pub fn validate_value(value: &str) -> Result<(), String> {
+pub fn validate_value(value: &str) -> Result<(), Invalid> {
     if value.is_empty() {
         return Err("a value has to be JSON".into());
     }
     if value.len() > MAX_VALUE {
-        return Err(format!("values are at most {} KB as JSON", MAX_VALUE / 1024));
+        return Err(Invalid(format!("values are at most {} KB as JSON", MAX_VALUE / 1024)));
     }
     Ok(())
 }

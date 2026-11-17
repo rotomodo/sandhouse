@@ -12,6 +12,9 @@ publish = false
 # sqlx derives, so the server can read and write these straight from
 # postgres; the content filter (`safety::check_text`).
 server = ["dep:sqlx", "dep:rustrict"]
+# `HttpError` from `text::Invalid`, so server functions answer a failed
+# check with `?`. `backend`'s own `dioxus` feature turns it on.
+dioxus = ["dep:dioxus"]
 
 [dependencies]
 base64.workspace = true
@@ -24,6 +27,7 @@ url.workspace = true
 uuid.workspace = true
 loro.workspace = true
 
+dioxus = { workspace = true, features = ["fullstack"], optional = true }
 sqlx = { workspace = true, optional = true }
 rustrict = { workspace = true, optional = true }
 

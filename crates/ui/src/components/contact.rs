@@ -63,7 +63,7 @@ pub fn ContactForm(ids: &'static str, dialog: Option<&'static str>, #[props(defa
         evt.prevent_default();
         let checked = clean_message(&message()).and_then(|_| if signed_in { Ok(()) } else { clean_email(&email()).map(drop) });
         if let Err(err) = checked {
-            send.fail(capitalized(&err));
+            send.fail(capitalized(&err.0));
             return;
         }
         send.clear();

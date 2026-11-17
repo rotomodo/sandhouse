@@ -28,7 +28,9 @@ Write one action and two thin adapters.
      itself. It's the app's `ensure_in` / `ensure_can`, and for MCP also
      the token, the board's MCP switch and the role's `mcp.read` /
      `mcp.write` ([MCP](mcp.md#who-may-do-what)).
-   - Trim, validate with the model's own `validate` (`.map_err(invalid)`).
+   - Trim and validate with the model's own `clean` (an input type's
+     `normalize`, then `validate`), `?` on it: a `models::Invalid` is a
+     `BadRequest`.
    - The `db` calls, `?` on each; a row that should have been there is
      `.found(message)`.
    - Side effects both ways in want: notices (`notify_members`, written in

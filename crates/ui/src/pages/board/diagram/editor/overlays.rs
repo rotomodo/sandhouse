@@ -327,7 +327,7 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
             ed.open(None);
             focus_canvas(ed.uid);
         }
-        Err(err) => error.set(Some(crate::components::download::sentence(&err))),
+        Err(err) => error.set(Some(crate::components::download::sentence(&err.0))),
     };
     let read_drawio = move |event: FormEvent| {
         take_picked_files(&event, move |files| {
@@ -348,7 +348,7 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
                         return Err(err);
                     }
                     from_drawio(&read.cells.unwrap_or_default())
-                        .map_err(|err| crate::components::download::sentence(&err))
+                        .map_err(|err| crate::components::download::sentence(&err.0))
                 }
                 .await;
                 busy.set(false);

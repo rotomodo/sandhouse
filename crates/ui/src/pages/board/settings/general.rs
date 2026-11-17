@@ -31,7 +31,7 @@ fn Profile() -> Element {
         event.prevent_default();
         let (new_name, new_description) = (name.peek().trim().to_owned(), description.peek().trim().to_owned());
         if let Err(err) = validate_name(&new_name).and_then(|()| validate_description(&new_description)) {
-            saving.fail(capitalized(&err));
+            saving.fail(capitalized(&err.0));
             return;
         }
         saving.clear();

@@ -13,8 +13,9 @@ use uuid::Uuid;
 use serde_json::Value;
 
 use super::diagram::{self, DiagramDoc};
-use super::space_doc::{DocError, Field, Kind, Shape, parse_as, render_as};
+use super::space_doc::{DocError, Field, Kind, Shape, join_texts, list_len, parse_as, render_as};
 use super::user::PublicUser;
+use crate::text::{Invalid, at_most, required, trim_in_place};
 
 /// The highest box; a card there counts as learned.
 pub const TOP_BOX: i16 = 5;
@@ -119,32 +120,25 @@ impl CardInput {
     }
 
     /// The text trimmed, and drawings with nothing in them dropped.
-    pub fn trimmed(self) -> Self {
-        let drawn = |doc: Option<DiagramDoc>| doc.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty());
-        CardInput {
-            front: self.front.trim().to_owned(),
-            back: self.back.trim().to_owned(),
-            front_diagram: drawn(self.front_diagram),
-            back_diagram: drawn(self.back_diagram),
-        }
+    pub fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.front);
+        trim_in_place(&mut self.back);
+        self.front_diagram = drawn(self.front_diagram);
+        self.back_diagram = drawn(self.back_diagram);
+        self
     }
 
     /// Checks a trimmed card: each side needs text or a drawing, and
     /// neither can be too big. Both sides run it.
-    pub fn validate(&self) -> Result<(), String> {
-        let front = !self.front.is_empty() || self.front_diagram.is_some();
-        let back = !self.back.is_empty() || self.back_diagram.is_some();
-        if !front || !back {
-            return Err("a card needs something on the front and the back".into());
-        }
-        check_lengths(&self.front, &self.back)?;
-        for doc in [&self.front_diagram, &self.back_diagram].into_iter().flatten() {
-            if doc.shapes.len() > MAX_CARD_SHAPES {
-                return Err(format!("a card's drawing holds at most {MAX_CARD_SHAPES} shapes"));
-            }
-            doc.validate()?;
-        }
-        Ok(())
+    pub fn validate(&self) -> Result<(), Invalid> {
+        check_sides(&self.front, &self.back, self.front_diagram.as_ref(), self.back_diagram.as_ref())
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     pub fn into_card(self, id: String, progress: Option<CardProgress>) -> Card {
@@ -303,6 +297,31 @@ pub struct CardFile {
     pub back_diagram: Option<DiagramDoc>,
 }
 
+/// A drawing, if there's anything in it.
+fn drawn(doc: Option<DiagramDoc>) -> Option<DiagramDoc> {
+    doc.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty())
+}
+
+/// `CardInput::validate`, for a card's sides wherever they're kept.
+fn check_sides(
+    front: &str,
+    back: &str,
+    front_diagram: Option<&DiagramDoc>,
+    back_diagram: Option<&DiagramDoc>,
+) -> Result<(), Invalid> {
+    if (front.is_empty() && front_diagram.is_none()) || (back.is_empty() && back_diagram.is_none()) {
+        return Err("a card needs something on the front and the back".into());
+    }
+    check_lengths(front, back)?;
+    for doc in [front_diagram, back_diagram].into_iter().flatten() {
+        if doc.shapes.len() > MAX_CARD_SHAPES {
+            return Err(Invalid(format!("a card's drawing holds at most {MAX_CARD_SHAPES} shapes")));
+        }
+        doc.validate()?;
+    }
+    Ok(())
+}
+
 impl DeckFile {
     /// Adds copies of `from`'s cards that this deck doesn't have already
     /// (the same front, back and drawings) to its end, in order, each with
@@ -310,8 +329,7 @@ impl DeckFile {
     pub fn copy_cards(&mut self, from: &DeckFile) -> usize {
         let mut copied = 0;
         for card in &from.cards {
-            let input = card.input();
-            if !self.cards.iter().any(|there| there.input() == input) {
+            if !self.cards.iter().any(|there| there.same_sides(card)) {
                 self.cards.push(CardFile { id: super::space_doc::new_id(), ..card.clone() });
                 copied += 1;
             }
@@ -330,16 +348,23 @@ impl CardFile {
         }
     }
 
-    /// As `CardInput::trimmed`: the text trimmed, empty drawings dropped.
-    pub fn trimmed(self) -> Self {
-        let input = CardInput {
-            front: self.front,
-            back: self.back,
-            front_diagram: self.front_diagram,
-            back_diagram: self.back_diagram,
-        };
-        let CardInput { front, back, front_diagram, back_diagram } = input.trimmed();
-        CardFile { id: self.id, front, back, front_diagram, back_diagram }
+    /// Whether it has the same front, back and drawings as `other`.
+    pub fn same_sides(&self, other: &CardFile) -> bool {
+        self.front == other.front
+            && self.back == other.back
+            && self.front_diagram == other.front_diagram
+            && self.back_diagram == other.back_diagram
+    }
+
+    /// As `CardInput::clean`: the text trimmed, empty drawings dropped,
+    /// and checked.
+    fn clean(mut self) -> Result<Self, Invalid> {
+        trim_in_place(&mut self.front);
+        trim_in_place(&mut self.back);
+        self.front_diagram = drawn(self.front_diagram);
+        self.back_diagram = drawn(self.back_diagram);
+        check_sides(&self.front, &self.back, self.front_diagram.as_ref(), self.back_diagram.as_ref())?;
+        Ok(self)
     }
 }
 
@@ -391,14 +416,14 @@ impl Kind for DeckKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         parse_as(value, |deck: &mut DeckFile| {
-            deck.title = deck.title.trim().to_owned();
-            deck.description = deck.description.trim().to_owned();
+            trim_in_place(&mut deck.title);
+            trim_in_place(&mut deck.description);
             validate_deck(&deck.title, &deck.description)?;
             if deck.cards.len() > MAX_CARDS {
-                return Err(format!("a deck holds at most {MAX_CARDS} cards"));
+                return Err(Invalid(format!("a deck holds at most {MAX_CARDS} cards")));
             }
-            deck.cards = std::mem::take(&mut deck.cards).into_iter().map(CardFile::trimmed).collect();
-            deck.cards.iter().try_for_each(|card| card.input().validate())
+            deck.cards = std::mem::take(&mut deck.cards).into_iter().map(CardFile::clean).collect::<Result<_, _>>()?;
+            Ok(())
         })
     }
 
@@ -406,16 +431,12 @@ impl Kind for DeckKind {
         render_as::<DeckFile>(value)
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &Value) -> String {
         let mut text = vec![value["title"].as_str(), value["description"].as_str()];
         for card in value["cards"].as_array().into_iter().flatten() {
             text.extend([card["front"].as_str(), card["back"].as_str()]);
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        join_texts(text.into_iter().flatten())
     }
 
     fn item_ids(&self, value: &Value) -> Vec<String> {
@@ -424,46 +445,34 @@ impl Kind for DeckKind {
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["cards"].as_array().map_or(0, |cards| i32::try_from(cards.len()).unwrap_or(i32::MAX))
+        list_len(value, "cards")
     }
 }
 
-pub fn validate_deck(title: &str, description: &str) -> Result<(), String> {
-    if title.is_empty() {
-        return Err("give the deck a title".into());
-    }
-    if title.chars().count() > MAX_DECK_TITLE {
-        return Err(format!("titles are at most {MAX_DECK_TITLE} characters"));
-    }
-    if description.chars().count() > MAX_DECK_DESCRIPTION {
-        return Err(format!("descriptions are at most {MAX_DECK_DESCRIPTION} characters"));
-    }
-    Ok(())
+pub fn validate_deck(title: &str, description: &str) -> Result<(), Invalid> {
+    required(title, "give the deck a title")?;
+    at_most(title, MAX_DECK_TITLE, "titles are")?;
+    at_most(description, MAX_DECK_DESCRIPTION, "descriptions are")
 }
 
 /// Checks a trimmed card with only text on it. Both sides run it.
-pub fn validate_card(front: &str, back: &str) -> Result<(), String> {
+pub fn validate_card(front: &str, back: &str) -> Result<(), Invalid> {
     if front.is_empty() || back.is_empty() {
         return Err("a card needs a front and a back".into());
     }
     check_lengths(front, back)
 }
 
-fn check_lengths(front: &str, back: &str) -> Result<(), String> {
-    if front.chars().count() > MAX_FRONT {
-        return Err(format!("fronts are at most {MAX_FRONT} characters"));
-    }
-    if back.chars().count() > MAX_BACK {
-        return Err(format!("backs are at most {MAX_BACK} characters"));
-    }
-    Ok(())
+fn check_lengths(front: &str, back: &str) -> Result<(), Invalid> {
+    at_most(front, MAX_FRONT, "fronts are")?;
+    at_most(back, MAX_BACK, "backs are")
 }
 
 /// Cards from pasted text, one per line: the front, then a tab, ` - `,
 /// ` – `, ` — ` or `: `, then the back (the first of those on the line, so
 /// a back can have more). Blank lines are skipped; lines with no separator
 /// are the errors, by line number.
-pub fn parse_bulk(text: &str) -> Result<Vec<(String, String)>, String> {
+pub fn parse_bulk(text: &str) -> Result<Vec<(String, String)>, Invalid> {
     const SEPARATORS: [&str; 5] = ["\t", " - ", " – ", " — ", ": "];
     let mut cards = Vec::new();
     let mut bad = Vec::new();
@@ -486,13 +495,16 @@ pub fn parse_bulk(text: &str) -> Result<Vec<(String, String)>, String> {
     if !bad.is_empty() {
         let lines: Vec<String> = bad.iter().take(5).map(usize::to_string).collect();
         let more = if bad.len() > 5 { "…" } else { "" };
-        return Err(format!("line {}{more} needs a front and a back, split by a tab or \" - \"", lines.join(", ")));
+        return Err(Invalid(format!(
+            "line {}{more} needs a front and a back, split by a tab or \" - \"",
+            lines.join(", ")
+        )));
     }
     if cards.is_empty() {
         return Err("paste at least one card".into());
     }
     if cards.len() > MAX_BULK {
-        return Err(format!("at most {MAX_BULK} cards at a time"));
+        return Err(Invalid(format!("at most {MAX_BULK} cards at a time")));
     }
     Ok(cards)
 }
@@ -571,7 +583,7 @@ pub const MAX_QUIZ_QUESTIONS: usize = 100;
 /// Checks a finished quiz's score, `correct` of `total`: for a saved quiz
 /// (`saved`), up to `MAX_QUIZ_QUESTIONS` questions; for a quick one made
 /// from the cards, up to `QUIZ_LENGTH`.
-pub fn validate_score(saved: bool, correct: i16, total: i16) -> Result<(), String> {
+pub fn validate_score(saved: bool, correct: i16, total: i16) -> Result<(), Invalid> {
     let most = if saved { MAX_QUIZ_QUESTIONS } else { QUIZ_LENGTH };
     let fits = total > 0 && total as usize <= most && (0..=total).contains(&correct);
     if fits { Ok(()) } else { Err("that isn't a score this quiz could have".into()) }
@@ -607,7 +619,7 @@ pub struct QuizQuestion {
 impl QuizQuestion {
     /// Text trimmed, empty choices dropped (the answer still pointing at
     /// the same one), and an empty drawing dropped.
-    pub fn trimmed(self) -> Self {
+    fn trimmed(self) -> Self {
         let mut answer = self.answer;
         let mut choices = Vec::with_capacity(self.choices.len());
         for (n, choice) in self.choices.into_iter().enumerate() {
@@ -622,7 +634,7 @@ impl QuizQuestion {
         }
         QuizQuestion {
             prompt: self.prompt.trim().to_owned(),
-            prompt_diagram: self.prompt_diagram.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty()),
+            prompt_diagram: drawn(self.prompt_diagram),
             choices,
             answer,
             explanation: self.explanation.trim().to_owned(),
@@ -630,21 +642,19 @@ impl QuizQuestion {
     }
 
     /// Checks a trimmed question.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.prompt.is_empty() && self.prompt_diagram.is_none() {
             return Err("a question needs something to ask".into());
         }
-        if self.prompt.chars().count() > MAX_FRONT {
-            return Err(format!("questions are at most {MAX_FRONT} characters"));
-        }
+        at_most(&self.prompt, MAX_FRONT, "questions are")?;
         if self.choices.is_empty() {
             return Err("a question needs an answer".into());
         }
         if self.choices.len() > MAX_CHOICES {
-            return Err(format!("a question has at most {MAX_CHOICES} choices"));
+            return Err(Invalid(format!("a question has at most {MAX_CHOICES} choices")));
         }
-        if self.choices.iter().any(|choice| choice.chars().count() > MAX_CHOICE) {
-            return Err(format!("choices are at most {MAX_CHOICE} characters"));
+        for choice in &self.choices {
+            at_most(choice, MAX_CHOICE, "choices are")?;
         }
         if self.answer >= self.choices.len() {
             return Err("say which choice is right".into());
@@ -655,12 +665,10 @@ impl QuizQuestion {
         if distinct.len() < self.choices.len() {
             return Err("two choices are the same".into());
         }
-        if self.explanation.chars().count() > MAX_EXPLANATION {
-            return Err(format!("explanations are at most {MAX_EXPLANATION} characters"));
-        }
+        at_most(&self.explanation, MAX_EXPLANATION, "explanations are")?;
         if let Some(doc) = &self.prompt_diagram {
             if doc.shapes.len() > MAX_CARD_SHAPES {
-                return Err(format!("a question's drawing holds at most {MAX_CARD_SHAPES} shapes"));
+                return Err(Invalid(format!("a question's drawing holds at most {MAX_CARD_SHAPES} shapes")));
             }
             doc.validate()?;
         }
@@ -688,22 +696,28 @@ pub struct QuizInput {
 }
 
 impl QuizInput {
-    pub fn trimmed(self) -> Self {
-        QuizInput {
-            title: self.title.trim().to_owned(),
-            questions: self.questions.into_iter().map(QuizQuestion::trimmed).collect(),
-        }
+    fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.title);
+        self.questions = self.questions.into_iter().map(QuizQuestion::trimmed).collect();
+        self
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     /// Checks a trimmed quiz; a bad question is named by its number. Both
     /// sides run it.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         validate_quiz_title(&self.title)?;
         if self.questions.is_empty() {
             return Err("a quiz needs at least one question".into());
         }
         if self.questions.len() > MAX_QUIZ_QUESTIONS {
-            return Err(format!("a quiz has at most {MAX_QUIZ_QUESTIONS} questions"));
+            return Err(Invalid(format!("a quiz has at most {MAX_QUIZ_QUESTIONS} questions")));
         }
         for (n, question) in self.questions.iter().enumerate() {
             question.validate().map_err(|err| format!("question {}: {err}", n + 1))?;
@@ -744,8 +758,8 @@ impl Kind for QuizKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         parse_as(value, |quiz: &mut QuizInput| {
-            *quiz = std::mem::take(quiz).trimmed();
-            quiz.validate()
+            *quiz = std::mem::take(quiz).clean()?;
+            Ok(())
         })
     }
 
@@ -753,35 +767,24 @@ impl Kind for QuizKind {
         render_as::<QuizInput>(value)
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &Value) -> String {
-        let mut text = vec![value["title"].as_str().unwrap_or_default().to_owned()];
+        let mut text = vec![value["title"].as_str()];
         for question in value["questions"].as_array().into_iter().flatten() {
-            text.push(question["prompt"].as_str().unwrap_or_default().to_owned());
-            let choices = question["choices"].as_array().into_iter().flatten().filter_map(Value::as_str);
-            text.extend(choices.map(str::to_owned));
+            text.push(question["prompt"].as_str());
+            text.extend(question["choices"].as_array().into_iter().flatten().map(Value::as_str));
         }
-        text.retain(|text| !text.is_empty());
-        text.join("\n\n")
+        join_texts(text.into_iter().flatten())
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["questions"].as_array().map_or(0, |questions| i32::try_from(questions.len()).unwrap_or(i32::MAX))
+        list_len(value, "questions")
     }
 }
 
 /// Checks a trimmed quiz title, renaming it or as part of the quiz.
-pub fn validate_quiz_title(title: &str) -> Result<(), String> {
-    if title.is_empty() {
-        return Err("give the quiz a title".into());
-    }
-    if title.chars().count() > MAX_QUIZ_TITLE {
-        return Err(format!("titles are at most {MAX_QUIZ_TITLE} characters"));
-    }
-    Ok(())
+pub fn validate_quiz_title(title: &str) -> Result<(), Invalid> {
+    required(title, "give the quiz a title")?;
+    at_most(title, MAX_QUIZ_TITLE, "titles are")
 }
 
 /// A quiz, as its deck's Quizzes page lists it.
@@ -839,7 +842,7 @@ pub struct Quiz {
 /// The right choice is marked with a `*` (before or after it), `[x]`, or an
 /// `Answer: b` line; a question with only an `Answer:` (or `A:`) line has
 /// that answer typed.
-pub fn parse_quiz(text: &str, title: &str) -> Result<QuizInput, String> {
+pub fn parse_quiz(text: &str, title: &str) -> Result<QuizInput, Invalid> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Err("paste a quiz to import".into());
@@ -852,20 +855,21 @@ pub fn parse_quiz(text: &str, title: &str) -> Result<QuizInput, String> {
     if quiz.title.trim().is_empty() {
         title.clone_into(&mut quiz.title);
     }
-    let quiz = quiz.trimmed();
-    quiz.validate()?;
-    Ok(quiz)
+    quiz.clean()
 }
 
-fn parse_quiz_json(text: &str) -> Result<QuizInput, String> {
+fn parse_quiz_json(text: &str) -> Result<QuizInput, Invalid> {
     use serde_json::Value;
     const NO_LIST: &str = "the JSON needs a \"questions\" list";
     let value: Value = serde_json::from_str(text).map_err(|err| format!("that isn't JSON we can read ({err})"))?;
-    let (title, list) = match &value {
-        Value::Array(list) => (String::new(), list.clone()),
-        Value::Object(map) => {
+    let (title, list) = match value {
+        Value::Array(list) => (String::new(), list),
+        Value::Object(mut map) => {
             let title = map.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
-            (title, map.get("questions").and_then(Value::as_array).cloned().ok_or(NO_LIST)?)
+            match map.get_mut("questions").map(Value::take) {
+                Some(Value::Array(list)) => (title, list),
+                _ => return Err(NO_LIST.into()),
+            }
         }
         _ => return Err(NO_LIST.into()),
     };
@@ -896,7 +900,7 @@ fn parse_quiz_json(text: &str) -> Result<QuizInput, String> {
             _ => None,
         };
         let Some(answer) = answer else {
-            return Err(format!("question {}: say which choice is right (\"answer\")", n + 1));
+            return Err(Invalid(format!("question {}: say which choice is right (\"answer\")", n + 1)));
         };
         let explanation = field(&["explanation", "why"]).map(text_of).unwrap_or_default();
         questions.push(QuizQuestion { prompt, prompt_diagram: None, choices, answer, explanation });
@@ -904,7 +908,7 @@ fn parse_quiz_json(text: &str) -> Result<QuizInput, String> {
     Ok(QuizInput { title, questions })
 }
 
-fn parse_quiz_text(text: &str) -> Result<QuizInput, String> {
+fn parse_quiz_text(text: &str) -> Result<QuizInput, Invalid> {
     let mut title = String::new();
     let mut blocks: Vec<Vec<&str>> = vec![Vec::new()];
     for (n, line) in text.lines().map(str::trim).enumerate() {
@@ -935,7 +939,7 @@ fn parse_quiz_text(text: &str) -> Result<QuizInput, String> {
 }
 
 /// One question's lines.
-fn parse_block(lines: &[&str]) -> Result<QuizQuestion, String> {
+fn parse_block(lines: &[&str]) -> Result<QuizQuestion, Invalid> {
     let mut prompt: Vec<&str> = Vec::new();
     let mut choices: Vec<String> = Vec::new();
     let mut marked: Option<usize> = None;
@@ -956,7 +960,7 @@ fn parse_block(lines: &[&str]) -> Result<QuizQuestion, String> {
         } else if choices.is_empty() {
             prompt.push(if i == 0 { strip_number(line) } else { line });
         } else {
-            return Err(format!("\"{line}\" isn't a choice: start choices with a), b), … or -"));
+            return Err(Invalid(format!("\"{line}\" isn't a choice: start choices with a), b), … or -")));
         }
     }
     let answer = match (marked, answer_line) {
@@ -1169,6 +1173,8 @@ mod tests {
         };
         let from =
             DeckFile { title: "A".into(), description: String::new(), cards: vec![card("a", "1"), card("b", "2")] };
+        assert!(card("x", "1").same_sides(&card("y", "1")), "ids aside");
+        assert!(!card("x", "1").same_sides(&card("x", "2")));
         let mut to = DeckFile { title: "B".into(), description: String::new(), cards: vec![card("c", "2")] };
         assert_eq!(to.copy_cards(&from), 1);
         assert_eq!(to.cards.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["2", "1"]);
@@ -1226,7 +1232,7 @@ mod tests {
                 ("osmosis".to_owned(), "water moving".to_owned()),
             ]
         );
-        assert!(parse_bulk("no separator\nok - fine").unwrap_err().contains("line 1"));
+        assert!(parse_bulk("no separator\nok - fine").unwrap_err().0.contains("line 1"));
         assert!(parse_bulk("  \n").is_err());
         assert!(parse_bulk(" - back only").is_err());
     }
@@ -1321,10 +1327,10 @@ mod tests {
         assert_eq!(quiz.questions[4].right_answer(), "starred");
 
         assert_eq!(
-            parse_quiz("Q?\na) x\nb) y", "T").unwrap_err(),
+            parse_quiz("Q?\na) x\nb) y", "T").unwrap_err().0,
             "question 1: mark the right choice with a *, or add an \"Answer:\" line"
         );
-        assert!(parse_quiz("Q?\na) x *\nstray line", "T").unwrap_err().contains("isn't a choice"));
+        assert!(parse_quiz("Q?\na) x *\nstray line", "T").unwrap_err().0.contains("isn't a choice"));
         assert_eq!(parse_quiz("Q?\nA: yes", "Untitled").unwrap().title, "Untitled");
         assert!(parse_quiz("  ", "T").is_err());
     }
@@ -1342,10 +1348,11 @@ mod tests {
         let answers: Vec<&str> = quiz.questions.iter().map(QuizQuestion::right_answer).collect();
         assert_eq!(answers, ["soy", "estás", "va", "tengo"]);
         assert_eq!(quiz.questions[0].explanation, "irregular");
-        assert!(parse_quiz(r#"[{"prompt": "x", "choices": ["a", "b"]}]"#, "T").unwrap_err().contains("question 1"));
+        assert!(parse_quiz(r#"[{"prompt": "x", "choices": ["a", "b"]}]"#, "T").unwrap_err().0.contains("question 1"));
         assert!(
             parse_quiz(r#"[{"prompt": "x", "choices": ["a", "b"], "answer": 5}]"#, "T")
                 .unwrap_err()
+                .0
                 .contains("which choice")
         );
         assert!(parse_quiz("{not json", "T").is_err());
@@ -1364,7 +1371,7 @@ mod tests {
         assert!(question.validate().is_ok());
         let same =
             QuizQuestion { prompt: "q".into(), choices: vec!["a".into(), "a".into()], ..QuizQuestion::default() };
-        assert!(same.validate().unwrap_err().contains("same"));
+        assert!(same.validate().unwrap_err().0.contains("same"));
         let too_many = QuizQuestion {
             prompt: "q".into(),
             choices: (0..=MAX_CHOICES).map(|n| n.to_string()).collect(),

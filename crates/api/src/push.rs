@@ -11,7 +11,7 @@ use axum::Extension;
 use backend::{
     auth::session::{CurrentSession, CurrentUser},
     db,
-    error::{OrInternal, bad_request},
+    error::OrInternal,
     push,
     state::AppState,
 };
@@ -29,7 +29,7 @@ const RECENT_MINUTES: i32 = 10;
 #[post("/api/push/devices", session: CurrentSession, state: Extension<AppState>)]
 pub async fn register_device(token: String, sandbox: bool) -> Result<(), HttpError> {
     let token = normalize_device_token(&token);
-    validate_device_token(&token).map_err(bad_request)?;
+    validate_device_token(&token)?;
     db::push::register_device(&state.db, &token, session.user.id, &session.hash, sandbox).await.or_internal()
 }
 

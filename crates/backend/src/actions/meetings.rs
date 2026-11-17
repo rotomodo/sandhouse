@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{ActionError, ActionResult, Actor, Found, Need, Via, invalid};
+use super::{ActionError, ActionResult, Actor, Found, Need, Via};
 use crate::db;
 use models::{
     board::{Access, Permission},
@@ -23,8 +23,7 @@ use models::{
 pub async fn create(actor: &Actor<'_>, board: Uuid, input: MeetingInput) -> ActionResult<Uuid> {
     actor.require_verified()?;
     actor.board(board, Need::Write(Permission::Meetings)).await?;
-    let input = input.cleaned();
-    input.validate_new(Utc::now()).map_err(invalid)?;
+    let input = input.clean_new(Utc::now())?;
     ensure_time_zone(actor, &input.time_zone).await?;
     db::meetings::create(&actor.state.db, board, actor.user, &input).await?.ok_or_else(not_a_voice_channel)
 }
@@ -32,8 +31,7 @@ pub async fn create(actor: &Actor<'_>, board: Uuid, input: MeetingInput) -> Acti
 /// Changes a meeting: all of it, every time it happens.
 pub async fn update(actor: &Actor<'_>, board: Uuid, meeting: Uuid, input: MeetingInput) -> ActionResult<()> {
     actor.board(board, Need::Write(Permission::Meetings)).await?;
-    let input = input.cleaned();
-    input.validate().map_err(invalid)?;
+    let input = input.clean()?;
     ensure_time_zone(actor, &input.time_zone).await?;
     find(actor, board, meeting).await?;
     db::meetings::update(&actor.state.db, board, meeting, &input).await?.ok_or_else(not_a_voice_channel)

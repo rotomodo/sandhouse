@@ -17,7 +17,7 @@ use models::safety::{REPORTS_PER_HOUR, clean_note};
 use backend::{
     auth::session::{CurrentUser, MaybeUser},
     db,
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -57,7 +57,7 @@ pub async fn blocked_users() -> Result<Vec<PublicUser>, HttpError> {
 /// same thing again replaces your earlier report.
 #[post("/api/reports", user: CurrentUser, state: Extension<AppState>)]
 pub async fn report(kind: ReportTarget, target: Uuid, reason: ReportReason, note: String) -> Result<(), HttpError> {
-    let note = clean_note(&note).map_err(bad_request)?;
+    let note = clean_note(&note)?;
     let recent = db::reports::filed_last_hour(&state.db, user.0.id).await.or_internal()?;
     if recent >= REPORTS_PER_HOUR {
         return Err(HttpError::new(

@@ -14,7 +14,7 @@ use axum::Extension;
 use backend::{
     auth::session::{CurrentUser, MaybeUser},
     db,
-    error::{OrInternal, bad_request},
+    error::OrInternal,
     state::AppState,
 };
 
@@ -34,9 +34,8 @@ pub async fn onboarding_status() -> Result<Option<OnboardingStatus>, HttpError> 
 /// The first screen: a username (when they have none) and how they'll use
 /// SandHouse. Marks onboarding done. Returns the updated user.
 #[post("/api/onboarding", user: CurrentUser, state: Extension<AppState>)]
-pub async fn start_onboarding(mut input: StartInput) -> Result<User, HttpError> {
-    input.normalize();
-    input.validate().map_err(bad_request)?;
+pub async fn start_onboarding(input: StartInput) -> Result<User, HttpError> {
+    let input = input.clean()?;
     let updated = db::interests::start_onboarding(&state.db, user.0.id, &input).await.or_internal()?;
     updated.ok_or_else(|| HttpError::new(StatusCode::CONFLICT, "that username is taken"))
 }
@@ -45,6 +44,6 @@ pub async fn start_onboarding(mut input: StartInput) -> Result<User, HttpError> 
 /// leaves the bio as it is.
 #[post("/api/onboarding/bio", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_onboarding_bio(bio: String) -> Result<(), HttpError> {
-    let bio = models::onboarding::clean_bio(&bio).map_err(bad_request)?;
+    let bio = models::onboarding::clean_bio(&bio)?;
     db::interests::set_bio(&state.db, user.0.id, bio).await.or_internal()
 }

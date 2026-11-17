@@ -27,6 +27,8 @@ pub mod work_items;
 
 use std::borrow::Cow;
 
+use models::Invalid;
+
 pub use actor::{Actor, Need, Via};
 
 /// Why an action didn't go through.
@@ -66,7 +68,15 @@ impl From<sqlx::Error> for ActionError {
     }
 }
 
-/// A validation message (`Page::validate` and friends) as a 400.
+/// A failed check (`Page::validate` and friends, a document refused) is
+/// the caller's to fix: a 400 with its message.
+impl From<Invalid> for ActionError {
+    fn from(invalid: Invalid) -> Self {
+        ActionError::BadRequest(invalid.0)
+    }
+}
+
+/// A message of the action's own, for something the caller sent, as a 400.
 fn invalid(message: String) -> ActionError {
     ActionError::BadRequest(message)
 }

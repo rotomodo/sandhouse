@@ -192,8 +192,8 @@ pub async fn create(
 ) -> ActionResult<Uuid> {
     let place = check_new(actor, board, space, parent, kind).await?;
     space_doc::fill_ids(kind.shape(), &mut value);
-    let value = kind.parse(value).map_err(|err| invalid(err.0))?;
-    space_doc::check_value(kind.shape(), &value).map_err(|err| invalid(err.0))?;
+    let value = kind.parse(value)?;
+    space_doc::check_value(kind.shape(), &value)?;
     let id = Uuid::new_v4();
     let mut tx = actor.state.db.begin().await?;
     db::space_docs::create(&mut tx, place, id, kind, &value, actor.user).await?;

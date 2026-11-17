@@ -119,7 +119,7 @@ pub async fn write_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str, b
     actor.require_verified()?;
     let found = live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
     let path = clean_path(path);
-    check_path(&path).map_err(invalid)?;
+    check_path(&path)?;
     let contents = match String::from_utf8(bytes) {
         Ok(text) if is_text_path(&path) => {
             if text.len() > MAX_TEXT_FILE {
@@ -209,7 +209,7 @@ pub(super) async fn check_texts_clear(actor: &Actor<'_>, doc: Uuid, value: &serd
 pub async fn rename_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, from: &str, to: &str) -> ActionResult<String> {
     let found = live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
     let (from, to) = (clean_path(from), clean_path(to));
-    check_path(&to).map_err(invalid)?;
+    check_path(&to)?;
     if found.files.iter().any(|file| {
         file.path != from && (file.path.starts_with(&format!("{to}/")) || to.starts_with(&format!("{}/", file.path)))
     }) {

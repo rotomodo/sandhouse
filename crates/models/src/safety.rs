@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::text::{Invalid, at_most};
 use crate::{slug::slug_enum, user::PublicUser};
 
 slug_enum! {
@@ -60,11 +61,9 @@ pub const REPORT_NOTE_MAX: usize = 1000;
 pub const REPORTS_PER_HOUR: i64 = 20;
 
 /// Checks a reporter's note; blank becomes `None`.
-pub fn clean_note(note: &str) -> Result<Option<String>, String> {
+pub fn clean_note(note: &str) -> Result<Option<String>, Invalid> {
     let note = note.trim();
-    if note.chars().count() > REPORT_NOTE_MAX {
-        return Err(format!("notes are at most {REPORT_NOTE_MAX} characters"));
-    }
+    at_most(note, REPORT_NOTE_MAX, "notes are")?;
     Ok(Some(note.to_owned()).filter(|note| !note.is_empty()))
 }
 
@@ -98,10 +97,12 @@ pub struct ReportView {
 /// error. Spelling tricks ("f4ggot", "n i g g e r") count, through
 /// rustrict. It also blocks a few phrases it shouldn't ("rape crisis
 /// center"), so the error says to reword rather than accuse.
-pub fn check_text(text: &str, what: &str) -> Result<(), String> {
+pub fn check_text(text: &str, what: &str) -> Result<(), Invalid> {
     #[cfg(feature = "server")]
     if is_objectionable(text) {
-        return Err(format!("that {what} has language SandHouse doesn't allow (see the Terms of service); try rewording it"));
+        return Err(Invalid(format!(
+            "that {what} has language SandHouse doesn't allow (see the Terms of service); try rewording it"
+        )));
     }
     #[cfg(not(feature = "server"))]
     let _ = (text, what);

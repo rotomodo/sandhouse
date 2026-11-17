@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
+use crate::text::{Invalid, fits, trim_in_place};
 
 /// Limits on what one compile may send, checked by the service (and worth
 /// checking before sending).
@@ -42,8 +43,8 @@ pub const MAX_REFS: usize = 5000;
 /// between folders, no `..`, no hidden or empty parts, and only letters,
 /// digits, spaces and `- _ . +` (no parentheses, which would confuse
 /// reading TeX's log). The LaTeX service checks the same.
-pub fn check_path(path: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("`{path}` can't be a file name: {why}"));
+pub fn check_path(path: &str) -> Result<(), Invalid> {
+    let bad = |why: &str| Err(Invalid(format!("`{path}` can't be a file name: {why}")));
     if path.is_empty() || path.len() > MAX_PATH {
         return bad(&format!("it should be 1 to {MAX_PATH} characters"));
     }
@@ -58,7 +59,7 @@ pub fn check_path(path: &str) -> Result<(), String> {
         if part.starts_with('.') {
             return bad("no parts starting with `.`");
         }
-        if part.chars().count() > MAX_PART {
+        if !fits(part, MAX_PART) {
             return bad(&format!("each part at most {MAX_PART} characters"));
         }
         if !part.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | ' ')) {
@@ -211,7 +212,7 @@ pub fn excerpt(source: &str, max: usize) -> String {
     for mark in [".", ",", ";", ":", "!", "?", ")"] {
         text = text.replace(&format!(" {mark}"), mark);
     }
-    if text.chars().count() > max {
+    if !fits(&text, max) {
         text = text.chars().take(max.saturating_sub(1)).collect::<String>().trim_end().to_owned();
         text.push('…');
     }
@@ -251,7 +252,7 @@ pub struct LatexDoc {
 }
 
 impl LatexDoc {
-    pub fn validate_title(title: &str) -> Result<(), String> {
+    pub fn validate_title(title: &str) -> Result<(), Invalid> {
         crate::space::check_title(title, MAX_TITLE)
     }
 
@@ -549,12 +550,12 @@ impl crate::space_doc::Kind for LatexKind {
     }
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
-        use crate::space_doc::{object_uuid, parse_as};
+        use crate::space_doc::{parse_as, stable_id};
         parse_as(value, |project: &mut LatexProject| {
-            project.title = project.title.trim().to_owned();
+            trim_in_place(&mut project.title);
             LatexDoc::validate_title(&project.title)?;
             if project.files.len() > MAX_FILES {
-                return Err(format!("a document has at most {MAX_FILES} files"));
+                return Err(Invalid(format!("a document has at most {MAX_FILES} files")));
             }
             let mut paths = std::collections::HashSet::new();
             let mut ids = std::collections::HashSet::new();
@@ -562,23 +563,22 @@ impl crate::space_doc::Kind for LatexKind {
                 file.path = clean_path(&file.path);
                 check_path(&file.path)?;
                 if !is_text_path(&file.path) {
-                    return Err(format!("`{}` isn't a text file: upload it instead", file.path));
+                    return Err(Invalid(format!("`{}` isn't a text file: upload it instead", file.path)));
                 }
                 if file.body.len() > MAX_TEXT_FILE {
-                    return Err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024));
+                    return Err(Invalid(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024)));
                 }
                 if !paths.insert(file.path.to_lowercase()) {
-                    return Err(format!("two files are called `{}`", file.path));
+                    return Err(Invalid(format!("two files are called `{}`", file.path)));
                 }
-                let name = if file.id.trim().is_empty() { format!("file {i} {}", file.path) } else { file.id.clone() };
-                file.id = object_uuid(name.trim()).to_string();
+                file.id = stable_id(&file.id, || format!("file {i} {}", file.path));
                 if !ids.insert(file.id.clone()) {
-                    return Err(format!("two files have the id {}", file.id));
+                    return Err(Invalid(format!("two files have the id {}", file.id)));
                 }
             }
             project.main = clean_path(&project.main);
             if !project.files.is_empty() && project.text(&project.main).is_none() {
-                return Err(format!("there's no file `{}` to compile", project.main));
+                return Err(Invalid(format!("there's no file `{}` to compile", project.main)));
             }
             Ok(())
         })
@@ -588,20 +588,16 @@ impl crate::space_doc::Kind for LatexKind {
         crate::space_doc::render_as::<LatexProject>(value)
     }
 
-    fn title(&self, value: &serde_json::Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &serde_json::Value) -> String {
         let mut text = vec![value["title"].as_str()];
         for file in value["files"].as_array().into_iter().flatten() {
             text.push(file["body"].as_str());
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        crate::space_doc::join_texts(text.into_iter().flatten())
     }
 
     fn size(&self, value: &serde_json::Value) -> i32 {
-        value["files"].as_array().map_or(0, |files| files.len() as i32)
+        crate::space_doc::list_len(value, "files")
     }
 
     /// The file it compiles.

@@ -231,9 +231,7 @@ impl Draft {
         let (Some(starts_on), Some(ends_on)) = (parse_date(&self.starts_on), parse_date(&self.ends_on)) else {
             return Err("give it a start and an end date".into());
         };
-        let input = CycleInput { name: self.name.clone(), starts_on, ends_on }.trimmed();
-        input.validate()?;
-        Ok(input)
+        Ok(CycleInput { name: self.name.clone(), starts_on, ends_on }.clean()?)
     }
 }
 

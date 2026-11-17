@@ -544,15 +544,14 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
                 repeat: repeat(),
                 repeat_until,
                 channel_id: channel(),
-            }
-            .cleaned();
+            };
             let checked = match editing {
-                None => input.validate_new(Utc::now()),
-                Some(_) => input.validate(),
+                None => input.clean_new(Utc::now()),
+                Some(_) => input.clean(),
             };
             let result = match checked {
-                Err(err) => Err(err),
-                Ok(()) => match editing {
+                Err(err) => Err(err.0),
+                Ok(input) => match editing {
                     None => api::meetings::create_meeting(board, input).await.map(|_| ()),
                     Some(meeting) => api::meetings::update_meeting(board, meeting, input).await,
                 }

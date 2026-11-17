@@ -291,10 +291,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
 /// The card as it stands, if it can be saved at all: what Skip keeps, even
 /// from a half-answered screen.
 fn savable(draft: Draft) -> Result<MatchProfile, String> {
-    let mut card = (draft.card)();
-    card.normalize();
-    card.validate()?;
-    Ok(card)
+    Ok((draft.card)().clean()?)
 }
 
 /// After Finish (or back here once listed): they're in Find people.

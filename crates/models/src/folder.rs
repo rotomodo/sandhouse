@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::text::{Invalid, at_most, required, trim_in_place};
 use crate::{
     space::SpaceKind,
     space_doc::{DocError, Field, Kind, Shape, parse_as},
@@ -26,12 +27,9 @@ pub struct FolderFile {
 }
 
 /// A trimmed name, or why it won't do.
-pub fn validate_title(title: &str) -> Result<(), String> {
-    match title.chars().count() {
-        0 => Err("give the folder a name".into()),
-        n if n > MAX_TITLE => Err(format!("folder names are at most {MAX_TITLE} characters")),
-        _ => Ok(()),
-    }
+pub fn validate_title(title: &str) -> Result<(), Invalid> {
+    required(title, "give the folder a name")?;
+    at_most(title, MAX_TITLE, "folder names are")
 }
 
 static FOLDER_SHAPE: Shape = Shape { fields: &[("title", Field::Text { max: MAX_TITLE })] };
@@ -70,7 +68,7 @@ impl Kind for FolderKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         parse_as(value, |folder: &mut FolderFile| {
-            folder.title = folder.title.trim().to_owned();
+            trim_in_place(&mut folder.title);
             validate_title(&folder.title)
         })
     }
@@ -81,10 +79,6 @@ impl Kind for FolderKind {
 
     fn unrender(&self, text: &str) -> Result<Value, DocError> {
         Ok(json!({ "title": text.trim() }))
-    }
-
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
     }
 
     /// Nothing to search.

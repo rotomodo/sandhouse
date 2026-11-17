@@ -81,7 +81,7 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
             return;
         }
         if let Err(err) = ChannelMessage::validate(&body, 0) {
-            sending.fail(capitalized(&err));
+            sending.fail(capitalized(&err.0));
             return;
         }
         sending.run(api::conversations::start_conversation(to_id, body), move |id| {

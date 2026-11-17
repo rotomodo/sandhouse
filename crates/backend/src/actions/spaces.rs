@@ -274,10 +274,10 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, space: Uuid) -> ActionResul
 /// empty).
 pub fn checked(title: &str, emoji: Option<String>) -> ActionResult<(String, Option<String>)> {
     let title = title.trim().to_owned();
-    Space::validate_title(&title).map_err(invalid)?;
+    Space::validate_title(&title)?;
     let emoji = match emoji.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(emoji) => Some(clean_emoji(emoji).map_err(invalid)?),
+        Some(emoji) => Some(clean_emoji(emoji)?),
     };
     Ok((title, emoji))
 }

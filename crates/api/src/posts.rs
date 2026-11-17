@@ -20,7 +20,7 @@ use backend::{
     db::{self, embeddings::NearestFilter, posts::PostFilter},
     discovery,
     embed::{self, MODEL_ID},
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     images::{self, Fit},
     state::AppState,
 };
@@ -146,10 +146,9 @@ pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
 /// With `board`, links the post to a public board whose role lets you post
 /// about it (`Permission::Post`), so people can ask to join from it.
 #[post("/api/posts", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
+pub async fn create_post(input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
     user.require_verified()?;
-    input.normalize();
-    input.validate().map_err(bad_request)?;
+    let input = input.clean()?;
     if let Some(board) = board {
         crate::boards::ensure_can(&state, board, user.0.id, Permission::Post).await?;
         let public = db::boards::is_public(&state.db, board).await.found_or("no such board")?;
@@ -195,7 +194,7 @@ pub async fn list_comments(id: Uuid) -> Result<Vec<Comment>, HttpError> {
 #[post("/api/posts/{id}/comments", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
     user.require_verified()?;
-    let body = Comment::clean_body(&body).map_err(bad_request)?;
+    let body = Comment::clean_body(&body)?;
     let (author, _) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     ensure_not_blocked(&state, user.0.id, author).await?;
     db::comments::create(&state.db, id, user.0.id, body).await.or_internal()

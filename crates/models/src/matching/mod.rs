@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::{Invalid, at_most, keep_to, trim_in_place};
 
 use super::{onboarding::Intent, person::Person, slug::slug_enum};
 
@@ -69,25 +70,31 @@ impl MatchProfile {
     pub const MAX_ANSWER: usize = 300;
 
     /// Trims the text and clears school and year for anyone who isn't a
-    /// student. Call before `validate`.
-    pub fn normalize(&mut self) {
-        self.school = self.school.trim().to_owned();
-        self.major = self.major.trim().to_owned();
-        self.works_on = self.works_on.trim().to_owned();
-        self.good_at = self.good_at.trim().to_owned();
+    /// student. `clean` does it before `validate`.
+    fn normalize(&mut self) {
+        for text in [&mut self.school, &mut self.major, &mut self.works_on, &mut self.good_at] {
+            trim_in_place(text);
+        }
         if self.member != Some(Member::Student) {
             self.school.clear();
             self.grad_year = None;
         }
     }
 
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
+    }
+
     /// The limits the database enforces.
-    pub fn validate(&self) -> Result<(), String> {
-        if self.school.chars().count() > Self::MAX_TEXT || self.major.chars().count() > Self::MAX_TEXT {
-            return Err(format!("school and major are at most {} characters", Self::MAX_TEXT));
+    pub fn validate(&self) -> Result<(), Invalid> {
+        for text in [&self.school, &self.major] {
+            at_most(text, Self::MAX_TEXT, "school and major are")?;
         }
-        if [&self.works_on, &self.good_at].iter().any(|answer| answer.chars().count() > Self::MAX_ANSWER) {
-            return Err(format!("keep each answer to {} characters", Self::MAX_ANSWER));
+        for answer in [&self.works_on, &self.good_at] {
+            keep_to(answer, Self::MAX_ANSWER, "each answer")?;
         }
         if self.grad_year.is_some_and(|year| !(1950..=2100).contains(&year)) {
             return Err("that graduation year doesn't look right".into());

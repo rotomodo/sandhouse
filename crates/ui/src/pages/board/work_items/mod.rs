@@ -312,8 +312,7 @@ impl ItemsCtx {
 
     /// Adds an item with just a title, at the top.
     async fn create(mut self, title: String, state: WorkItemState) -> Result<(), String> {
-        let input = WorkItemInput::new(title, state).trimmed();
-        input.validate()?;
+        let input = WorkItemInput::new(title, state).clean()?;
         let guard = self.begin_save();
         let created = api::work_items::create_work_item(self.board, self.space, input).await;
         drop(guard);

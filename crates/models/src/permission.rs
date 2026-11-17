@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::slug::slug_enum;
+use crate::text::{Invalid, at_most, required, trim_in_place};
 
 slug_enum! {
     /// Something a member may or may not do on a board. The slug is what the
@@ -330,26 +331,26 @@ pub struct CustomRoleInput {
 }
 
 impl CustomRoleInput {
-    pub fn normalize(&mut self) {
-        self.name = self.name.trim().to_owned();
-        self.description = self.description.trim().to_owned();
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.name);
+        trim_in_place(&mut self.description);
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 
     /// Checks a normalized input. The browser and the server both run it.
-    pub fn validate(&self) -> Result<(), String> {
-        if self.name.is_empty() {
-            return Err("give the role a name".into());
-        }
-        if self.name.chars().count() > CustomRole::MAX_NAME {
-            return Err(format!("role names are at most {} characters", CustomRole::MAX_NAME));
-        }
+    pub fn validate(&self) -> Result<(), Invalid> {
+        required(&self.name, "give the role a name")?;
+        at_most(&self.name, CustomRole::MAX_NAME, "role names are")?;
         if Role::from_slug(&self.name.to_lowercase()).is_some() {
             return Err("that's the name of a built-in role".into());
         }
-        if self.description.chars().count() > CustomRole::MAX_DESCRIPTION {
-            return Err(format!("descriptions are at most {} characters", CustomRole::MAX_DESCRIPTION));
-        }
-        Ok(())
+        at_most(&self.description, CustomRole::MAX_DESCRIPTION, "descriptions are")
     }
 }
 

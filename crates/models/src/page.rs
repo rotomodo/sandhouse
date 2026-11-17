@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
+use crate::text::{Invalid, at_most, trim_in_place};
 
 /// A page as the board's page tree shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -101,14 +102,9 @@ impl Page {
 
     /// Checks a trimmed title and a body. Pages may be untitled while
     /// they're being written. The browser and the server both run it.
-    pub fn validate(title: &str, body: &str) -> Result<(), String> {
-        if title.chars().count() > Self::MAX_TITLE {
-            return Err(format!("titles are at most {} characters", Self::MAX_TITLE));
-        }
-        if body.chars().count() > Self::MAX_BODY {
-            return Err(format!("pages are at most {} characters", Self::MAX_BODY));
-        }
-        Ok(())
+    pub fn validate(title: &str, body: &str) -> Result<(), Invalid> {
+        at_most(title, Self::MAX_TITLE, "titles are")?;
+        at_most(body, Self::MAX_BODY, "pages are")
     }
 
     /// A duplicate's title: the original's, marked as a copy, cut to fit.
@@ -182,6 +178,17 @@ impl TemplateFill {
 
 pub fn display_title(title: &str) -> &str {
     if title.is_empty() { "Untitled" } else { title }
+}
+
+/// A table cell that's just `[ ]` or `[x]` (or `[X]`) is a checkbox:
+/// whether it's ticked, the same in the editor's grid, rendered pages and
+/// PDFs (`markdown::table::Check`).
+pub fn table_check(cell: &str) -> Option<bool> {
+    match cell.trim() {
+        "[ ]" => Some(false),
+        "[x]" | "[X]" => Some(true),
+        _ => None,
+    }
 }
 
 /// A version of a page (`space_doc::VersionView`) as its history shows
@@ -402,7 +409,7 @@ impl crate::space_doc::Kind for PageKind {
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
         crate::space_doc::parse_as(value, |page: &mut PageFile| {
-            page.title = page.title.trim().to_owned();
+            trim_in_place(&mut page.title);
             Page::validate(&page.title, &page.body)?;
             page.emoji = match page.emoji.as_deref().map(str::trim) {
                 None | Some("") => None,
@@ -481,10 +488,6 @@ impl crate::space_doc::Kind for PageKind {
         Ok(serde_json::Value::Object(object))
     }
 
-    fn title(&self, value: &serde_json::Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     /// Its icon and whether it's a template, for the page tree.
     fn summary(&self, value: &serde_json::Value) -> serde_json::Value {
         let mut summary = serde_json::Map::new();
@@ -498,12 +501,7 @@ impl crate::space_doc::Kind for PageKind {
     }
 
     fn plain_text(&self, value: &serde_json::Value) -> String {
-        [value["title"].as_str(), value["body"].as_str()]
-            .into_iter()
-            .flatten()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n")
+        crate::space_doc::join_texts([value["title"].as_str(), value["body"].as_str()].into_iter().flatten())
     }
 }
 

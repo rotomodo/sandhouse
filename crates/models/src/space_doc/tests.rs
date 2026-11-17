@@ -271,9 +271,6 @@ impl Kind for TestDeck {
     fn render(&self, value: &Value) -> String {
         value.to_string()
     }
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
     fn plain_text(&self, _: &Value) -> String {
         String::new()
     }
@@ -456,4 +453,13 @@ fn file_names_are_titles_made_unique() {
     assert_eq!(file_name("Cells", "", &mut taken), "Cells (2)");
     assert_eq!(file_name("A/B", "sdek", &mut taken), "A-B.sdek");
     assert_eq!(file_name("  ", "sdek", &mut taken), "Untitled.sdek");
+}
+
+#[test]
+fn plain_text_skips_empty_texts_and_sizes_count_lists() {
+    assert_eq!(join_texts([Some("a"), None, Some(""), Some("b")].into_iter().flatten()), "a\n\nb");
+    assert_eq!(join_texts(Vec::<String>::new()), "");
+    assert_eq!(list_len(&json!({ "cards": [1, 2] }), "cards"), 2);
+    assert_eq!(list_len(&json!({ "cards": "no" }), "cards"), 0);
+    assert_eq!(TestDeck.title(&json!({ "title": "Cells" })), "Cells");
 }

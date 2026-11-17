@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::{Invalid, filled, trim_in_place};
+use crate::web::WebUrl;
 use uuid::Uuid;
 
 use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
@@ -133,21 +135,21 @@ pub struct PostInput {
 impl PostInput {
     pub const MAX_TITLE: usize = 120;
     pub const MAX_BODY: usize = 10_000;
-    /// Trims everything. Call before `validate`.
-    pub fn normalize(&mut self) {
-        self.title = self.title.trim().to_owned();
-        self.body = self.body.trim().to_owned();
+    /// Trims everything. `clean` does it before `validate`.
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.title);
+        trim_in_place(&mut self.body);
         self.image_url = self.image_url.as_deref().map(str::trim).filter(|url| !url.is_empty()).map(str::to_owned);
     }
 
     /// The same limits the database enforces, plus only offered kinds,
     /// checked here so the browser can show them before a round trip.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if !self.kind.is_offered() {
-            return Err(format!("{} posts are turned off for now", self.kind.label().to_lowercase()));
+            return Err(Invalid(format!("{} posts are turned off for now", self.kind.label().to_lowercase())));
         }
-        check_len(&self.title, Self::MAX_TITLE, "title")?;
-        check_len(&self.body, Self::MAX_BODY, "description")?;
+        filled(&self.title, Self::MAX_TITLE, "title")?;
+        filled(&self.body, Self::MAX_BODY, "description")?;
         if let Some(url) = &self.image_url
             && !is_post_image_url(url)
         {
@@ -155,6 +157,13 @@ impl PostInput {
         }
         check_text(&self.title, "title")?;
         check_text(&self.body, "description")
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 }
 
@@ -188,32 +197,27 @@ pub struct Comment {
 impl Comment {
     pub const MAX_BODY: usize = 2000;
 
-    pub fn validate_body(body: &str) -> Result<(), String> {
-        check_len(body, Self::MAX_BODY, "comment")?;
+    pub fn validate_body(body: &str) -> Result<(), Invalid> {
+        filled(body, Self::MAX_BODY, "comment")?;
         check_text(body, "comment")
     }
 
     /// A comment as typed, trimmed, if `validate_body` takes it.
-    pub fn clean_body(body: &str) -> Result<&str, String> {
+    pub fn clean_body(body: &str) -> Result<&str, Invalid> {
         let body = body.trim();
         Self::validate_body(body)?;
         Ok(body)
     }
 }
 
-/// Errors unless `text` is non-empty and at most `max` characters.
-pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), String> {
-    match text.chars().count() {
-        0 => Err(format!("{what} can't be empty")),
-        n if n > max => Err(format!("{what} is too long (at most {max} characters)")),
-        _ => Ok(()),
-    }
-}
-
-/// Image and attachment links must at least be https.
+/// Image and attachment links must at least be whole https addresses.
 // TODO: once uploads go through R2, accept only URLs on our CDN.
-pub(crate) fn check_url(url: &str) -> Result<(), String> {
-    if url.starts_with("https://") && url.len() <= 2048 { Ok(()) } else { Err("links must start with https://".into()) }
+pub(crate) fn check_url(url: &str) -> Result<(), Invalid> {
+    if url.len() <= 2048 && WebUrl::parse(url).is_some_and(|url| url.is_https()) {
+        Ok(())
+    } else {
+        Err("links must start with https://".into())
+    }
 }
 
 #[cfg(test)]
@@ -256,7 +260,14 @@ mod tests {
 
     #[test]
     fn rejects_other_image_urls() {
-        for url in ["/api/post-images/nope", "/api/users/x/avatar", "javascript:alert(1)", "http://x.test/a.png"] {
+        for url in [
+            "/api/post-images/nope",
+            "/api/users/x/avatar",
+            "javascript:alert(1)",
+            "http://x.test/a.png",
+            "https://x.test/a b.png",
+            "https://x.test/\"onerror=\"x",
+        ] {
             assert!(input(url).validate().is_err(), "{url}");
         }
     }

@@ -17,7 +17,9 @@ use std::{
 
 use models::{
     item::ItemRef,
+    page::table_check,
     pdf::{EquationBox, PdfRequest},
+    web::{is_link_scheme, scheme},
     wiki::{self, Piece},
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Parser, Tag, TagEnd};
@@ -298,7 +300,7 @@ impl Writer<'_> {
             TagEnd::TableCell => {
                 if let Some((start, text, plain)) = self.cell.take()
                     && plain
-                    && let Some(done) = check(&text)
+                    && let Some(done) = table_check(&text)
                 {
                     self.out.truncate(start);
                     self.write(&format!("#check({done});"));
@@ -443,7 +445,7 @@ impl Writer<'_> {
     /// `#…`, relative) nowhere, so empty.
     fn href(&self, url: &str) -> String {
         match scheme(url).as_deref() {
-            Some("http" | "https" | "mailto") => url.to_owned(),
+            Some(scheme) if is_link_scheme(scheme) => url.to_owned(),
             Some(_) => String::new(),
             None if url.starts_with('/') && !url.starts_with("//") => format!("{}{url}", self.request.site),
             None => String::new(),
@@ -487,16 +489,6 @@ fn task_lists(events: &[Event<'_>]) -> HashSet<usize> {
     found
 }
 
-/// A table cell that's just `[ ]` or `[x]`: whether it's ticked
-/// (`markdown::table::Check`).
-fn check(cell: &str) -> Option<bool> {
-    match cell.trim() {
-        "[ ]" => Some(false),
-        "[x]" | "[X]" => Some(true),
-        _ => None,
-    }
-}
-
 /// `text` as a Typst string literal: whatever it holds stays text.
 pub fn string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -513,17 +505,6 @@ pub fn string(text: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// The URL's scheme, lowercased, if it has one, read as browsers do
-/// (`markdown::scheme`).
-fn scheme(url: &str) -> Option<String> {
-    let end = url.find([':', '/', '?', '#'])?;
-    if !url[end..].starts_with(':') {
-        return None;
-    }
-    let scheme: String = url[..end].chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
-    Some(scheme.to_ascii_lowercase())
 }
 
 #[cfg(test)]

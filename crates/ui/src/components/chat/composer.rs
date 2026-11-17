@@ -160,7 +160,7 @@ pub(super) fn Composer(
             return;
         }
         if let Err(err) = ChannelMessage::validate(&body, files.len()) {
-            composing.fail(capitalized(&err));
+            composing.fail(capitalized(&err.0));
             return;
         }
         refocus.set(true);

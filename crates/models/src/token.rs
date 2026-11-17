@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::slug::slug_enum;
+use crate::text::{Invalid, at_most, required, trim_in_place};
 
 slug_enum! {
     /// Whether a token may change things, or only read.
@@ -73,30 +74,32 @@ impl NewToken {
     /// What the form offers for how long a token lasts.
     pub const EXPIRY_CHOICES: [Option<i64>; 4] = [Some(30), Some(90), Some(365), None];
 
-    /// Trims the name, and puts the boards in order, each once. Call before
-    /// `validate`.
-    pub fn normalize(&mut self) {
-        self.name = self.name.trim().to_owned();
+    /// Trims the name, and puts the boards in order, each once.
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.name);
         if let Some(boards) = &mut self.boards {
             boards.sort_unstable();
             boards.dedup();
         }
     }
 
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
+    }
+
     /// Checks a trimmed input. The browser and the server both run it.
-    pub fn validate(&self) -> Result<(), String> {
-        if self.name.is_empty() {
-            return Err("give the token a name, like the tool you'll use it with".into());
-        }
-        if self.name.chars().count() > Self::MAX_NAME {
-            return Err(format!("names are at most {} characters", Self::MAX_NAME));
-        }
+    pub fn validate(&self) -> Result<(), Invalid> {
+        required(&self.name, "give the token a name, like the tool you'll use it with")?;
+        at_most(&self.name, Self::MAX_NAME, "names are")?;
         if let Some(boards) = &self.boards {
             if boards.is_empty() {
                 return Err("pick at least one board, or all of them".into());
             }
             if boards.len() > Self::MAX_BOARDS {
-                return Err(format!("a token can name at most {} boards", Self::MAX_BOARDS));
+                return Err(Invalid(format!("a token can name at most {} boards", Self::MAX_BOARDS)));
             }
         }
         if let Some(days) = self.expires_in_days

@@ -132,13 +132,13 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
         if let Some(name) = &name
             && let Err(err) = User::validate_username(name)
         {
-            status.set(FormStatus::Failed(err));
+            status.set(FormStatus::Failed(err.0));
             return;
         }
         if let Some(input) = &about
             && let Err(err) = input.validate()
         {
-            status.set(FormStatus::Failed(err));
+            status.set(FormStatus::Failed(err.0));
             return;
         }
         status.set(FormStatus::Saving);

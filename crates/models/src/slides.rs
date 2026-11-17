@@ -19,9 +19,10 @@ use serde_json::Value;
 use super::{
     merge,
     slug::slug_enum,
-    space_doc::{DocError, Field, Kind, Shape as DocShape, err, object_uuid, render_as},
+    space_doc::{DocError, Field, Kind, Shape as DocShape, err, join_texts, list_len, object_uuid, render_as},
     user::PublicUser,
 };
+use crate::text::{Invalid, fits};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SLIDES: usize = 300;
@@ -199,22 +200,22 @@ impl SlideDoc {
 
     /// Checks sizes and counts, and that no two slides share an id. The
     /// browser runs it before saving and the server before writing.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.slides.len() > MAX_SLIDES {
-            return Err(format!("a presentation has at most {MAX_SLIDES} slides"));
+            return Err(Invalid(format!("a presentation has at most {MAX_SLIDES} slides")));
         }
         let mut ids = HashSet::new();
         for (i, slide) in self.slides.iter().enumerate() {
             let n = i + 1;
             if !ids.insert(slide.id) {
-                return Err(format!("slide {n} has the same id as another"));
+                return Err(Invalid(format!("slide {n} has the same id as another")));
             }
-            if slide.title.chars().count() > MAX_SLIDE_TITLE {
-                return Err(format!("slide {n}'s title is over {MAX_SLIDE_TITLE} characters"));
+            if !fits(&slide.title, MAX_SLIDE_TITLE) {
+                return Err(Invalid(format!("slide {n}'s title is over {MAX_SLIDE_TITLE} characters")));
             }
             for (part, text) in [("text", &slide.body), ("right column", &slide.aside), ("notes", &slide.notes)] {
-                if text.chars().count() > MAX_TEXT {
-                    return Err(format!("slide {n}'s {part} is over {MAX_TEXT} characters"));
+                if !fits(text, MAX_TEXT) {
+                    return Err(Invalid(format!("slide {n}'s {part} is over {MAX_TEXT} characters")));
                 }
             }
         }
@@ -233,7 +234,7 @@ impl SlideDoc {
 }
 
 /// A trimmed title, or why it won't do.
-pub fn validate_title(title: &str) -> Result<(), String> {
+pub fn validate_title(title: &str) -> Result<(), Invalid> {
     crate::space::check_title(title, MAX_TITLE)
 }
 
@@ -323,10 +324,10 @@ mod tests {
         let mut doc = SlideDoc { theme: SlideTheme::Night, slides: vec![slide.clone(), slide.copied()] };
         assert!(doc.validate().is_ok());
         doc.slides.push(slide);
-        assert!(doc.validate().unwrap_err().contains("same id"));
+        assert!(doc.validate().unwrap_err().0.contains("same id"));
         doc.slides.pop();
         doc.slides[1].notes = "x".repeat(MAX_TEXT + 1);
-        assert!(doc.validate().unwrap_err().contains("notes"));
+        assert!(doc.validate().unwrap_err().0.contains("notes"));
     }
 
     #[test]
@@ -466,7 +467,7 @@ impl Kind for PresentationKind {
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         let written: PresentationIn = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
         let title = written.title.trim().to_owned();
-        validate_title(&title).map_err(DocError)?;
+        validate_title(&title)?;
         let mut seen = HashSet::new();
         let mut doc = SlideDoc { theme: written.theme, slides: Vec::with_capacity(written.slides.len()) };
         for (i, slide) in written.slides.into_iter().enumerate() {
@@ -489,7 +490,7 @@ impl Kind for PresentationKind {
                 notes: slide.notes,
             });
         }
-        doc.validate().map_err(DocError)?;
+        doc.validate()?;
         serde_json::to_value(PresentationFile { title, doc }).map_err(|e| err(e.to_string()))
     }
 
@@ -497,20 +498,16 @@ impl Kind for PresentationKind {
         render_as::<PresentationFile>(value)
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &Value) -> String {
         let mut text = vec![value["title"].as_str()];
         for slide in value["slides"].as_array().into_iter().flatten() {
             text.extend(["title", "body", "aside", "notes"].map(|part| slide[part].as_str()));
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        join_texts(text.into_iter().flatten())
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["slides"].as_array().map_or(0, |slides| i32::try_from(slides.len()).unwrap_or(i32::MAX))
+        list_len(value, "slides")
     }
 }
 

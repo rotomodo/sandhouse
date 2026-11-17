@@ -20,6 +20,8 @@ use loro::{Container, ContainerTrait, ExportMode, LoroDoc, LoroText, ValueOrCont
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
+use crate::text::{Invalid, at_most};
+
 /// The shared text's name inside the document.
 const BODY: &str = "body";
 
@@ -32,6 +34,8 @@ impl fmt::Display for BadUpdate {
         write!(f, "not an edit of this page: {}", self.0)
     }
 }
+
+impl std::error::Error for BadUpdate {}
 
 fn bad(err: impl fmt::Display) -> BadUpdate {
     BadUpdate(err.to_string())
@@ -287,19 +291,15 @@ impl DocKind {
 
     /// Whether `text` is short enough to keep, or why not. The server
     /// refuses an edit that makes it longer; editors hold one back.
-    pub fn fits(self, text: &str) -> Result<(), String> {
+    pub fn fits(self, text: &str) -> Result<(), Invalid> {
         use crate::{latex::MAX_TEXT_FILE, page::Page, work_item::WorkItemInput};
         match self {
-            DocKind::Page if text.chars().count() > Page::MAX_BODY => {
-                Err(format!("pages are at most {} characters", Page::MAX_BODY))
-            }
+            DocKind::Page => at_most(text, Page::MAX_BODY, "pages are"),
             DocKind::LatexFile if text.len() > MAX_TEXT_FILE => {
-                Err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024))
+                Err(Invalid(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024)))
             }
-            DocKind::WorkItem if text.chars().count() > WorkItemInput::MAX_DESCRIPTION => {
-                Err(format!("descriptions are at most {} characters", WorkItemInput::MAX_DESCRIPTION))
-            }
-            _ => Ok(()),
+            DocKind::WorkItem => at_most(text, WorkItemInput::MAX_DESCRIPTION, "descriptions are"),
+            DocKind::LatexFile => Ok(()),
         }
     }
 }

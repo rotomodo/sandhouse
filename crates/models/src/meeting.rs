@@ -15,6 +15,7 @@ use super::{
     slug::slug_enum,
     user::PublicUser,
 };
+use crate::text::{Invalid, keep_to, required, trim_in_place};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_NOTES: usize = 2000;
@@ -131,29 +132,37 @@ pub struct MeetingInput {
 impl MeetingInput {
     /// Trims what's typed, and drops an end date on a meeting that doesn't
     /// repeat.
-    pub fn cleaned(mut self) -> Self {
-        self.title = self.title.trim().to_owned();
-        self.notes = self.notes.trim().to_owned();
-        self.time_zone = self.time_zone.trim().to_owned();
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.title);
+        trim_in_place(&mut self.notes);
+        trim_in_place(&mut self.time_zone);
         if self.repeat == Repeat::None {
             self.repeat_until = None;
         }
-        self
     }
 
-    /// Checks a cleaned input; errors read as lowercase phrases.
-    pub fn validate(&self) -> Result<(), String> {
-        if self.title.is_empty() {
-            return Err("give the meeting a title".into());
-        }
-        if self.title.chars().count() > MAX_TITLE {
-            return Err(format!("keep the title to {MAX_TITLE} characters"));
-        }
-        if self.notes.chars().count() > MAX_NOTES {
-            return Err(format!("keep the notes to {MAX_NOTES} characters"));
-        }
+    /// A change to a meeting, normalized and checked (`validate`): what to
+    /// save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// A new meeting, normalized and checked (`validate_new`).
+    pub fn clean_new(mut self, now: DateTime<Utc>) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate_new(now)?;
+        Ok(self)
+    }
+
+    /// Checks a normalized input; errors read as lowercase phrases.
+    pub fn validate(&self) -> Result<(), Invalid> {
+        required(&self.title, "give the meeting a title")?;
+        keep_to(&self.title, MAX_TITLE, "the title")?;
+        keep_to(&self.notes, MAX_NOTES, "the notes")?;
         if !(MIN_DURATION..=MAX_DURATION).contains(&self.duration_minutes) {
-            return Err(format!("a meeting runs from {MIN_DURATION} minutes to {} hours", MAX_DURATION / 60));
+            return Err(Invalid(format!("a meeting runs from {MIN_DURATION} minutes to {} hours", MAX_DURATION / 60)));
         }
         let tz_ok = !self.time_zone.is_empty()
             && self.time_zone.len() <= 64
@@ -171,7 +180,7 @@ impl MeetingInput {
     }
 
     /// `validate`, and for a new meeting, that it isn't over already.
-    pub fn validate_new(&self, now: DateTime<Utc>) -> Result<(), String> {
+    pub fn validate_new(&self, now: DateTime<Utc>) -> Result<(), Invalid> {
         self.validate()?;
         if self.starts_at + Duration::minutes(self.duration_minutes.into()) <= now {
             return Err("that time has passed".into());
@@ -253,14 +262,13 @@ mod tests {
 
     #[test]
     fn input_is_checked() {
-        let ok = input().cleaned();
+        let ok = input().clean().unwrap();
         assert_eq!(ok.title, "Weekly sync");
-        assert_eq!(ok.validate(), Ok(()));
 
         let bad = |change: fn(&mut MeetingInput)| {
             let mut input = input();
             change(&mut input);
-            input.cleaned().validate()
+            input.clean().map(drop)
         };
         assert!(bad(|i| i.title = "   ".into()).is_err());
         assert!(bad(|i| i.title = "x".repeat(MAX_TITLE + 1)).is_err());
@@ -274,15 +282,15 @@ mod tests {
         let mut once = input();
         once.repeat = Repeat::None;
         once.repeat_until = Some(once.starts_at + Duration::days(30));
-        assert_eq!(once.cleaned().repeat_until, None);
+        assert_eq!(once.clean().unwrap().repeat_until, None);
     }
 
     #[test]
     fn a_new_meeting_cant_be_over_already() {
-        let input = input().cleaned();
+        let input = input();
         let during = input.starts_at + Duration::minutes(30);
-        assert_eq!(input.validate_new(during), Ok(()), "on now is fine");
-        assert!(input.validate_new(input.starts_at + Duration::minutes(60)).is_err());
+        assert!(input.clone().clean_new(during).is_ok(), "on now is fine");
+        assert!(input.clone().clean_new(input.starts_at + Duration::minutes(60)).is_err());
     }
 
     #[test]

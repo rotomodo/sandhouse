@@ -211,7 +211,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
                 _ => Ok(()),
             };
             if let Err(err) = checked {
-                error.set(Some(capitalized(&err)));
+                error.set(Some(capitalized(&err.0)));
                 return;
             }
             busy.set(true);
@@ -344,7 +344,7 @@ fn RenameForm(channel: Channel) -> Element {
         event.prevent_default();
         let typed = Channel::normalize_chat_name(&name.peek());
         if let Err(err) = Channel::validate_chat_name(&typed) {
-            error.set(Some(capitalized(&err)));
+            error.set(Some(capitalized(&err.0)));
             return;
         }
         busy.set(true);

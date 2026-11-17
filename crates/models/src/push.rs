@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::Invalid;
+
 /// One notification, ready to show.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushNotice {
@@ -34,7 +36,7 @@ pub fn normalize_device_token(token: &str) -> String {
 
 /// Checks a token that's been through `normalize_device_token`: hex, and
 /// a plausible length (32 bytes today; Apple says not to count on it).
-pub fn validate_device_token(token: &str) -> Result<(), String> {
+pub fn validate_device_token(token: &str) -> Result<(), Invalid> {
     if !(32..=200).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("that isn't a device token".into());
     }

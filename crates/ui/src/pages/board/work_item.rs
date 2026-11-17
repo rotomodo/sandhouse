@@ -180,10 +180,10 @@ impl Editor {
         if item.peek().trashed_at.is_some() {
             return status.set(SaveStatus::Failed("it's in the trash; restore it to change it".into()));
         }
-        let change = change.trimmed();
-        if let Err(err) = change.validate() {
-            return status.set(SaveStatus::Failed(err));
-        }
+        let change = match change.clean() {
+            Ok(change) => change,
+            Err(err) => return status.set(SaveStatus::Failed(err.0)),
+        };
         let before = item.peek().clone();
         let mut next = before.clone();
         change.apply_to(&mut next, assignee);

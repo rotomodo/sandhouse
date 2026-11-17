@@ -18,7 +18,7 @@ use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -66,7 +66,7 @@ pub async fn app_data_stamp(board: Uuid, space: Uuid) -> Result<AppDataStamp, Ht
 pub async fn app_data_get(board: Uuid, space: Uuid, key: String) -> Result<Option<AppEntry>, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
-    validate_key(&key).map_err(bad_request)?;
+    validate_key(&key)?;
     db::apps::get_value(&state.db, board, space, &key).await.or_internal()
 }
 

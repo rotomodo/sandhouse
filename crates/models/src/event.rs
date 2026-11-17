@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::text::Invalid;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "event_kind", rename_all = "lowercase"))]
@@ -56,7 +58,7 @@ impl EventInput {
     /// Events per `log_events` call; the browser batches up to this.
     pub const MAX_BATCH: usize = 100;
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if !self.kind.reportable_by_browser() {
             return Err("only impressions and opens are reported by the browser".into());
         }
@@ -70,9 +72,9 @@ impl EventInput {
     }
 
     /// Checks a batch for `log_events`: not too many, each valid.
-    pub fn validate_batch(events: &[EventInput]) -> Result<(), String> {
+    pub fn validate_batch(events: &[EventInput]) -> Result<(), Invalid> {
         if events.len() > Self::MAX_BATCH {
-            return Err(format!("at most {} events at a time", Self::MAX_BATCH));
+            return Err(Invalid(format!("at most {} events at a time", Self::MAX_BATCH)));
         }
         events.iter().try_for_each(EventInput::validate)
     }

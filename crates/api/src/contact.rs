@@ -15,11 +15,11 @@ use axum::Extension;
 /// field people can't see: bots that fill it in are thanked and ignored.
 #[post("/api/contact", user: MaybeUser, state: Extension<AppState>)]
 pub async fn contact(message: String, email: String, website: String) -> Result<(), HttpError> {
-    let message = clean_message(&message).map_err(bad_request)?;
+    let message = clean_message(&message)?;
     let user = user.0;
     let reply_to = match &user {
         Some(user) => user.email.clone(),
-        None => clean_email(&email).map_err(bad_request)?,
+        None => clean_email(&email)?,
     };
     reply_to.parse::<lettre::message::Mailbox>().map_err(|_| bad_request("enter an email address we can reply to"))?;
     if !website.is_empty() {

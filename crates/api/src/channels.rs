@@ -56,7 +56,7 @@ pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Res
     user.require_verified()?;
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let name = Channel::normalize_name(kind, &name);
-    Channel::validate_name(&name).map_err(bad_request)?;
+    Channel::validate_name(&name)?;
     db::channels::create(&state.db, board, kind, &name).await.or_internal()
 }
 
@@ -67,8 +67,8 @@ pub async fn create_private_channel(board: Uuid, name: String, members: Vec<Uuid
     user.require_verified()?;
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let name = Channel::normalize_name(ChannelKind::Text, &name);
-    Channel::validate_name(&name).map_err(bad_request)?;
-    Channel::validate_members(&members).map_err(bad_request)?;
+    Channel::validate_name(&name)?;
+    Channel::validate_members(&members)?;
     db::channels::create_members_only(&state.db, board, &name, user.0.id, &members, false).await.or_internal()
 }
 
@@ -99,8 +99,8 @@ async fn start(
     user.require_verified()?;
     ensure_member(state, board, user.0.id).await?;
     let name = Channel::normalize_chat_name(&name);
-    Channel::validate_chat_name(&name).map_err(bad_request)?;
-    let members = Channel::chat_members(user.0.id, members).map_err(bad_request)?;
+    Channel::validate_chat_name(&name)?;
+    let members = Channel::chat_members(user.0.id, members)?;
     // An unnamed chat among the same people opens again; a named one is
     // always new. None of them on the board: no chat with nobody.
     let chat = db::channels::start_chat(&state.db, board, user.0.id, &name, &members).await.or_internal()?;
@@ -115,7 +115,7 @@ pub async fn rename_chat(board: Uuid, channel: Uuid, name: String) -> Result<Cha
     let found = ensure_on(&state, board, channel, user.0.id).await?;
     found.is_chat.or_bad_request("that's a channel, not a chat")?;
     let name = Channel::normalize_chat_name(&name);
-    Channel::validate_chat_name(&name).map_err(bad_request)?;
+    Channel::validate_chat_name(&name)?;
     db::channels::rename_chat(&state.db, board, channel, &name).await.found_or("no such chat")
 }
 
@@ -127,7 +127,7 @@ pub async fn set_channel_members(board: Uuid, channel: Uuid, members: Vec<Uuid>)
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let found = ensure_on(&state, board, channel, user.0.id).await?;
     (found.kind == ChannelKind::Text && !found.is_chat).or_bad_request("only a text channel has members to choose")?;
-    Channel::validate_members(&members).map_err(bad_request)?;
+    Channel::validate_members(&members)?;
     if found.members.is_some() {
         db::channels::set_members(&state.db, board, channel, user.0.id, &members).await.or_internal()?;
     } else {
@@ -153,7 +153,7 @@ pub async fn add_to_chat(board: Uuid, channel: Uuid, members: Vec<Uuid>) -> Resu
     let found = ensure_on(&state, board, channel, user.0.id).await?;
     found.is_chat.or_bad_request("that's a channel, not a chat")?;
     let count = found.members.as_ref().map_or(0, Vec::len);
-    Channel::validate_chat_growth(count, members.len()).map_err(bad_request)?;
+    Channel::validate_chat_growth(count, members.len())?;
     db::channels::add_to_chat(&state.db, board, channel, &members).await.or_internal()?;
     db::channels::find(&state.db, board, channel).await.found_or("no such chat")
 }
@@ -201,7 +201,7 @@ pub async fn set_channel_notify(board: Uuid, channel: Uuid, level: Option<Notify
 #[post("/api/boards/{board}/channels/{channel}/voice/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_voice(board: Uuid, channel: Uuid, device: VoiceDevice) -> Result<VoiceTicket, HttpError> {
     user.require_verified()?;
-    let device = device.validate().map_err(bad_request)?;
+    let device = device.clean()?;
     ensure_member(&state, board, user.0.id).await?;
     let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
     (found.kind == ChannelKind::Voice).or_bad_request("that's a text channel")?;

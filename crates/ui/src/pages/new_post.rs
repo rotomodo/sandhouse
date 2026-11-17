@@ -128,13 +128,12 @@ fn Composer(start: Option<Uuid>, on_posted: EventHandler<Post>) -> Element {
             post.fail("pick what kind of post this is");
             return;
         };
-        let mut input = PostInput { kind, title: title(), body: body(), image_url: image_url() };
+        let input = PostInput { kind, title: title(), body: body(), image_url: image_url() };
         // Same checks as the server, to answer without a round trip.
-        input.normalize();
-        if let Err(err) = input.validate() {
-            post.fail(err);
-            return;
-        }
+        let input = match input.clean() {
+            Ok(input) => input,
+            Err(err) => return post.fail(err),
+        };
 
         post.clear();
         post.run(api::posts::create_post(input, board()), move |posted| {

@@ -11,11 +11,11 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{safety::check_text, space::clean_emoji};
+use crate::safety::check_text;
+use crate::text::{Invalid, filled};
 use uuid::Uuid;
 
 use super::{
-    post::check_len,
     user::{PublicUser, User, link_domain},
     work_item::{WorkItemInput, WorkItemState},
 };
@@ -92,11 +92,11 @@ impl Channel {
 
     /// Checks a chat name that's been through `normalize_chat_name`. Empty
     /// is fine: the chat goes by who's in it.
-    pub fn validate_chat_name(name: &str) -> Result<(), String> {
+    pub fn validate_chat_name(name: &str) -> Result<(), Invalid> {
         if name.is_empty() {
             return Ok(());
         }
-        check_len(name, Self::MAX_NAME, "the chat's name")?;
+        filled(name, Self::MAX_NAME, "the chat's name")?;
         check_text(name, "chat name")
     }
 
@@ -121,14 +121,14 @@ impl Channel {
     }
 
     /// Checks a name that's already been through `normalize_name`.
-    pub fn validate_name(name: &str) -> Result<(), String> {
-        check_len(name, Self::MAX_NAME, "the channel's name")?;
+    pub fn validate_name(name: &str) -> Result<(), Invalid> {
+        filled(name, Self::MAX_NAME, "the channel's name")?;
         check_text(name, "channel name")
     }
 
     /// Checks who's chosen for a members-only channel (beside whoever
     /// chooses): not too many.
-    pub fn validate_members(members: &[Uuid]) -> Result<(), String> {
+    pub fn validate_members(members: &[Uuid]) -> Result<(), Invalid> {
         if members.len() > Self::MAX_MEMBERS {
             return Err("that's too many members for one channel".into());
         }
@@ -137,7 +137,7 @@ impl Channel {
 
     /// Who a new chat `me` starts is with: `members` without `me`, each
     /// once. There must be someone, and room for `me` too.
-    pub fn chat_members(me: Uuid, members: Vec<Uuid>) -> Result<Vec<Uuid>, String> {
+    pub fn chat_members(me: Uuid, members: Vec<Uuid>) -> Result<Vec<Uuid>, Invalid> {
         let mut members: Vec<Uuid> = members.into_iter().filter(|member| *member != me).collect();
         members.sort_unstable();
         members.dedup();
@@ -152,7 +152,7 @@ impl Channel {
     }
 
     /// Checks adding `adding` people to a chat `already` this many are in.
-    pub fn validate_chat_growth(already: usize, adding: usize) -> Result<(), String> {
+    pub fn validate_chat_growth(already: usize, adding: usize) -> Result<(), Invalid> {
         if already + adding > Self::MAX_MEMBERS {
             return Err(Self::too_many_in_chat());
         }
@@ -251,15 +251,15 @@ impl ChannelMessage {
     /// The most files one message can carry.
     pub const MAX_FILES: usize = 10;
 
-    pub fn validate_body(body: &str) -> Result<(), String> {
-        check_len(body, Self::MAX_BODY, "message")?;
+    pub fn validate_body(body: &str) -> Result<(), Invalid> {
+        filled(body, Self::MAX_BODY, "message")?;
         check_text(body, "message")
     }
 
     /// A message to send: some text, some files, or both.
-    pub fn validate(body: &str, files: usize) -> Result<(), String> {
+    pub fn validate(body: &str, files: usize) -> Result<(), Invalid> {
         if files > Self::MAX_FILES {
-            return Err(format!("a message can carry at most {} files", Self::MAX_FILES));
+            return Err(Invalid(format!("a message can carry at most {} files", Self::MAX_FILES)));
         }
         if files > 0 && body.is_empty() {
             return Ok(());
@@ -271,7 +271,7 @@ impl ChannelMessage {
 impl ChannelMessage {
     /// Whether `emoji` can go on the message: it's on it already, or there's
     /// room for another (`Reaction::MAX_PER_MESSAGE`).
-    pub fn check_reaction(&self, emoji: &str) -> Result<(), String> {
+    pub fn check_reaction(&self, emoji: &str) -> Result<(), Invalid> {
         let there = self.reactions.iter().any(|reaction| reaction.emoji == emoji);
         if there || self.reactions.len() < Reaction::MAX_PER_MESSAGE { Ok(()) } else { Err(Reaction::too_many()) }
     }
@@ -431,12 +431,6 @@ impl Reaction {
     /// `MAX_PER_MESSAGE` already.
     pub fn too_many() -> String {
         format!("a message can have at most {} different reactions", Self::MAX_PER_MESSAGE)
-    }
-
-    /// The emoji, trimmed, or why it won't do: one emoji, as a space's icon
-    /// is (`clean_emoji`).
-    pub fn clean(emoji: &str) -> Result<String, String> {
-        clean_emoji(emoji)
     }
 
     /// Who reacted, for its tooltip: "Ana, Ben and you", "Ana and 4

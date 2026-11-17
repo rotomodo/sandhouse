@@ -10,6 +10,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::text::{Invalid, at_most};
+
 /// The most people in one voice channel.
 pub const MAX_IN_CALL: usize = 25;
 
@@ -39,11 +41,9 @@ impl VoiceDevice {
     pub const MAX_LABEL: usize = 40;
 
     /// Trims the label, and checks it's short and on one line.
-    pub fn validate(mut self) -> Result<Self, String> {
+    pub fn clean(mut self) -> Result<Self, Invalid> {
         let label = self.label.trim();
-        if label.chars().count() > Self::MAX_LABEL {
-            return Err(format!("a device's name is at most {} characters", Self::MAX_LABEL));
-        }
+        at_most(label, Self::MAX_LABEL, "a device's name is")?;
         if label.chars().any(char::is_control) {
             return Err("a device's name is one line of text".into());
         }
@@ -62,9 +62,9 @@ mod tests {
 
     #[test]
     fn device_labels_are_short_single_lines() {
-        assert_eq!(device("  Mac app ").validate().unwrap().label, "Mac app");
-        assert!(device(&"x".repeat(VoiceDevice::MAX_LABEL)).validate().is_ok());
-        assert!(device(&"x".repeat(VoiceDevice::MAX_LABEL + 1)).validate().is_err());
-        assert!(device("Mac\napp").validate().is_err());
+        assert_eq!(device("  Mac app ").clean().unwrap().label, "Mac app");
+        assert!(device(&"x".repeat(VoiceDevice::MAX_LABEL)).clean().is_ok());
+        assert!(device(&"x".repeat(VoiceDevice::MAX_LABEL + 1)).clean().is_err());
+        assert!(device("Mac\napp").clean().is_err());
     }
 }

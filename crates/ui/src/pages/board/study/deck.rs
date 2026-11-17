@@ -408,7 +408,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandl
                 .into_iter()
                 .map(|(front, back)| CardFile { id: new_id(), front, back, front_diagram: None, back_diagram: None })
                 .collect(),
-            Err(err) => return adding.fail(capitalized(&err)),
+            Err(err) => return adding.fail(capitalized(&err.0)),
         };
         let ids: Vec<String> = cards.iter().rev().map(|card| card.id.clone()).collect();
         match docs.change::<DeckFile, _>(board, deck, |file| file.cards.extend(cards)) {
@@ -425,7 +425,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandl
     let ready = match parse_bulk(&pasted()) {
         Ok(cards) => format!("{} ready to add", plural(cards.len() as i64, "card")),
         Err(_) if pasted().trim().is_empty() => String::new(),
-        Err(err) => capitalized(&err),
+        Err(err) => capitalized(&err.0),
     };
 
     rsx! {
