@@ -14,7 +14,9 @@ use models::{
     token::{ApiToken, CreatedToken, NewToken, TokenAccess, TokenBoard, expiry_label},
 };
 use crate::{
-    components::{ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, capitalized, use_mutation},
+    components::{
+        AccessFields, BoardsPick, ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, capitalized, use_mutation,
+    },
     error_text,
 };
 
@@ -71,25 +73,12 @@ pub fn AccessTokens() -> Element {
 #[component]
 fn ThisComputer(tokens: Signal<Vec<ApiToken>>) -> Element {
     use crate::native::agents::Assistant;
-    let mut access = use_signal(|| TokenAccess::Write);
+    let access = use_signal(|| TokenAccess::Write);
     rsx! {
         section { class: "card", "aria-labelledby": "computer-heading",
             h2 { id: "computer-heading", "Assistants on this computer" }
             p { class: "form-hint", "Connect one to let it work in your boards through this app, as you. No token or sign-in to set up." }
-            fieldset { class: "token-fieldset",
-                legend { "What it can do" }
-                for option in TokenAccess::ALL {
-                    label { key: "{option.slug()}", class: "settings-check",
-                        input {
-                            r#type: "radio",
-                            name: "computer-access",
-                            checked: access() == option,
-                            onchange: move |_| access.set(option),
-                        }
-                        span { strong { "{option.label()}" } " {option.description()}" }
-                    }
-                }
-            }
+            AccessFields { access }
             ul { class: "token-list",
                 for assistant in Assistant::ALL {
                     AssistantRow { key: "{assistant.slug()}", assistant, access: access(), tokens }
@@ -238,9 +227,9 @@ fn NewTokenForm(
     let mut tokens = tokens;
     let mut created = created;
     let mut name = use_signal(String::new);
-    let mut access = use_signal(|| TokenAccess::Read);
-    let mut all_boards = use_signal(|| true);
-    let mut picked = use_signal(Vec::<Uuid>::new);
+    let access = use_signal(|| TokenAccess::Read);
+    let all_boards = use_signal(|| true);
+    let picked = use_signal(Vec::<Uuid>::new);
     let mut expiry = use_signal(|| Some(90_i64));
     let make = use_mutation();
 
@@ -279,54 +268,7 @@ fn NewTokenForm(
                     value: "{name}",
                     oninput: move |event| name.set(event.value()),
                 }
-                fieldset { class: "token-fieldset",
-                    legend { "What it can do" }
-                    for option in TokenAccess::ALL {
-                        label { key: "{option.slug()}", class: "settings-check",
-                            input {
-                                r#type: "radio",
-                                name: "token-access",
-                                checked: access() == option,
-                                onchange: move |_| access.set(option),
-                            }
-                            span { strong { "{option.label()}" } " {option.description()}" }
-                        }
-                    }
-                }
-                fieldset { class: "token-fieldset",
-                    legend { "Boards" }
-                    label { class: "settings-check",
-                        input { r#type: "radio", name: "token-boards", checked: all_boards(), onchange: move |_| all_boards.set(true) }
-                        span { strong { "All your boards" } " Including ones you join later." }
-                    }
-                    label { class: "settings-check",
-                        input { r#type: "radio", name: "token-boards", checked: !all_boards(), onchange: move |_| all_boards.set(false) }
-                        span { strong { "Only these" } }
-                    }
-                    if !all_boards() {
-                        div { class: "token-boards",
-                            if boards.is_empty() {
-                                p { class: "form-hint", "You aren't on any boards yet." }
-                            }
-                            for board in boards.clone() {
-                                label { key: "{board.id}", class: "settings-check",
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: picked.read().contains(&board.id),
-                                        onchange: move |event: FormEvent| {
-                                            let mut picked = picked.write();
-                                            picked.retain(|id| *id != board.id);
-                                            if event.checked() {
-                                                picked.push(board.id);
-                                            }
-                                        },
-                                    }
-                                    span { "{board.name}" }
-                                }
-                            }
-                        }
-                    }
-                }
+                AccessFields { access, boards: BoardsPick { boards, all: all_boards, picked, always_listed: false } }
                 label { r#for: "token-expiry", "Expires" }
                 select {
                     id: "token-expiry",

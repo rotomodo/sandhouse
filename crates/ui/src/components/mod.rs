@@ -1,5 +1,6 @@
 //! Pieces used by more than one page. Each has a stylesheet of the same name
 //! in `assets/styles/`.
+mod access_fields;
 mod avatar;
 mod back_button;
 mod block_button;
@@ -49,6 +50,7 @@ mod top_bar;
 mod verify_email;
 mod website;
 
+pub(crate) use access_fields::{AccessFields, BoardsPick};
 pub use avatar::Avatar;
 pub use back_button::BackButton;
 pub use block_button::BlockButton;
