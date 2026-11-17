@@ -28,8 +28,9 @@ use uuid::Uuid;
 use super::{
     PaneHeader, new_page,
     page_actions::trash,
-    pages_space::when_edited,
+    page_trail::{PageTrail, ancestors, edited_byline},
     space::{SpaceIcon, space_route},
+    space_dialog::IconFor,
     templates::template_source,
     trash::TrashedView,
     use_board,
@@ -39,14 +40,13 @@ use crate::components::editor::shared_text::{Hooks, use_shared_text};
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownLink, EmojiPicker, ErrorLine, Loading, NotHere, PageIcon, PdfButton,
-        PdfMenuItem, PopoverDialog, PublicButton, ago, board_page_pdf,
+        Dropdown, DropdownAction, DropdownLink, ErrorLine, IconButton, Loading, NotHere, PageIcon, PdfButton,
+        PdfMenuItem, PublicButton, board_page_pdf,
         editor::LiveEditor,
         fit_to_text,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
         pictures::{PictureTarget, use_pictures},
-        popover,
     },
     device_docs::use_doc,
     keyed,
@@ -68,8 +68,6 @@ const TITLE_MS: u32 = 500;
 /// The title's input, and the body's editor.
 const TITLE_ID: &str = "wk-title";
 const BODY_ID: &str = "wk-body";
-/// Where the page's icon is picked.
-const ICON_DIALOG: &str = "page-icon-dialog";
 
 #[component]
 pub fn PageView(id: Uuid, page: Uuid) -> Element {
@@ -118,6 +116,9 @@ pub(super) fn SpaceCrumb(space: Uuid) -> Element {
     }
 }
 
+/// What `PdfButton` waits on before exporting: what's typed, sent.
+type Flush = Callback<(), Pin<Box<dyn Future<Output = ()>>>>;
+
 /// The page as you're editing it: `meta` and `file` are the device's copy,
 /// as it is now. Its body is edited together (`SharedText`); its title is
 /// written to the document once typing in it pauses.
@@ -134,16 +135,28 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let is_wiki = space.as_ref().is_some_and(|space| space.kind.reads_as_wiki());
     let is_public_wiki = is_wiki && space.as_ref().is_some_and(|space| space.is_public);
     // A wiki page's [[links]], resolved against its wiki's pages, so the
-    // preview shows them as the reader will.
-    // The wiki's home page has a search box atop it, as in the reader.
-    let (links, home) = if is_wiki {
+    // preview shows them as the reader will; and whether it's the wiki's
+    // home page, which has a search box atop it, as in the reader. Worked
+    // out when the board's pages change, not with each key typed.
+    let wiki = use_memo(use_reactive!(|space_id| {
+        let Some(space) = ctx.space(space_id).filter(|space| space.kind.reads_as_wiki()) else {
+            return (None, false);
+        };
         let pages: Vec<PageSummary> =
             ctx.pages.read().iter().filter(|page| page.space_id == space_id && !page.folder).cloned().collect();
         let links = models::wiki::link_table(&pages, |page| Route::WikiReader { id: board, page: page.id }.to_string());
-        (links, is_home(space.as_ref(), &pages, page_id))
-    } else {
-        (Vec::new(), false)
-    };
+        (Some(links), is_home(Some(&space), &pages, page_id))
+    }));
+    let home = wiki.read().1;
+    // From the side panel's tree: where this page sits, and what's in it.
+    let parent = meta.parent;
+    let trail = use_memo(use_reactive!(|parent| {
+        let pages = ctx.pages.read();
+        ancestors(&pages, parent).into_iter().cloned().collect::<Vec<PageSummary>>()
+    }));
+    let inside = use_memo(move || {
+        ctx.pages.read().iter().filter(|page| page.parent_id == Some(page_id)).cloned().collect::<Vec<PageSummary>>()
+    });
     let text = use_shared_text(board, Some(DocOf::Page(page_id)), &file.body, Hooks::default());
     // The title as typed, and as last written to the document.
     let mut title = use_signal(|| file.title.clone());
@@ -189,18 +202,24 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     use_context_provider(|| templates);
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
-    let mut error = use_signal(|| None::<String>);
+    let error = use_signal(|| None::<String>);
     let emoji = file.emoji.clone();
 
     use_drop(save_title);
 
-    // A new icon (or none), here and in the side panel at once.
-    let pick_emoji = move |picked: Option<String>| {
-        popover::hide(ICON_DIALOG);
-        if let Err(err) = docs.change::<PageFile, _>(board, page_id, |page| page.emoji = picked) {
-            error.set(Some(format!("Couldn't change the icon: {err}")));
-        }
+    // Its icon, in the board's icon dialog: here and in the side panel at
+    // once.
+    let summary = PageSummary {
+        id: page_id,
+        space_id,
+        parent_id: meta.parent,
+        title: file.title.clone(),
+        emoji: file.emoji.clone(),
+        is_template: file.template,
+        updated_at: meta.updated_at,
+        folder: false,
     };
+    let change_icon = move |_| ctx.icon.open(IconFor::Page(summary.clone()));
 
     // Once the title box is there: fitted to its title, and on a new, empty
     // page, focused, to go straight to the title.
@@ -210,22 +229,6 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
             let _ = event.set_focus(true).await;
         }
     };
-
-    let mut add_subpage = move |parent: Uuid| {
-        error.set(new_page(ctx, space_id, Some(parent)).err());
-    };
-
-    // From the side panel's tree: where this page sits, and what's in it.
-    let (trail, children) = {
-        let pages = ctx.pages.read();
-        let trail: Vec<PageSummary> = ancestors(&pages, meta.parent).into_iter().cloned().collect();
-        let children: Vec<PageSummary> = pages.iter().filter(|p| p.parent_id == Some(page_id)).cloned().collect();
-        (trail, children)
-    };
-
-    // Into the trash, with the pages under it; then on to the page it was
-    // in. Nothing to confirm: it can be put back from there.
-    let to_trash = move |()| trash(ctx, page_id, Some(page_id));
 
     // Ctrl/Cmd+S anywhere on the page writes the title now (the body's
     // written as it's typed), and keeps the browser's Save dialog away.
@@ -240,21 +243,18 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let shown_title =
         if current_title.trim().is_empty() { "Untitled".to_owned() } else { current_title.trim().to_owned() };
     let board_name = ctx.board.read().name.clone();
-    let byline = match meta.updated_by.and_then(|user| ctx.member_name(user)) {
-        Some(by) => format!("Edited {} by {by}", when_edited(&ago(meta.updated_at))),
-        None => format!("Edited {}", when_edited(&ago(meta.updated_at))),
-    };
+    let editor = meta.updated_by.and_then(|user| ctx.member_name(user));
+    let byline = edited_byline(meta.updated_at, editor.as_deref());
     let problem = title_error().or_else(|| text.error.read().clone());
     let status = docs.status(board, page_id);
     let failed = problem.is_some() || status == crate::device_docs::SaveStatus::NotSent;
     let status = status.line(problem.as_deref(), can_edit);
     let source = text.shown.read().clone();
-    let mid = trail.len().saturating_sub(1);
 
     // What's typed reaches the server before it's exported: the body's
     // block being edited is left (which writes its Markdown back), the
     // title's written, and then it waits for the board's push.
-    let flush_draft = Callback::new(move |_| {
+    let flush_draft = use_callback(move |()| {
         Box::pin(async move {
             document::eval("document.activeElement?.blur?.();");
             sleep(150).await;
@@ -268,107 +268,24 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                if home {
-                    WikiSearch { space: space_id, at: ReadAt::Board(board), place: SearchPlace::Head }
-                }
-                // A public wiki's page: how anyone with the link (and search
-                // engines) reads it, in a new tab so the editing stays put;
-                // in the apps, its link to copy.
-                if is_public_wiki {
-                    PublicButton { route: Route::PublicWikiPage { space: space_id, page: page_id } }
-                }
-                if can_edit {
-                    button {
-                        class: "button button-ghost button-small wk-head-button",
-                        r#type: "button",
-                        title: "Add a page inside this one",
-                        "aria-label": "Add subpage",
-                        onclick: move |_| add_subpage(page_id),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        span { class: "wk-head-label", "Add subpage" }
-                    }
-                }
-                // Export, history and trash: icons, folded into "⋯" on
-                // phones (`wk-wide`, `wk-narrow`).
-                PdfButton {
-                    class: "wk-icon-button wk-wide",
-                    href: board_page_pdf(board, page_id),
+                PageHeadActions {
+                    page: page_id,
+                    space: space_id,
                     title: shown_title.clone(),
-                    onerror: move |err| error.set(Some(err)),
-                    before: Some(flush_draft),
-                }
-                Link { class: "wk-icon-button wk-wide", to: Route::History { id: board, page: page_id },
-                    title: "History",
-                    "aria-label": "History",
-                    Icon { paths: icon::HISTORY, size: 16 }
-                }
-                if can_delete {
-                    button {
-                        class: "wk-icon-button wk-delete wk-wide",
-                        r#type: "button",
-                        title: "Move to trash",
-                        "aria-label": "Move to trash",
-                        onclick: move |_| to_trash(()),
-                        Icon { paths: icon::TRASH, size: 16 }
-                    }
-                }
-                Dropdown {
-                    id: "page-more-{page_id}",
-                    class: "wk-icon-button wk-narrow",
-                    label: "More",
-                    align_end: true,
-                    trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-                    PdfMenuItem {
-                        href: board_page_pdf(board, page_id),
-                        title: shown_title.clone(),
-                        onerror: move |err| error.set(Some(err)),
-                        before: Some(flush_draft),
-                    }
-                    DropdownLink { to: Route::History { id: board, page: page_id },
-                        Icon { paths: icon::HISTORY, size: 16 }
-                        "History"
-                    }
-                    if can_delete {
-                        DropdownAction { danger: true, onclick: move |_| to_trash(()),
-                            Icon { paths: icon::TRASH, size: 16 }
-                            "Move to trash"
-                        }
-                    }
+                    home,
+                    public: is_public_wiki,
+                    can_edit,
+                    can_delete,
+                    flush_draft,
+                    error,
                 }
             },
-            // On phones only the way back; "Parent", under the page, leads
-            // up (wiki.css).
-            span { class: "wk-path",
-                SpaceCrumb { space: space_id }
-                // On narrow screens the pages between "Pages" and the parent
-                // fold into "…".
-                for (i, ancestor) in trail.iter().enumerate() {
-                    span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
-                        if i == mid && mid > 0 {
-                            span { class: "wk-crumb-more", "aria-hidden": "true",
-                                span { class: "wk-sep", "›" }
-                                "…"
-                            }
-                        }
-                        span { class: "wk-sep", "aria-hidden": "true", "›" }
-                        Link { class: "wk-crumb", to: up_to(board, ancestor),
-                            if ancestor.folder {
-                                Icon { paths: icon::FOLDER, size: 14 }
-                            }
-                            if let Some(emoji) = &ancestor.emoji {
-                                span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                            }
-                            span { class: "wk-crumb-label", "{ancestor.display_title()}" }
-                        }
-                    }
-                }
-                span { class: "wk-sep", "aria-hidden": "true", "›" }
-                span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
-                    if let Some(emoji) = &emoji {
-                        span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                    }
-                    span { class: "wk-crumb-label", "{shown_title}" }
-                }
+            PageTrail {
+                space: space_id,
+                trail: trail(),
+                here: shown_title.clone(),
+                emoji: emoji.clone(),
+                route_for: move |up: PageSummary| up_to(board, &up),
             }
         }
 
@@ -386,7 +303,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                             r#type: "button",
                             title: "Change icon",
                             "aria-label": "Change icon",
-                            "popovertarget": ICON_DIALOG,
+                            onclick: change_icon,
                             "{emoji}"
                         }
                     },
@@ -395,20 +312,13 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                     },
                     (None, true) => rsx! {
                         div { class: "wk-icon-row",
-                            button { class: "wk-text-button wk-add-icon", r#type: "button", "popovertarget": ICON_DIALOG,
+                            button { class: "wk-text-button wk-add-icon", r#type: "button", onclick: change_icon,
                                 Icon { paths: icon::SMILE, size: 14 }
                                 "Add icon"
                             }
                         }
                     },
                     (None, false) => rsx! {},
-                }
-                if can_edit {
-                    PopoverDialog { id: ICON_DIALOG, class: "space-dialog", title: "Page icon",
-                        div { class: "form space-form",
-                            EmojiPicker { current: emoji.clone(), reset: "Remove icon", onpick: pick_emoji }
-                        }
-                    }
                 }
                 // A textarea, so a long title wraps onto more lines instead
                 // of running off the side; one line of text all the same.
@@ -462,7 +372,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                         // The editor from the start, read only until its
                         // document's open, so the text never changes look.
                         editable: can_edit,
-                        wiki_links: is_wiki.then(|| links.clone()),
+                        wiki_links: wiki.read().0.clone(),
                         empty: "Nothing's been written here yet.",
                         start: to_body,
                         shared: text,
@@ -471,44 +381,145 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
 
                 ErrorLine { error: error() }
 
-                section { class: "wk-children", "aria-label": "Pages inside",
-                    if can_edit || !children.is_empty() {
-                        h2 { "Pages inside" }
-                    }
-                    if !children.is_empty() {
-                        ul { class: "wk-children-list",
-                            for child in children {
-                                li { key: "{child.id}",
-                                    Link { class: "wk-child", to: Route::PageView { id: board, page: child.id },
-                                        PageIcon { emoji: child.emoji.clone() }
-                                        span { class: if child.title.is_empty() { "wk-child-title wk-untitled" } else { "wk-child-title" },
-                                            "{child.display_title()}"
-                                        }
-                                    }
+                PageChildren { page: page_id, space: space_id, inside, trail, can_edit, error }
+            }
+        }
+    }
+}
+
+/// The page's buttons in the header: the wiki's search on its home page,
+/// a public wiki's page as anyone reads it (in a new tab, so the editing
+/// stays put; in the apps, its link to copy), Add subpage, and export,
+/// history and the trash: icons, folded into "⋯" on phones (`wk-wide`,
+/// `wk-narrow`). What goes wrong shows in `error`.
+#[component]
+fn PageHeadActions(
+    page: Uuid,
+    space: Uuid,
+    /// Its title as shown, for the PDF's name.
+    title: String,
+    home: bool,
+    public: bool,
+    can_edit: bool,
+    can_delete: bool,
+    flush_draft: Flush,
+    error: Signal<Option<String>>,
+) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    // Into the trash, with the pages under it; then on to the page it was
+    // in. Nothing to confirm: it can be put back from there.
+    let to_trash = move || trash(ctx, page, Some(page));
+    rsx! {
+        if home {
+            WikiSearch { space, at: ReadAt::Board(board), place: SearchPlace::Head }
+        }
+        if public {
+            PublicButton { route: Route::PublicWikiPage { space, page } }
+        }
+        if can_edit {
+            button {
+                class: "button button-ghost button-small wk-head-button",
+                r#type: "button",
+                title: "Add a page inside this one",
+                "aria-label": "Add subpage",
+                onclick: move |_| error.set(new_page(ctx, space, Some(page)).err()),
+                Icon { paths: icon::PLUS, size: 14 }
+                span { class: "wk-head-label", "Add subpage" }
+            }
+        }
+        PdfButton {
+            class: "wk-icon-button wk-wide",
+            href: board_page_pdf(board, page),
+            title: title.clone(),
+            onerror: move |err| error.set(Some(err)),
+            before: Some(flush_draft),
+        }
+        Link { class: "wk-icon-button wk-wide", to: Route::History { id: board, page },
+            title: "History",
+            "aria-label": "History",
+            Icon { paths: icon::HISTORY, size: 16 }
+        }
+        if can_delete {
+            IconButton { class: "wk-icon-button wk-delete wk-wide", label: "Move to trash", icon: icon::TRASH, onclick: move |_| to_trash() }
+        }
+        Dropdown {
+            id: "page-more-{page}",
+            class: "wk-icon-button wk-narrow",
+            label: "More",
+            align_end: true,
+            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            PdfMenuItem {
+                href: board_page_pdf(board, page),
+                title,
+                onerror: move |err| error.set(Some(err)),
+                before: Some(flush_draft),
+            }
+            DropdownLink { to: Route::History { id: board, page }, icon: icon::HISTORY, label: "History" }
+            if can_delete {
+                DropdownAction { danger: true, onclick: move |_| to_trash(), icon: icon::TRASH, label: "Move to trash" }
+            }
+        }
+    }
+}
+
+/// Under the page: the pages inside it (and, for those who can edit,
+/// adding one), and on phones the page or folder it's in ("Parent",
+/// wiki.css). Drawn again only when those change, not as the title's
+/// typed.
+#[component]
+fn PageChildren(
+    page: Uuid,
+    space: Uuid,
+    inside: Memo<Vec<PageSummary>>,
+    trail: Memo<Vec<PageSummary>>,
+    can_edit: bool,
+    error: Signal<Option<String>>,
+) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let children = inside();
+    let parent = trail.read().last().cloned();
+    rsx! {
+        section { class: "wk-children", "aria-label": "Pages inside",
+            if can_edit || !children.is_empty() {
+                h2 { "Pages inside" }
+            }
+            if !children.is_empty() {
+                ul { class: "wk-children-list",
+                    for child in children {
+                        li { key: "{child.id}",
+                            Link { class: "wk-child", to: Route::PageView { id: board, page: child.id },
+                                PageIcon { emoji: child.emoji.clone() }
+                                span { class: if child.title.is_empty() { "wk-child-title wk-untitled" } else { "wk-child-title" },
+                                    "{child.display_title()}"
                                 }
                             }
                         }
                     }
-                    if can_edit {
-                        button { class: "wk-text-button wk-add-inside", r#type: "button", onclick: move |_| add_subpage(page_id),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "Add a page inside"
-                        }
-                    }
                 }
-                if let Some(parent) = trail.last() {
-                    section { class: "wk-children wk-parent", "aria-label": "Parent",
-                        h2 { "Parent" }
-                        Link { class: "wk-child", to: up_to(board, parent),
-                            if parent.folder {
-                                Icon { paths: icon::FOLDER, size: 16 }
-                            } else {
-                                PageIcon { emoji: parent.emoji.clone() }
-                            }
-                            span { class: if parent.title.is_empty() { "wk-child-title wk-untitled" } else { "wk-child-title" },
-                                "{parent.display_title()}"
-                            }
-                        }
+            }
+            if can_edit {
+                button {
+                    class: "wk-text-button wk-add-inside",
+                    r#type: "button",
+                    onclick: move |_| error.set(new_page(ctx, space, Some(page)).err()),
+                    Icon { paths: icon::PLUS, size: 14 }
+                    "Add a page inside"
+                }
+            }
+        }
+        if let Some(parent) = parent {
+            section { class: "wk-children wk-parent", "aria-label": "Parent",
+                h2 { "Parent" }
+                Link { class: "wk-child", to: up_to(board, &parent),
+                    if parent.folder {
+                        Icon { paths: icon::FOLDER, size: 16 }
+                    } else {
+                        PageIcon { emoji: parent.emoji.clone() }
+                    }
+                    span { class: if parent.title.is_empty() { "wk-child-title wk-untitled" } else { "wk-child-title" },
+                        "{parent.display_title()}"
                     }
                 }
             }
@@ -530,54 +541,4 @@ fn up_to(board: Uuid, up: &PageSummary) -> Route {
 fn command(event: &KeyboardEvent) -> bool {
     let modifiers = event.modifiers();
     modifiers.contains(Modifiers::CONTROL) || modifiers.contains(Modifiers::META)
-}
-
-/// The pages above the one whose parent is `parent`, top first. Bounded, in
-/// case of a cycle.
-fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<&PageSummary> {
-    let mut chain = Vec::new();
-    let mut at = parent;
-    while let Some(id) = at {
-        let Some(page) = pages.iter().find(|p| p.id == id) else {
-            break;
-        };
-        if chain.len() == pages.len() {
-            break;
-        }
-        chain.push(page);
-        at = page.parent_id;
-    }
-    chain.reverse();
-    chain
-}
-
-#[cfg(test)]
-mod tests {
-    use chrono::Utc;
-
-    use super::*;
-
-    fn page(id: u128, parent: Option<u128>) -> PageSummary {
-        PageSummary {
-            id: Uuid::from_u128(id),
-            space_id: Uuid::nil(),
-            parent_id: parent.map(Uuid::from_u128),
-            title: format!("p{id}"),
-            emoji: None,
-            is_template: false,
-            updated_at: Utc::now(),
-            folder: false,
-        }
-    }
-
-    #[test]
-    fn breadcrumbs_run_from_the_top() {
-        let pages = [page(1, None), page(2, Some(1)), page(3, Some(2))];
-        let titles: Vec<&str> = ancestors(&pages, Some(Uuid::from_u128(3))).iter().map(|p| p.title.as_str()).collect();
-        assert_eq!(titles, ["p1", "p2", "p3"]);
-        assert!(ancestors(&pages, None).is_empty());
-        // A cycle stops.
-        let cycle = [page(1, Some(2)), page(2, Some(1))];
-        assert_eq!(ancestors(&cycle, Some(Uuid::from_u128(1))).len(), 2);
-    }
 }
