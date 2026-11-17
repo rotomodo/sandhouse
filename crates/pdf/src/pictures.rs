@@ -14,7 +14,10 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -57,36 +60,33 @@ impl Fetcher {
     }
 
     /// The pictures at `urls` that could be fetched and are usable, with
-    /// their addresses.
+    /// their addresses. Together they're at most `MAX_TOTAL_BYTES`, counted
+    /// as they arrive, so downloads stop once a page has had its fill.
     pub async fn fetch(&self, urls: Vec<String>) -> Vec<(String, Bytes)> {
-        let fetched: Vec<(String, Option<Vec<u8>>)> = stream::iter(urls.into_iter().take(MAX_PICTURES))
+        let total = AtomicUsize::new(0);
+        let total = &total;
+        stream::iter(urls.into_iter().take(MAX_PICTURES))
             .map(|url| async move {
-                let data = match self.fetch_one(&url).await {
-                    Ok(data) => Some(data),
+                match self.fetch_one(&url, total).await {
+                    Ok(data) => Some((url, Bytes::new(data))),
                     Err(err) => {
                         tracing::info!(%url, %err, "picture left out of a PDF");
                         None
                     }
-                };
-                (url, data)
+                }
             })
             .buffered(AT_ONCE)
+            .filter_map(std::future::ready)
             .collect()
-            .await;
-        let mut total = 0;
-        let mut out = Vec::new();
-        for (url, data) in fetched {
-            let Some(data) = data else { continue };
-            total += data.len();
-            if total > MAX_TOTAL_BYTES {
-                break;
-            }
-            out.push((url, Bytes::new(data)));
-        }
-        out
+            .await
     }
 
-    async fn fetch_one(&self, url: &str) -> Result<Vec<u8>, String> {
+    /// One picture, its bytes counted in `total` (the page's so far) as
+    /// they arrive, and given back if it isn't used.
+    async fn fetch_one(&self, url: &str, total: &AtomicUsize) -> Result<Vec<u8>, String> {
+        if total.load(Ordering::Relaxed) >= MAX_TOTAL_BYTES {
+            return Err(format!("the page's pictures are over {MAX_TOTAL_BYTES} bytes"));
+        }
         let parsed = reqwest::Url::parse(url).map_err(|err| err.to_string())?;
         if !public_url(&parsed) {
             return Err("not a public https address".into());
@@ -96,15 +96,30 @@ impl Fetcher {
             return Err(format!("status {}", response.status()));
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|err| err.to_string())? {
-            if body.len() + chunk.len() > MAX_BYTES {
-                return Err(format!("over {MAX_BYTES} bytes"));
-            }
-            body.extend_from_slice(&chunk);
+        let read = read_body(&mut response, &mut body, total).await.and_then(|()| usable(&body));
+        if let Err(err) = read {
+            total.fetch_sub(body.len(), Ordering::Relaxed);
+            return Err(err);
         }
-        usable(&body)?;
         Ok(body)
     }
+}
+
+/// Reads `response` into `body`, adding each chunk to `total` first; stops
+/// at `MAX_BYTES` for the picture or `MAX_TOTAL_BYTES` for the page. What's
+/// in `body` stays counted: the caller gives it back if it fails.
+async fn read_body(response: &mut reqwest::Response, body: &mut Vec<u8>, total: &AtomicUsize) -> Result<(), String> {
+    while let Some(chunk) = response.chunk().await.map_err(|err| err.to_string())? {
+        if body.len() + chunk.len() > MAX_BYTES {
+            return Err(format!("over {MAX_BYTES} bytes"));
+        }
+        if total.fetch_add(chunk.len(), Ordering::Relaxed) + chunk.len() > MAX_TOTAL_BYTES {
+            total.fetch_sub(chunk.len(), Ordering::Relaxed);
+            return Err(format!("the page's pictures are over {MAX_TOTAL_BYTES} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(())
 }
 
 /// The pictures uploaded to the board that the app sent
