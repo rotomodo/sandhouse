@@ -76,13 +76,14 @@ pub(crate) fn use_synced<F, T>(
         }
     };
     let mut save = move || {
-        if !can_edit || held() {
+        // Nothing new here: no need to read the device's copy.
+        if !can_edit || held() || *doc.peek() == *base.peek() {
             return;
         }
         let mine = doc.peek().clone();
         let Some(mut file) = read() else { return };
         // Others' changes came first: they're taken in before writing.
-        if part(&file) != *base.peek() || mine == *base.peek() {
+        if part(&file) != *base.peek() {
             return;
         }
         put(&mut file, mine.clone());
