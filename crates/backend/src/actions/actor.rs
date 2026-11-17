@@ -163,15 +163,40 @@ impl<'a> Actor<'a> {
     }
 
     async fn reach_through_mcp(&self, bearer: &Bearer, board: Uuid) -> ActionResult<Access> {
-        let refused = |message: Cow<'static, str>| Err(ActionError::Forbidden(message));
+        // The token first, before any lookup.
+        if !bearer.allows_board(board) {
+            return Self::through_mcp(bearer, board, None, false);
+        }
         let db = &self.state.db;
+        let access = db::boards::member_access(db, board, self.user).await?;
+        let enabled = match access {
+            Some(_) => db::boards::mcp_enabled(db, board).await? == Some(true),
+            None => false,
+        };
+        Self::through_mcp(bearer, board, access, enabled)
+    }
+
+    /// What `reach` decides from what it looks up: their `access` to
+    /// `board` (`None` if they aren't on it) and whether its MCP switch is
+    /// on. For a summary of many boards read at once
+    /// (`db::boards::reached`, for MCP's `list_boards`), so each needs no
+    /// lookup of its own.
+    pub fn reach_from(&self, board: Uuid, access: Option<Access>, mcp_enabled: bool) -> ActionResult<Access> {
+        match self.via {
+            Via::App => access.ok_or(ActionError::Forbidden("only the board's members can see inside it".into())),
+            Via::Mcp(bearer) => Self::through_mcp(bearer, board, access, mcp_enabled),
+        }
+    }
+
+    fn through_mcp(bearer: &Bearer, board: Uuid, access: Option<Access>, mcp_enabled: bool) -> ActionResult<Access> {
+        let refused = |message: Cow<'static, str>| Err(ActionError::Forbidden(message));
         if !bearer.allows_board(board) {
             return refused("this token isn't for that board".into());
         }
-        let Some(access) = db::boards::member_access(db, board, self.user).await? else {
+        let Some(access) = access else {
             return Err(ActionError::NotFound("no such board, or you aren't on it".into()));
         };
-        if db::boards::mcp_enabled(db, board).await? != Some(true) {
+        if !mcp_enabled {
             return refused(
                 "MCP is off for this board; its owner or an admin can turn it on in the board's Settings, under MCP"
                     .into(),
@@ -192,6 +217,17 @@ impl<'a> Actor<'a> {
         let Need::Write(permission) = need else {
             return Ok(access);
         };
+        self.may_change(&access)?;
+        if !own && !access.can(permission) {
+            return Err(ActionError::Forbidden(permission.refusal().into()));
+        }
+        Ok(access)
+    }
+
+    /// Whether `access` (from `reach`) lets them make changes at all, before
+    /// what each change needs of their role: through MCP, the role's
+    /// `mcp.write` and a verified email; in the app, nothing more.
+    pub fn may_change(&self, access: &Access) -> ActionResult<()> {
         if let Via::Mcp(_) = self.via {
             if !access.can(Permission::McpWrite) {
                 return Err(ActionError::Forbidden(
@@ -205,10 +241,7 @@ impl<'a> Actor<'a> {
                 ));
             }
         }
-        if !own && !access.can(permission) {
-            return Err(ActionError::Forbidden(permission.refusal().into()));
-        }
-        Ok(access)
+        Ok(())
     }
 
     /// `db::spaces::sight`, looked up once per thing.

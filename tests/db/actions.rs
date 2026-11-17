@@ -352,3 +352,40 @@ async fn mcp_changes_need_the_switch_on_a_role_that_writes_and_a_verified_email(
     let page = db::pages::find(&pool, board, id).await.unwrap().unwrap();
     assert_eq!(page.created_by.map(|by| by.id), Some(maya.id));
 }
+
+#[sqlx::test]
+async fn every_boards_reach_is_read_at_once_and_answered_as_a_call_would_be(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let rae = user(&pool, "rae").await;
+    let on = board_with(&pool, maya.id, &[rae.id]).await;
+    let off = board_with(&pool, maya.id, &[]).await;
+    let theirs = board_with(&pool, rae.id, &[]).await;
+    db::boards::set_mcp_enabled(&pool, on, true).await.unwrap();
+
+    // Hers, in the order she joined them, however many: one statement.
+    let (reached, statements) = crate::statements(boards::reached(&pool, maya.id, None)).await;
+    let reached = reached.unwrap();
+    assert_eq!(statements, 1);
+    assert_eq!(reached.iter().map(|board| board.id).collect::<Vec<_>>(), [on, off]);
+    assert_eq!(reached.iter().map(|board| board.mcp_enabled).collect::<Vec<_>>(), [true, false]);
+    assert!(reached.iter().all(|board| board.access.role == Role::Owner));
+    let only = boards::reached(&pool, maya.id, Some(&[off, theirs][..])).await.unwrap();
+    assert_eq!(only.iter().map(|board| board.id).collect::<Vec<_>>(), [off], "not one she isn't on");
+
+    // What the actor says of each is what a call there finds.
+    for token in [bearer(maya.id, true), bearer(maya.id, false), bearer(rae.id, true)] {
+        for board in boards::reached(&pool, token.user_id, None).await.unwrap() {
+            let summary = Actor::mcp(&state, &token).reach_from(board.id, Some(board.access), board.mcp_enabled);
+            let called = Actor::mcp(&state, &token).reach(board.id).await;
+            assert_eq!(
+                summary.map_err(|err| err.message().into_owned()),
+                called.map_err(|err| err.message().into_owned())
+            );
+        }
+    }
+    let unverified = bearer(maya.id, false);
+    let actor = Actor::mcp(&state, &unverified);
+    let access = actor.reach(on).await.unwrap();
+    assert!(actor.may_change(&access).unwrap_err().message().contains("verify your email"));
+}
