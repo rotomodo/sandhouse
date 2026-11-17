@@ -86,7 +86,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i6
 }
 
 /// A snapshot with `edits` (those after it, in order) taken in.
-fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
+pub(crate) fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
     let doc = space_doc::load(snapshot).map_err(corrupt)?;
     if !edits.is_empty() {
         doc.import_batch(edits).map_err(corrupt)?;

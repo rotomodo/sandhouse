@@ -181,11 +181,14 @@ pub async fn export(conn: &mut PgConnection, shapes: &HashMap<String, Shape>, bo
 }
 
 /// The board's documents (`DOCS`), each its row but what's derived, with
-/// what it reads as (`value`).
+/// what it reads as (`value`). One statement, each snapshot with its edits
+/// (as `db::space_docs::values_of` reads them), however many there are.
 async fn export_docs(conn: &mut PgConnection, shape: &Shape, board: Uuid) -> sqlx::Result<Vec<Row>> {
     let derived = DOC_DERIVED.iter().map(|column| format!(" - '{column}'")).collect::<String>();
     let sql = format!(
-        "SELECT {key} AS key, (to_jsonb(t){derived})::text AS json, t.id, t.snapshot, t.folded
+        "SELECT {key} AS key, (to_jsonb(t){derived})::text AS json, t.snapshot,
+                ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = t.id AND e.seq > t.folded
+                      ORDER BY e.seq) AS edits
          FROM space_docs t WHERE t.board_id = $1 ORDER BY 1",
         key = key_expr(shape, "t"),
     );
@@ -193,7 +196,8 @@ async fn export_docs(conn: &mut PgConnection, shape: &Shape, board: Uuid) -> sql
     let mut rows = Vec::with_capacity(found.len());
     for row in found {
         let snapshot: Vec<u8> = row.get("snapshot");
-        let doc = db::space_docs::load(conn, row.get("id"), &snapshot, row.get("folded")).await?;
+        let edits: Vec<Vec<u8>> = row.get("edits");
+        let doc = db::space_docs::assemble(&snapshot, &edits)?;
         let json: String = row.get("json");
         let mut columns: Map<String, Value> =
             serde_json::from_str(&json).map_err(|err| sqlx::Error::Decode(err.into()))?;
