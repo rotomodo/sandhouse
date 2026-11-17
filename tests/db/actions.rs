@@ -244,6 +244,45 @@ async fn viewers_add_only_private_spaces(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn the_space_dialog_saves_a_space_all_or_nothing(pool: PgPool) {
+    use models::space::Visibility;
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let as_vic = Actor::app(&state, &signed_in(vic.clone()));
+    let as_maya = Actor::app(&state, &signed_in(maya.clone()));
+
+    // A viewer adds one for chosen members: made private, then theirs.
+    let chosen = Visibility::Members(vec![maya.id]);
+    let space = actions::spaces::create_as(&as_vic, board, SpaceKind::Pages, "Ours", None, chosen).await.unwrap();
+    let mut expected = vec![maya.id, vic.id];
+    expected.sort();
+    assert_eq!(space.visibility(), Visibility::Members(expected.clone()));
+    // Public at once takes Publish, which a viewer hasn't: nothing's made.
+    let before = db::spaces::list(&pool, board, vic.id).await.unwrap().len();
+    let public = actions::spaces::create_as(&as_vic, board, SpaceKind::Wiki, "Out", None, Visibility::Public).await;
+    forbidden(public);
+    assert_eq!(db::spaces::list(&pool, board, vic.id).await.unwrap().len(), before);
+    let wiki = actions::spaces::create_as(&as_maya, board, SpaceKind::Wiki, "Out", None, Visibility::Public).await;
+    let wiki = wiki.unwrap();
+    assert!(wiki.is_public && wiki.home_page.is_some(), "public, with its home page");
+
+    // Renaming takes Spaces, so the visibility doesn't change either.
+    let renamed = actions::spaces::save(&as_vic, board, space.id, "Renamed", None, Visibility::Members(vec![])).await;
+    forbidden(renamed);
+    let (found, _) = db::spaces::find(&pool, board, space.id).await.unwrap().unwrap();
+    assert_eq!((found.title.as_str(), found.visibility()), ("Ours", Visibility::Members(expected)));
+    // Made private, it's theirs to rename too.
+    let set = actions::spaces::save(&as_vic, board, space.id, "Mine", Some("🌱".into()), Visibility::Private);
+    assert_eq!(set.await.unwrap(), Visibility::Private);
+    let (found, _) = db::spaces::find(&pool, board, space.id).await.unwrap().unwrap();
+    assert_eq!((found.title.as_str(), found.emoji.as_deref(), found.private), ("Mine", Some("🌱"), true));
+}
+
+#[sqlx::test]
 async fn things_in_someone_elses_private_space_are_not_there(pool: PgPool) {
     let state = state(&pool);
     let maya = user(&pool, "maya").await;
