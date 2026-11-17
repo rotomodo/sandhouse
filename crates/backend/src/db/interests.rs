@@ -66,10 +66,9 @@ pub async fn start_onboarding(db: &PgPool, user: Uuid, input: &StartInput) -> sq
     )
     .fetch_one(&mut *tx)
     .await;
-    let updated = match updated {
-        // Dropping the transaction rolls it back.
-        Err(sqlx::Error::Database(err)) if err.constraint() == Some("users_username_key") => return Ok(None),
-        other => other?,
+    // Dropping the transaction rolls it back.
+    let Some(updated) = super::unless_taken(updated, "users_username_key")? else {
+        return Ok(None);
     };
     sqlx::query!(
         "INSERT INTO user_interests (user_id, intent) VALUES ($1, $2)
