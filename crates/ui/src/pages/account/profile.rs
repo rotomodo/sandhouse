@@ -16,7 +16,6 @@ use crate::{
         icon::{self, Icon},
         joined, use_mutation,
     },
-    error_text,
 };
 use models::{
     account::AvatarNotice,
@@ -141,25 +140,19 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
             status.set(FormStatus::Failed(err));
             return;
         }
-        status.set(FormStatus::Saving);
         // Both in one call, so a taken name leaves the bio unsaved too,
         // rather than half the form.
         let (renaming, rewriting) = (name.is_some(), about.is_some());
-        spawn(async move {
-            match api::account::save_profile(name, about).await {
-                Ok(updated) => {
-                    if renaming {
-                        username.set(updated.username.clone().unwrap_or_default());
-                    }
-                    if rewriting {
-                        bio.set(updated.bio.clone().unwrap_or_default());
-                        links.set(updated.social_links.clone());
-                    }
-                    user.set(updated);
-                    status.set(FormStatus::Saved("Saved."));
-                }
-                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
+        FormStatus::run(status, api::account::save_profile(name, about), move |updated| {
+            if renaming {
+                username.set(updated.username.clone().unwrap_or_default());
             }
+            if rewriting {
+                bio.set(updated.bio.clone().unwrap_or_default());
+                links.set(updated.social_links.clone());
+            }
+            user.set(updated);
+            "Saved."
         });
     };
 

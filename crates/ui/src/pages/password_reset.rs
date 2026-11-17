@@ -5,9 +5,12 @@
 
 use dioxus::prelude::*;
 
-use models::auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, ResetError};
+use models::auth::{EMAIL_MAX_CHARS, PASSWORD_MIN_CHARS, ResetError};
 use super::signin::AuthLayout;
-use crate::{Route, components::{Brand, PostForm}};
+use crate::{
+    Route,
+    components::{Brand, PasswordField, PostForm},
+};
 
 #[component]
 pub fn ForgotPassword(sent: String) -> Element {
@@ -61,30 +64,14 @@ pub fn ResetPassword(token: String, error: String) -> Element {
             } else {
                 PostForm { class: "form", action: "/api/auth/password/reset",
                     input { r#type: "hidden", name: "token", value: "{token}" }
-                    label { r#for: "reset-password", "New password" }
-                    input {
+                    PasswordField {
                         id: "reset-password",
-                        r#type: "password",
+                        label: "New password",
+                        new: true,
                         name: "password",
-                        autocomplete: "new-password",
-                        minlength: "{PASSWORD_MIN_CHARS}",
-                        maxlength: "{PASSWORD_MAX_CHARS}",
-                        "aria-describedby": "reset-password-hint",
-                        required: true,
+                        hint: format!("At least {PASSWORD_MIN_CHARS} characters. This signs you out everywhere else."),
                     }
-                    p { id: "reset-password-hint", class: "form-hint",
-                        "At least {PASSWORD_MIN_CHARS} characters. This signs you out everywhere else."
-                    }
-                    label { r#for: "reset-confirm", "Confirm new password" }
-                    input {
-                        id: "reset-confirm",
-                        r#type: "password",
-                        name: "confirm",
-                        autocomplete: "new-password",
-                        minlength: "{PASSWORD_MIN_CHARS}",
-                        maxlength: "{PASSWORD_MAX_CHARS}",
-                        required: true,
-                    }
+                    PasswordField { id: "reset-confirm", label: "Confirm new password", new: true, name: "confirm" }
                     button { class: "button button-primary auth-submit", r#type: "submit", "Save and sign in" }
                 }
             }
