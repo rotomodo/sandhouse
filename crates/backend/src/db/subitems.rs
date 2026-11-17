@@ -16,8 +16,8 @@
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
 use super::{
-    decode,
-    work_items::{self, Opened, body, open_live, put},
+    space_docs::{self, Changed},
+    work_items::{self, Opened, open_live},
 };
 use models::{
     inbox::NoticeKind,
@@ -41,6 +41,18 @@ pub enum Outcome<T> {
     Refused(String),
 }
 
+/// What `space_docs` says of a change, as one of these: `Changed` is
+/// `Outcome` but for `Full`.
+impl<T> From<Changed<T>> for Outcome<T> {
+    fn from(changed: Changed<T>) -> Self {
+        match changed {
+            Changed::Done(answer) => Outcome::Done(answer),
+            Changed::Gone => Outcome::Gone,
+            Changed::Refused(why) => Outcome::Refused(why),
+        }
+    }
+}
+
 /// The item's sub-items in order, every checklist's, in the trash or not.
 pub async fn list(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Vec<SubItem>> {
     Ok(checklists(db, board, number).await?.into_iter().flat_map(|list| list.items).collect())
@@ -52,11 +64,8 @@ pub async fn checklists(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<V
     let Some(id) = work_items::id_of(db, board, number).await? else {
         return Ok(Vec::new());
     };
-    let Some(value) = super::space_docs::value_of(db, id).await? else {
-        return Ok(Vec::new());
-    };
-    let body: WorkItemBody = serde_json::from_value(value).map_err(decode)?;
-    Ok(body.checklists())
+    let body = space_docs::value_of_as::<WorkItemBody>(db, id).await?;
+    Ok(body.map(|body| body.checklists()).unwrap_or_default())
 }
 
 /// Opens item `number` (`work_items::open_live`), changes its body with
@@ -73,16 +82,27 @@ async fn edit<T>(
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
         return Ok(Outcome::Gone);
     };
-    let mut body = body(&item.doc)?;
+    let mut body: WorkItemBody = item.doc.value_as()?;
     let answer = match edit(&mut body) {
         Outcome::Done(answer) => answer,
         other => return Ok(other),
     };
-    if let Err(why) = put(&mut tx, &mut item.doc, by, &body).await? {
-        return Ok(Outcome::Refused(why));
+    if let Some(failed) = put(&mut tx, &mut item, by, &body).await? {
+        return Ok(failed);
     }
     tx.commit().await?;
     Ok(Outcome::Done(answer))
+}
+
+/// Saves `body` into `item`'s document (`space_docs::replace`), in `tx`:
+/// `None` if it's saved, else what came of it instead.
+async fn put<T>(
+    tx: &mut Transaction<'_, Postgres>,
+    item: &mut Opened,
+    by: Uuid,
+    body: &WorkItemBody,
+) -> sqlx::Result<Option<Outcome<T>>> {
+    Ok(space_docs::replace(tx, &mut item.doc, by, body).await?.failed::<T>().map(Outcome::from))
 }
 
 fn id_of(id: Uuid) -> String {
@@ -272,7 +292,7 @@ pub async fn move_to(db: &PgPool, board: Uuid, number: i32, id: Uuid, to: i32, b
     let Some((mut from, mut into)) = open_both(&mut tx, board, number, to).await? else {
         return Ok(Outcome::Gone);
     };
-    let (mut from_body, mut into_body) = (body(&from.doc)?, body(&into.doc)?);
+    let (mut from_body, mut into_body): (WorkItemBody, WorkItemBody) = (from.doc.value_as()?, into.doc.value_as()?);
     if count(&into_body) >= SubItem::MAX_PER_ITEM {
         return Ok(Outcome::Full);
     }
@@ -282,8 +302,8 @@ pub async fn move_to(db: &PgPool, board: Uuid, number: i32, id: Uuid, to: i32, b
     let at = last_or_new(&mut into_body);
     into_body.checklists[at].items.push(item);
     for (item, body) in [(&mut from, &from_body), (&mut into, &into_body)] {
-        if let Err(why) = put(&mut tx, &mut item.doc, by, body).await? {
-            return Ok(Outcome::Refused(why));
+        if let Some(failed) = put(&mut tx, item, by, body).await? {
+            return Ok(failed);
         }
     }
     tx.commit().await?;
@@ -319,7 +339,7 @@ pub async fn promote(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) 
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
         return Ok(Outcome::Gone);
     };
-    let mut body = body(&item.doc)?;
+    let mut body: WorkItemBody = item.doc.value_as()?;
     let Some(sub) = take(&mut body, id) else {
         return Ok(Outcome::Gone);
     };
@@ -330,8 +350,8 @@ pub async fn promote(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) 
     let Some(created) = work_items::create_in(&mut tx, board, item.space, by, &input, item.cycle).await? else {
         return Ok(Outcome::Gone);
     };
-    if let Err(why) = put(&mut tx, &mut item.doc, by, &body).await? {
-        return Ok(Outcome::Refused(why));
+    if let Some(failed) = put(&mut tx, &mut item, by, &body).await? {
+        return Ok(failed);
     }
     let made = work_items::id_of(&mut *tx, board, created).await?.ok_or(sqlx::Error::RowNotFound)?;
     super::inbox::notify_members(&mut *tx, board, NoticeKind::WorkItem, by, Some(made)).await?;

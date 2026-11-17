@@ -75,13 +75,9 @@ pub fn body_in<'a>(title: &str, plain_text: &'a str) -> &'a str {
 
 /// A page, in the trash or not (`trashed_at` says).
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Page>> {
-    let Some(read) = space_docs::read(db, board, id).await? else {
+    let Some((file, read)) = space_docs::read_as::<PageFile>(db, board, id, &PAGE).await? else {
         return Ok(None);
     };
-    if read.kind.name() != PAGE.name() {
-        return Ok(None);
-    }
-    let file = file(read.value)?;
     Ok(Some(Page {
         id,
         board_id: board,

@@ -399,7 +399,7 @@ pub async fn public_diagram(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Public
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Diagram, id)).await? else {
         return Ok(None);
     };
-    let Some(file) = file_of::<DiagramFile>(db, id).await? else {
+    let Some(file) = super::space_docs::value_of_as::<DiagramFile>(db, id).await? else {
         return Ok(None);
     };
     Ok(Some(PublicItem { id, place, title, updated_at, content: file.doc }))
@@ -410,7 +410,7 @@ pub async fn public_presentation(db: &PgPool, id: Uuid) -> sqlx::Result<Option<P
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Slides, id)).await? else {
         return Ok(None);
     };
-    let Some(file) = file_of::<PresentationFile>(db, id).await? else {
+    let Some(file) = super::space_docs::value_of_as::<PresentationFile>(db, id).await? else {
         return Ok(None);
     };
     Ok(Some(PublicItem { id, place, title, updated_at, content: file.doc }))
@@ -422,19 +422,12 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Deck, id)).await? else {
         return Ok(None);
     };
-    let Some(file) = file_of::<DeckFile>(db, id).await? else {
+    let Some(file) = super::space_docs::value_of_as::<DeckFile>(db, id).await? else {
         return Ok(None);
     };
     let cards = file.cards.iter().map(|card| card.input().into_card(card.id.clone(), None)).collect();
     let description = file.description;
     Ok(Some(PublicItem { id, place, title, updated_at, content: DeckContent { description, cards } }))
-}
-
-/// Document `id` as its kind's file type `T`, for who may see it
-/// (worked out already); `None` if there's none.
-async fn file_of<T: serde::de::DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
-    let value = super::space_docs::value_of(db, id).await?;
-    value.map(|value| serde_json::from_value(value).map_err(super::decode)).transpose()
 }
 
 /// `file_of`, from documents' contents read already (`values_of`). One

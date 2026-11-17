@@ -24,6 +24,7 @@ use models::{
     space_doc::{self, DocState, Kind},
     user::PublicUser,
 };
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
@@ -69,6 +70,14 @@ pub struct Open {
     pub live: bool,
     /// What it held when opened: anything past this is new.
     opened_at: VersionVector,
+}
+
+impl Open {
+    /// What it holds now as `T`, its kind's file type. One that doesn't
+    /// read as that (which its kind's rules rule out) is an error.
+    pub fn value_as<T: DeserializeOwned>(&self) -> sqlx::Result<T> {
+        serde_json::from_value(space_doc::read(&self.doc)).map_err(decode)
+    }
 }
 
 /// Its snapshot with the edits after `folded` taken in.
@@ -130,6 +139,17 @@ pub async fn open(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> 
         live: row.live,
         opened_at,
     }))
+}
+
+/// `open`, if document `id` is of `kind` and can be changed: it, its space
+/// and its parent out of the trash (`Open::live`). `None` otherwise.
+pub async fn open_live(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+) -> sqlx::Result<Option<Open>> {
+    Ok(open(tx, board, id).await?.filter(|open| open.live && open.kind.name() == kind.name()))
 }
 
 /// Where a new document goes.
@@ -463,6 +483,19 @@ pub enum Changed<T> {
     Refused(String),
 }
 
+impl<T> Changed<T> {
+    /// `None` if it's `Done`; else the same failure, as one with any answer
+    /// type, to pass on: `if let Some(failed) = changed.failed() { return
+    /// Ok(failed) }`.
+    pub fn failed<U>(self) -> Option<Changed<U>> {
+        match self {
+            Changed::Done(_) => None,
+            Changed::Gone => Some(Changed::Gone),
+            Changed::Refused(why) => Some(Changed::Refused(why)),
+        }
+    }
+}
+
 /// The server's own change to a document already `open` in `tx` (the
 /// caller has checked it's live and of its kind), by `by`: `edit` changes
 /// its JSON (as `read` gives it), and the difference is kept as edits, so
@@ -493,6 +526,22 @@ pub async fn change_open<T>(
     }
     save(tx, open, by).await?;
     Ok(Changed::Done(answer))
+}
+
+/// Makes `open`'s document (live and of its kind: `open_live`) hold
+/// `value` whole, its kind's file type, by `by`: `change_open`, which see.
+pub async fn replace<T: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    open: &mut Open,
+    by: Uuid,
+    value: &T,
+) -> sqlx::Result<Changed<()>> {
+    let value = serde_json::to_value(value).map_err(decode)?;
+    change_open(tx, open, by, |now| {
+        *now = value;
+        Ok(())
+    })
+    .await
 }
 
 /// A document as it reads now.
@@ -554,6 +603,26 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
         updated_at: row.updated_at,
         updated_by: PublicUser::maybe(row.e_id, row.e_username, row.e_avatar_url),
     }))
+}
+
+/// `read`, if document `id` is of `kind`, with what it holds as `T`, its
+/// kind's file type (taken out of `Read::value`, which is left `Null`).
+/// One that doesn't read as that (which its kind's rules rule out) is an
+/// error, not `None`.
+pub async fn read_as<T: DeserializeOwned>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+) -> sqlx::Result<Option<(T, Read)>> {
+    let Some(mut read) = read(db, board, id).await? else {
+        return Ok(None);
+    };
+    if read.kind.name() != kind.name() {
+        return Ok(None);
+    }
+    let value = serde_json::from_value(read.value.take()).map_err(decode)?;
+    Ok(Some((value, read)))
 }
 
 /// What an app that has edits up to `since` is missing (everything, for
@@ -847,6 +916,12 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 /// there's no such document.
 pub async fn value_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Value>> {
     Ok(values_of(db, &[id]).await?.pop().map(|(_, value)| value))
+}
+
+/// `value_of`, as `T`, its kind's file type.
+pub async fn value_of_as<T: DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
+    let value = value_of(db, id).await?;
+    value.map(|value| serde_json::from_value(value).map_err(decode)).transpose()
 }
 
 /// Edit `seq` of document `doc`, as saved; `None` once it's folded into the

@@ -34,7 +34,7 @@ use super::{
 };
 use models::{
     order::insert_before,
-    space_doc::{self, Kind},
+    space_doc::Kind,
     user::PublicUser,
     work_item::{
         Priority, SubItemCount, TrashedWorkItem, WORK_ITEM, WorkItem, WorkItemBody, WorkItemChange, WorkItemInput,
@@ -106,33 +106,6 @@ async fn select(db: &PgPool, board: Uuid, space: Option<Uuid>, number: Option<i3
         .collect())
 }
 
-/// Item `id`'s document as its kind has it.
-pub(super) fn body(open: &Open) -> sqlx::Result<WorkItemBody> {
-    serde_json::from_value(space_doc::read(&open.doc)).map_err(decode)
-}
-
-/// Makes the item's document `open` hold `body`, by `by`, in `tx` (not
-/// committed). `Err` with why, if its kind's rules refuse it: the caller
-/// drops `tx`.
-pub(super) async fn put(
-    tx: &mut Transaction<'_, Postgres>,
-    open: &mut Open,
-    by: Uuid,
-    body: &WorkItemBody,
-) -> sqlx::Result<Result<(), String>> {
-    let value = serde_json::to_value(body).map_err(decode)?;
-    let changed = space_docs::change_open(tx, open, by, |now| {
-        *now = value;
-        Ok(())
-    })
-    .await?;
-    Ok(match changed {
-        Changed::Done(()) => Ok(()),
-        Changed::Refused(why) => Err(why),
-        Changed::Gone => Err("it's gone".into()),
-    })
-}
-
 /// A work item that can be changed, open: its document locked. Its row is
 /// locked when the document's save writes it (`space_docs::save`); trashing
 /// it locks the document first, so it can't go in the trash meanwhile.
@@ -157,12 +130,9 @@ pub(super) async fn open_live(
     else {
         return Ok(None);
     };
-    let Some(doc) = space_docs::open(tx, board, id).await? else {
+    let Some(doc) = space_docs::open_live(tx, board, id, &WORK_ITEM).await? else {
         return Ok(None);
     };
-    if !doc.live || doc.kind.name() != WORK_ITEM.name() {
-        return Ok(None);
-    }
     let row = sqlx::query!(
         "SELECT w.space_id, w.cycle_id FROM work_items w JOIN spaces s ON s.id = w.space_id
          WHERE w.id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL",
@@ -278,11 +248,11 @@ pub async fn update_labelled(
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
         return Ok(Changed::Gone);
     };
-    let mut body = body(&item.doc)?;
+    let mut body: WorkItemBody = item.doc.value_as()?;
     body.title = input.title.clone();
     body.description = input.description.clone();
-    if let Err(why) = put(&mut tx, &mut item.doc, by, &body).await? {
-        return Ok(Changed::Refused(why));
+    if let Some(failed) = space_docs::replace(&mut tx, &mut item.doc, by, &body).await?.failed() {
+        return Ok(failed);
     }
     // In SET, `state` is still the old one.
     sqlx::query!(
