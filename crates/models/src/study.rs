@@ -13,7 +13,7 @@ use uuid::Uuid;
 use serde_json::Value;
 
 use super::diagram::{self, DiagramDoc};
-use super::space_doc::{DocError, Field, Kind, Shape, parse_as, render_as};
+use super::space_doc::{DocError, Field, Kind, Shape, join_texts, list_len, parse_as, render_as};
 use super::user::PublicUser;
 use crate::text::{Invalid, at_most, required, trim_in_place};
 
@@ -407,16 +407,12 @@ impl Kind for DeckKind {
         render_as::<DeckFile>(value)
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &Value) -> String {
         let mut text = vec![value["title"].as_str(), value["description"].as_str()];
         for card in value["cards"].as_array().into_iter().flatten() {
             text.extend([card["front"].as_str(), card["back"].as_str()]);
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        join_texts(text.into_iter().flatten())
     }
 
     fn item_ids(&self, value: &Value) -> Vec<String> {
@@ -425,7 +421,7 @@ impl Kind for DeckKind {
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["cards"].as_array().map_or(0, |cards| i32::try_from(cards.len()).unwrap_or(i32::MAX))
+        list_len(value, "cards")
     }
 }
 
@@ -747,23 +743,17 @@ impl Kind for QuizKind {
         render_as::<QuizInput>(value)
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &Value) -> String {
-        let mut text = vec![value["title"].as_str().unwrap_or_default().to_owned()];
+        let mut text = vec![value["title"].as_str()];
         for question in value["questions"].as_array().into_iter().flatten() {
-            text.push(question["prompt"].as_str().unwrap_or_default().to_owned());
-            let choices = question["choices"].as_array().into_iter().flatten().filter_map(Value::as_str);
-            text.extend(choices.map(str::to_owned));
+            text.push(question["prompt"].as_str());
+            text.extend(question["choices"].as_array().into_iter().flatten().map(Value::as_str));
         }
-        text.retain(|text| !text.is_empty());
-        text.join("\n\n")
+        join_texts(text.into_iter().flatten())
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["questions"].as_array().map_or(0, |questions| i32::try_from(questions.len()).unwrap_or(i32::MAX))
+        list_len(value, "questions")
     }
 }
 

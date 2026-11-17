@@ -589,20 +589,16 @@ impl crate::space_doc::Kind for LatexKind {
         crate::space_doc::render_as::<LatexProject>(value)
     }
 
-    fn title(&self, value: &serde_json::Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &serde_json::Value) -> String {
         let mut text = vec![value["title"].as_str()];
         for file in value["files"].as_array().into_iter().flatten() {
             text.push(file["body"].as_str());
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        crate::space_doc::join_texts(text.into_iter().flatten())
     }
 
     fn size(&self, value: &serde_json::Value) -> i32 {
-        value["files"].as_array().map_or(0, |files| files.len() as i32)
+        crate::space_doc::list_len(value, "files")
     }
 
     /// The file it compiles.

@@ -81,10 +81,6 @@ impl Kind for FolderKind {
         Ok(json!({ "title": text.trim() }))
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     /// Nothing to search.
     fn plain_text(&self, _value: &Value) -> String {
         String::new()

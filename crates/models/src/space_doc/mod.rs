@@ -34,7 +34,9 @@ mod tests;
 mod action;
 mod kind;
 pub use action::{DocAction, Version, VersionView};
-pub use kind::{Kind, MAX_EDIT, accept, file_name, fill_ids, new_id, object_uuid, parse_as, render_as};
+pub use kind::{
+    Kind, MAX_EDIT, accept, file_name, fill_ids, join_texts, list_len, new_id, object_uuid, parse_as, render_as,
+};
 
 /// Every kind of space document.
 static KINDS: &[&dyn Kind] = &[

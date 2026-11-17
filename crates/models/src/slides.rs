@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::{
     merge,
     slug::slug_enum,
-    space_doc::{DocError, Field, Kind, Shape as DocShape, err, object_uuid, render_as},
+    space_doc::{DocError, Field, Kind, Shape as DocShape, err, join_texts, list_len, object_uuid, render_as},
     user::PublicUser,
 };
 use crate::text::{Invalid, fits};
@@ -498,20 +498,16 @@ impl Kind for PresentationKind {
         render_as::<PresentationFile>(value)
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &Value) -> String {
         let mut text = vec![value["title"].as_str()];
         for slide in value["slides"].as_array().into_iter().flatten() {
             text.extend(["title", "body", "aside", "notes"].map(|part| slide[part].as_str()));
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        join_texts(text.into_iter().flatten())
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["slides"].as_array().map_or(0, |slides| i32::try_from(slides.len()).unwrap_or(i32::MAX))
+        list_len(value, "slides")
     }
 }
 

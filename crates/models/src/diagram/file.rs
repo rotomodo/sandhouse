@@ -14,7 +14,7 @@ use super::{
     Align, Arrow, DiagramDoc, EDGE_FIELDS, Edge, End, Head, LineWidth, MAX_EDGES, MAX_SHAPES, MAX_TITLE, Routing,
     SHAPE_FIELDS, Shape, ShapeKind, Side, TextSize, VAlign, validate_title,
 };
-use crate::space_doc::{DocError, Field, Kind, Shape as DocShape, err, object_uuid};
+use crate::space_doc::{DocError, Field, Kind, Shape as DocShape, err, join_texts, list_len, object_uuid};
 use crate::text::Invalid;
 
 /// A diagram's document, as the app reads it.
@@ -305,10 +305,6 @@ impl Kind for DiagramKind {
         serde_json::to_string_pretty(&out).unwrap_or_default()
     }
 
-    fn title(&self, value: &Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     /// Its words, and its shapes' links as Markdown, which the links
     /// table reads (`relink_space_doc`).
     fn plain_text(&self, value: &Value) -> String {
@@ -324,11 +320,11 @@ impl Kind for DiagramKind {
             text.extend(edge["label"].as_str().map(str::to_owned));
         }
         text.extend(links);
-        text.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        join_texts(text)
     }
 
     fn size(&self, value: &Value) -> i32 {
-        value["shapes"].as_array().map_or(0, |shapes| i32::try_from(shapes.len()).unwrap_or(i32::MAX))
+        list_len(value, "shapes")
     }
 }
 

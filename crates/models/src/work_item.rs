@@ -894,10 +894,6 @@ impl crate::space_doc::Kind for WorkItemKind {
         crate::space_doc::render_as::<WorkItemBody>(value)
     }
 
-    fn title(&self, value: &serde_json::Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     fn plain_text(&self, value: &serde_json::Value) -> String {
         let mut text = vec![value["title"].as_str(), value["description"].as_str()];
         for list in value["checklists"].as_array().into_iter().flatten() {
@@ -906,7 +902,7 @@ impl crate::space_doc::Kind for WorkItemKind {
                 text.push(item["title"].as_str());
             }
         }
-        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+        crate::space_doc::join_texts(text.into_iter().flatten())
     }
 
     /// How many sub-items it has.

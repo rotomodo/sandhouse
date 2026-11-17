@@ -477,10 +477,6 @@ impl crate::space_doc::Kind for PageKind {
         Ok(serde_json::Value::Object(object))
     }
 
-    fn title(&self, value: &serde_json::Value) -> String {
-        value["title"].as_str().unwrap_or_default().to_owned()
-    }
-
     /// Its icon and whether it's a template, for the page tree.
     fn summary(&self, value: &serde_json::Value) -> serde_json::Value {
         let mut summary = serde_json::Map::new();
@@ -494,12 +490,7 @@ impl crate::space_doc::Kind for PageKind {
     }
 
     fn plain_text(&self, value: &serde_json::Value) -> String {
-        [value["title"].as_str(), value["body"].as_str()]
-            .into_iter()
-            .flatten()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n")
+        crate::space_doc::join_texts([value["title"].as_str(), value["body"].as_str()].into_iter().flatten())
     }
 }
 
