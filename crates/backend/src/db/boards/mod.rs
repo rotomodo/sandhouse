@@ -9,7 +9,7 @@
 //! database's `board_member_permissions()`, so queries that need to know
 //! can ask it too; see `models::permission`.
 
-use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::Affects;
 use models::{
@@ -107,7 +107,7 @@ pub fn membership_from(value: Option<&str>) -> Membership {
 }
 
 /// Who owns the board; `None` if there's no such board.
-pub async fn owner(db: &PgPool, board: Uuid) -> sqlx::Result<Option<Uuid>> {
+pub async fn owner(db: impl PgExecutor<'_>, board: Uuid) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!("SELECT owner_id FROM boards WHERE id = $1", board).fetch_optional(db).await
 }
 

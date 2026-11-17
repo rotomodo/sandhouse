@@ -97,18 +97,43 @@ async fn a_named_chat_stands_apart_and_can_be_renamed(pool: PgPool) {
     assert_eq!(channels::chat_among(&pool, board, &[jonah.id, maya.id]).await.unwrap(), Some(plain.id));
 
     // Renamed for everyone in it; emptied, it goes by who's in it again.
-    assert!(channels::rename_chat(&pool, board, named.id, "Launch").await.unwrap());
+    let renamed = channels::rename_chat(&pool, board, named.id, "Launch").await.unwrap().unwrap();
     let found = channels::find(&pool, board, named.id).await.unwrap().unwrap();
     assert_eq!(found.title(Some(jonah.id), name_of), "Launch");
-    assert!(channels::rename_chat(&pool, board, named.id, "").await.unwrap());
+    assert_eq!(renamed, found, "it returns the chat as it is now, members and all");
+    channels::rename_chat(&pool, board, named.id, "").await.unwrap().unwrap();
     let found = channels::find(&pool, board, named.id).await.unwrap().unwrap();
     assert_eq!(found.title(Some(maya.id), name_of), "jonah");
 
     // Only chats, and only on their own board.
     let leads = channels::create_members_only(&pool, board, "leads", maya.id, &[jonah.id], false).await.unwrap();
-    assert!(!channels::rename_chat(&pool, board, leads.id, "Leads").await.unwrap());
+    assert!(channels::rename_chat(&pool, board, leads.id, "Leads").await.unwrap().is_none());
     let other = board_with(&pool, maya.id, &[]).await;
-    assert!(!channels::rename_chat(&pool, other, named.id, "Elsewhere").await.unwrap());
+    assert!(channels::rename_chat(&pool, other, named.id, "Elsewhere").await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn starting_a_chat_opens_the_one_among_the_same_people_and_needs_someone_on_the_board(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let priya = user(&pool, "priya").await;
+    let stranger = user(&pool, "stranger").await;
+    let board = board_with(&pool, maya.id, &[jonah.id, priya.id]).await;
+
+    let chat = channels::start_chat(&pool, board, maya.id, "", &[priya.id, jonah.id]).await.unwrap().unwrap();
+    assert_eq!(chat.members, Some(vec![maya.id, priya.id, jonah.id]), "in the order given, the starter first");
+    let again = channels::start_chat(&pool, board, maya.id, "", &[jonah.id, priya.id]).await.unwrap().unwrap();
+    assert_eq!(again.id, chat.id);
+    let named = channels::start_chat(&pool, board, maya.id, "Launch", &[jonah.id, priya.id]).await.unwrap().unwrap();
+    assert_ne!(named.id, chat.id, "a named chat is always new");
+
+    // Nobody on the board: no chat at all, nothing left behind.
+    let before = channels::list_for(&pool, board, maya.id).await.unwrap().len();
+    assert!(channels::start_chat(&pool, board, maya.id, "", &[stranger.id]).await.unwrap().is_none());
+    assert_eq!(channels::list_for(&pool, board, maya.id).await.unwrap().len(), before);
+    // Someone who isn't is left off.
+    let some = channels::start_chat(&pool, board, maya.id, "Pair", &[stranger.id, jonah.id]).await.unwrap().unwrap();
+    assert_eq!(some.members, Some(vec![maya.id, jonah.id]));
 }
 
 #[sqlx::test]

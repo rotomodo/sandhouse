@@ -20,7 +20,7 @@ use models::{
 #[cfg(feature = "server")]
 use crate::boards::ensure_in;
 #[cfg(feature = "server")]
-use models::item::{Audience, ItemKind, MAX_FOUND};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     auth::session::BoardUser,
@@ -29,11 +29,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
-
-/// The longest search for something to link to.
-#[cfg(feature = "server")]
-const MAX_QUERY: usize = 100;
+use models::item::{Audience, ItemKind, MAX_FOUND, clean_query};
 
 /// `source`, on `board`, if `user` may see it there; 404 as if it weren't
 /// there otherwise.
@@ -57,7 +53,12 @@ async fn source_on(state: &AppState, board: Uuid, user: Uuid, source: ItemRef) -
 /// reading it: its target, or nothing if it's gone or no longer visible;
 /// and for `embeds`, those shown in place, a preview.
 #[post("/api/boards/{board}/links", user: BoardUser, state: Extension<AppState>)]
-pub async fn resolve_links(board: Uuid, source: ItemRef, refs: Vec<ItemRef>, embeds: Vec<ItemRef>) -> Result<Vec<Linked>, HttpError> {
+pub async fn resolve_links(
+    board: Uuid,
+    source: ItemRef,
+    refs: Vec<ItemRef>,
+    embeds: Vec<ItemRef>,
+) -> Result<Vec<Linked>, HttpError> {
     let source = source_on(&state, board, user.0.id, source).await?;
     db::items::resolve(&state.db, &source, &refs, &embeds).await.or_internal()
 }
@@ -69,8 +70,7 @@ pub async fn resolve_links(board: Uuid, source: ItemRef, refs: Vec<ItemRef>, emb
 #[post("/api/boards/{board}/links/find", user: BoardUser, state: Extension<AppState>)]
 pub async fn find_link_targets(board: Uuid, source: ItemRef, query: String) -> Result<Vec<LinkTarget>, HttpError> {
     let source = source_on(&state, board, user.0.id, source).await?;
-    let query: String = query.trim().chars().take(MAX_QUERY).collect();
-    db::items::search(&state.db, &source, user.0.id, &query, MAX_FOUND).await.or_internal()
+    db::items::search(&state.db, &source, user.0.id, &clean_query(&query), MAX_FOUND).await.or_internal()
 }
 
 /// `resolve_links`, for something public (a public wiki's page, a public
@@ -78,7 +78,11 @@ pub async fn find_link_targets(board: Uuid, source: ItemRef, query: String) -> R
 /// show what's public too. 404 unless `source` is in a public space, out
 /// of the trash.
 #[post("/api/public/links", state: Extension<AppState>)]
-pub async fn resolve_public_links(source: ItemRef, refs: Vec<ItemRef>, embeds: Vec<ItemRef>) -> Result<Vec<Linked>, HttpError> {
+pub async fn resolve_public_links(
+    source: ItemRef,
+    refs: Vec<ItemRef>,
+    embeds: Vec<ItemRef>,
+) -> Result<Vec<Linked>, HttpError> {
     let found = db::items::find(&state.db, source).await.or_internal()?;
     let source = found.filter(|found| found.live && found.audience == Audience::Public).or_not_found("no such page")?;
     db::items::resolve(&state.db, &source, &refs, &embeds).await.or_internal()

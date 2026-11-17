@@ -44,6 +44,13 @@ pub async fn forget_device(db: &PgPool, token: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Stops pushing to `token` if it's `user`'s device: they turned
+/// notifications off in the app. Someone else's is left alone.
+pub async fn forget_own_device(db: &PgPool, token: &str, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!("DELETE FROM push_devices WHERE token = $1 AND user_id = $2", token, user).execute(db).await?;
+    Ok(())
+}
+
 /// `user`'s iOS devices.
 pub async fn devices(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Device>> {
     sqlx::query_as!(Device, "SELECT token, sandbox FROM push_devices WHERE user_id = $1", user).fetch_all(db).await

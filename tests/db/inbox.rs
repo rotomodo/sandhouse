@@ -90,6 +90,44 @@ async fn invites_wait_until_taken_up_and_answer_requests(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn joining_leaving_and_inviting_tell_who_they_should(pool: PgPool) {
+    use backend::db::boards::Joining;
+    use models::board::{JoinPolicy, Visibility};
+
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let ines = user(&pool, "ines").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+
+    // Asking: the managers hear of it, until it's taken back.
+    boards::set_access(&pool, board, Visibility::Public, JoinPolicy::Request).await.unwrap();
+    assert_eq!(boards::join(&pool, board, jonah.id).await.unwrap(), Joining::Now(Membership::Requested));
+    assert_eq!(boards::join(&pool, board, jonah.id).await.unwrap(), Joining::Now(Membership::Requested));
+    assert_eq!(inbox::notices(&pool, maya.id, 10).await.unwrap().len(), 1, "asking twice tells once");
+    boards::leave(&pool, board, jonah.id).await.unwrap();
+    assert_eq!(boards::membership(&pool, board, jonah.id).await.unwrap(), Some(Membership::None));
+    assert!(inbox::notices(&pool, maya.id, 10).await.unwrap().is_empty());
+
+    // Anyone can join: in at once, and the owner hears of it.
+    boards::set_access(&pool, board, Visibility::Public, JoinPolicy::Open).await.unwrap();
+    assert_eq!(boards::join(&pool, board, jonah.id).await.unwrap(), Joining::Now(Membership::Member));
+    let notices = inbox::notices(&pool, maya.id, 10).await.unwrap();
+    assert_eq!(notices.iter().map(|n| n.kind).collect::<Vec<_>>(), [NoticeKind::MemberJoined]);
+
+    // Invite only: an invite (which tells them) is the way in.
+    boards::set_access(&pool, board, Visibility::Public, JoinPolicy::Invite).await.unwrap();
+    assert_eq!(boards::join(&pool, board, ines.id).await.unwrap(), Joining::InviteOnly);
+    assert_eq!(boards::invite_and_tell(&pool, board, jonah.id, ines.id).await.unwrap(), None, "not a manager");
+    let invited = boards::invite_and_tell(&pool, board, maya.id, ines.id).await.unwrap();
+    assert_eq!(invited, Some(Invited::Sent));
+    assert_eq!(inbox::notices(&pool, ines.id, 10).await.unwrap()[0].kind, NoticeKind::BoardInvite);
+    assert!(boards::take_invite(&pool, board, ines.id).await.unwrap());
+    assert!(!boards::take_invite(&pool, board, ines.id).await.unwrap(), "taken up already");
+    assert_eq!(boards::membership(&pool, board, ines.id).await.unwrap(), Some(Membership::Member));
+    assert_eq!(boards::join(&pool, uuid::Uuid::new_v4(), ines.id).await.unwrap(), Joining::NoBoard);
+}
+
+#[sqlx::test]
 async fn new_work_items_tell_the_other_members(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;

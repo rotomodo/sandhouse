@@ -19,7 +19,7 @@ use models::space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility};
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::board::Permission;
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
@@ -29,7 +29,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::board::Permission;
 
 /// Adds a space after the others, and returns it. With no title, it's
 /// named after its kind (`SpaceKind::default_title`). Any member can add a
@@ -43,6 +43,33 @@ pub async fn create_space(
     private: bool,
 ) -> Result<Space, HttpError> {
     Ok(actions::spaces::create(&Actor::app(&state, &user), board, kind, &title, emoji, private).await?)
+}
+
+/// `create_space`, seen by `to` from the start, all in one go: for the
+/// space dialog, which once made it and then changed who sees it.
+#[post("/api/boards/{board}/spaces-new", user: BoardUser, state: Extension<AppState>)]
+pub async fn create_space_as(
+    board: Uuid,
+    kind: SpaceKind,
+    title: String,
+    emoji: Option<String>,
+    to: Visibility,
+) -> Result<Space, HttpError> {
+    Ok(actions::spaces::create_as(&Actor::app(&state, &user), board, kind, &title, emoji, to).await?)
+}
+
+/// The space dialog's Save: a new title and emoji and who sees it, all or
+/// nothing (`update_space` and `set_space_visibility` in one). Returns who
+/// sees it now.
+#[post("/api/boards/{board}/spaces/{space}/save", user: BoardUser, state: Extension<AppState>)]
+pub async fn save_space(
+    board: Uuid,
+    space: Uuid,
+    title: String,
+    emoji: Option<String>,
+    to: Visibility,
+) -> Result<Visibility, HttpError> {
+    Ok(actions::spaces::save(&Actor::app(&state, &user), board, space, &title, emoji, to).await?)
 }
 
 /// A new title, and an emoji or (`None`) the kind's icon.

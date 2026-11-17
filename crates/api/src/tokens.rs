@@ -7,19 +7,16 @@ use uuid::Uuid;
 use models::token::{ApiToken, CreatedToken, NewToken};
 
 #[cfg(feature = "server")]
-use models::token::{SHOWN_PREFIX, TOKEN_PREFIX};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     auth::session::{CurrentUser, hash_token, new_token},
-    db,
+    db::{self, api_tokens::Created},
     error::{Found, OrInternal, bad_request},
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
-
-/// How many live tokens one person can have.
-pub const MAX_TOKENS: i64 = 20;
+use models::token::{MAX_TOKENS, SHOWN_PREFIX, TOKEN_PREFIX, too_many_tokens};
 
 /// Your tokens, newest first (never the tokens themselves).
 #[get("/api/account/tokens", user: CurrentUser, state: Extension<AppState>)]
@@ -30,29 +27,18 @@ pub async fn my_tokens() -> Result<Vec<ApiToken>, HttpError> {
 /// Makes a token, and returns it with its secret: the only time that's
 /// shown. The boards it names must be yours.
 #[post("/api/account/tokens", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_token(input: NewToken) -> Result<CreatedToken, HttpError> {
-    let db = &state.db;
-    let mut input = input;
-    input.name = input.name.trim().to_owned();
-    if let Some(boards) = &mut input.boards {
-        boards.sort();
-        boards.dedup();
-    }
+pub async fn create_token(mut input: NewToken) -> Result<CreatedToken, HttpError> {
+    input.normalize();
     input.validate().map_err(bad_request)?;
-    for &board in input.boards.iter().flatten() {
-        let member = db::boards::member_access(db, board, user.0.id).await.or_internal()?;
-        member.is_some().or_forbidden("you can only name boards you're on")?;
-    }
-    if db::api_tokens::count(db, user.0.id).await.or_internal()? >= MAX_TOKENS {
-        return Err(bad_request(format!("you can have at most {MAX_TOKENS} tokens; revoke one you don't use")));
-    }
     let (random, _) = new_token();
     let secret = format!("{TOKEN_PREFIX}{random}");
     let prefix: String = secret.chars().take(SHOWN_PREFIX).collect();
-    let id = db::api_tokens::create(db, user.0.id, &input, &hash_token(&secret), &prefix).await.or_internal()?;
-    let tokens = db::api_tokens::list(db, user.0.id).await.or_internal()?;
-    let token = tokens.into_iter().find(|token| token.id == id).or_internal_server_error("internal error")?;
-    Ok(CreatedToken { token, secret })
+    let hash = hash_token(&secret);
+    match db::api_tokens::create_capped(&state.db, user.0.id, &input, &hash, &prefix, MAX_TOKENS).await.or_internal()? {
+        Created::Token(token) => Ok(CreatedToken { token, secret }),
+        Created::NotOnBoards => Err(HttpError::new(StatusCode::FORBIDDEN, "you can only name boards you're on")),
+        Created::TooMany => Err(bad_request(too_many_tokens())),
+    }
 }
 
 /// Revokes one of your tokens: it stops working at once.

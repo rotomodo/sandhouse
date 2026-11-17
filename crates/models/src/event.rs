@@ -6,11 +6,7 @@ use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "event_kind", rename_all = "lowercase")
-)]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "event_kind", rename_all = "lowercase"))]
 pub enum EventKind {
     /// A post or person was shown.
     Impression,
@@ -34,11 +30,7 @@ impl EventKind {
 /// Where on the site an event happened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "event_surface", rename_all = "lowercase")
-)]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "event_surface", rename_all = "lowercase"))]
 pub enum Surface {
     Feed,
     Search,
@@ -75,6 +67,14 @@ impl EventInput {
             return Err("positions start at 0".into());
         }
         Ok(())
+    }
+
+    /// Checks a batch for `log_events`: not too many, each valid.
+    pub fn validate_batch(events: &[EventInput]) -> Result<(), String> {
+        if events.len() > Self::MAX_BATCH {
+            return Err(format!("at most {} events at a time", Self::MAX_BATCH));
+        }
+        events.iter().try_for_each(EventInput::validate)
     }
 }
 

@@ -5,21 +5,17 @@ use dioxus::prelude::*;
 use models::user::Profile;
 
 #[cfg(feature = "server")]
-use backend::{auth::session::MaybeUser, db, error::OrInternal, state::AppState};
-#[cfg(feature = "server")]
 use axum::Extension;
+#[cfg(feature = "server")]
+use backend::{auth::session::MaybeUser, db, error::OrInternal, state::AppState};
 
 /// Someone's public profile, by username or id. `None` if there's no such
 /// user, they're suspended, or they've blocked you.
 #[get("/api/profiles/{handle}", user: MaybeUser, state: Extension<AppState>)]
 pub async fn profile(handle: String) -> Result<Option<Profile>, HttpError> {
-    // Longer than any username or id, so not worth a query.
-    const MAX_HANDLE: usize = 64;
-
-    let handle = handle.trim();
-    if handle.is_empty() || handle.len() > MAX_HANDLE {
+    let Some(handle) = models::user::profile_handle(&handle) else {
         return Ok(None);
-    }
+    };
     let Some(profile) = db::users::find_profile(&state.db, handle).await.or_internal()? else {
         return Ok(None);
     };

@@ -2,7 +2,7 @@
 //! person (messages, friend requests, comments, responses, board requests)
 //! and for seeing each other's posts; only the blocker can lift it.
 
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use models::user::PublicUser;
 
@@ -57,7 +57,7 @@ pub async fn between(db: &PgPool, a: Uuid, b: Uuid) -> sqlx::Result<bool> {
 
 /// Whether `user` and the owner of `board` have blocked each other, either
 /// way.
-pub async fn with_board_owner(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+pub async fn with_board_owner(db: impl PgExecutor<'_>, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar!(
         r#"SELECT EXISTS (
                SELECT 1 FROM boards bo

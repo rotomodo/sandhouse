@@ -47,6 +47,34 @@ async fn a_token_authenticates_until_revoked(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_capped_token_names_only_your_boards_and_stops_at_the_cap(pool: PgPool) {
+    use api_tokens::Created;
+
+    let maya = user(&pool, "maya").await;
+    let sam = user(&pool, "sam").await;
+    let mine = boards::create(&pool, maya.id, "Mine").await.unwrap();
+    let theirs = boards::create(&pool, sam.id, "Theirs").await.unwrap();
+    let me = maya.id;
+    let make = |name: &'static str, boards: Option<Vec<sqlx::types::Uuid>>, max: i64| {
+        let pool = pool.clone();
+        async move {
+            let token = NewToken { boards, ..input(name, TokenAccess::Read) };
+            let hash = hash_token(&format!("sh_pat_{name}"));
+            api_tokens::create_capped(&pool, me, &token, &hash, "sh_pat_x", max).await.unwrap()
+        }
+    };
+
+    let Created::Token(token) = make("Scoped", Some(vec![mine]), 2).await else { panic!("made") };
+    assert_eq!(api_tokens::list(&pool, maya.id).await.unwrap(), [token.clone()], "as the list shows it");
+    let boards = token.boards.unwrap();
+    assert_eq!((boards[0].id, boards[0].name.as_deref()), (mine, Some("Mine")));
+    assert!(matches!(make("Theirs", Some(vec![mine, theirs]), 2).await, Created::NotOnBoards));
+    assert!(matches!(make("All", None, 2).await, Created::Token(_)));
+    assert!(matches!(make("One more", None, 2).await, Created::TooMany));
+    assert_eq!(api_tokens::count(&pool, maya.id).await.unwrap(), 2);
+}
+
+#[sqlx::test]
 async fn expired_tokens_and_suspended_users_get_nothing(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let hash = hash_token("sh_pat_old");

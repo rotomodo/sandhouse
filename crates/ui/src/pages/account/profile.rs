@@ -9,12 +9,6 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{AccountContext, use_account};
-use models::{
-    account::AvatarNotice,
-    matching::MyProfile,
-    onboarding::Intent,
-    user::{ProfileInput, PublicUser, User, link_domain},
-};
 use crate::{
     Route,
     components::{
@@ -23,6 +17,12 @@ use crate::{
         joined, use_mutation,
     },
     error_text,
+};
+use models::{
+    account::AvatarNotice,
+    matching::MyProfile,
+    onboarding::Intent,
+    user::{ProfileInput, PublicUser, User, link_domain},
 };
 
 #[component]
@@ -114,7 +114,8 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
         let name = username.read().trim().to_owned();
         let name_changed = name != saved.username.as_deref().unwrap_or("");
         let input = draft();
-        let about_changed = (input.bio().map(str::to_owned), &input.social_links) != (saved.bio.clone(), &saved.social_links);
+        let about_changed =
+            (input.bio().map(str::to_owned), &input.social_links) != (saved.bio.clone(), &saved.social_links);
         (name_changed.then_some(name), about_changed.then_some(input))
     };
 
@@ -141,27 +142,24 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
             return;
         }
         status.set(FormStatus::Saving);
+        // Both in one call, so a taken name leaves the bio unsaved too,
+        // rather than half the form.
+        let (renaming, rewriting) = (name.is_some(), about.is_some());
         spawn(async move {
-            if let Some(name) = name {
-                match api::account::set_username(name).await {
-                    Ok(updated) => {
+            match api::account::save_profile(name, about).await {
+                Ok(updated) => {
+                    if renaming {
                         username.set(updated.username.clone().unwrap_or_default());
-                        user.set(updated);
                     }
-                    Err(err) => return status.set(FormStatus::Failed(error_text(&err))),
-                }
-            }
-            if let Some(input) = about {
-                match api::account::set_profile(input).await {
-                    Ok(updated) => {
+                    if rewriting {
                         bio.set(updated.bio.clone().unwrap_or_default());
                         links.set(updated.social_links.clone());
-                        user.set(updated);
                     }
-                    Err(err) => return status.set(FormStatus::Failed(error_text(&err))),
+                    user.set(updated);
+                    status.set(FormStatus::Saved("Saved."));
                 }
+                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
             }
-            status.set(FormStatus::Saved("Saved."));
         });
     };
 

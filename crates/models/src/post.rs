@@ -67,11 +67,7 @@ impl PostKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "post_status", rename_all = "lowercase")
-)]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "post_status", rename_all = "lowercase"))]
 pub enum PostStatus {
     /// Looking for collaborators; listed and taking responses.
     Open,
@@ -141,12 +137,7 @@ impl PostInput {
     pub fn normalize(&mut self) {
         self.title = self.title.trim().to_owned();
         self.body = self.body.trim().to_owned();
-        self.image_url = self
-            .image_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|url| !url.is_empty())
-            .map(str::to_owned);
+        self.image_url = self.image_url.as_deref().map(str::trim).filter(|url| !url.is_empty()).map(str::to_owned);
     }
 
     /// The same limits the database enforces, plus only offered kinds,
@@ -181,8 +172,7 @@ pub fn post_image_url(id: Uuid) -> String {
 
 /// Whether `url` is one `post_image_url` made.
 pub fn is_post_image_url(url: &str) -> bool {
-    url.strip_prefix("/api/post-images/")
-        .is_some_and(|id| Uuid::parse_str(id).is_ok())
+    url.strip_prefix("/api/post-images/").is_some_and(|id| Uuid::parse_str(id).is_ok())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -202,6 +192,13 @@ impl Comment {
         check_len(body, Self::MAX_BODY, "comment")?;
         check_text(body, "comment")
     }
+
+    /// A comment as typed, trimmed, if `validate_body` takes it.
+    pub fn clean_body(body: &str) -> Result<&str, String> {
+        let body = body.trim();
+        Self::validate_body(body)?;
+        Ok(body)
+    }
 }
 
 /// Errors unless `text` is non-empty and at most `max` characters.
@@ -216,11 +213,7 @@ pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), String
 /// Image and attachment links must at least be https.
 // TODO: once uploads go through R2, accept only URLs on our CDN.
 pub(crate) fn check_url(url: &str) -> Result<(), String> {
-    if url.starts_with("https://") && url.len() <= 2048 {
-        Ok(())
-    } else {
-        Err("links must start with https://".into())
-    }
+    if url.starts_with("https://") && url.len() <= 2048 { Ok(()) } else { Err("links must start with https://".into()) }
 }
 
 #[cfg(test)]

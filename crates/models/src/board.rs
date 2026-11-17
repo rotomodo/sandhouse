@@ -320,6 +320,12 @@ pub struct Board {
 }
 
 impl Board {
+    /// Whether `typed` is the board's name, as typed to confirm deleting
+    /// it: exactly, spaces around it aside.
+    pub fn is_named(&self, typed: &str) -> bool {
+        typed.trim() == self.name
+    }
+
     /// Private, and you're not on it: you see its name and little else.
     pub fn hidden(&self) -> bool {
         self.visibility == Visibility::Private && !self.membership.is_member()
@@ -425,6 +431,21 @@ pub fn validate_name(name: &str) -> Result<(), String> {
         return Err(format!("names are at most {MAX_NAME} characters"));
     }
     check_text(name, "name")
+}
+
+/// A board's name as typed, trimmed, if `validate_name` takes it.
+pub fn clean_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    validate_name(name)?;
+    Ok(name)
+}
+
+/// A board's description as typed, trimmed, if `validate_description`
+/// takes it.
+pub fn clean_description(description: &str) -> Result<&str, String> {
+    let description = description.trim();
+    validate_description(description)?;
+    Ok(description)
 }
 
 #[cfg(test)]

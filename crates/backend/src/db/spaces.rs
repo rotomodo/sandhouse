@@ -14,7 +14,7 @@
 //! before reaching into it (`sight`, through `actions::Actor::within`).
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgExecutor, PgPool, types::Uuid};
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::{Affects, boards::lock_board};
 use models::{
@@ -103,7 +103,11 @@ pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!("SELECT board_id FROM spaces WHERE id = $1", id).fetch_optional(db).await
 }
 
-pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Space, Option<DateTime<Utc>>)>> {
+pub async fn find(
+    db: impl PgExecutor<'_>,
+    board: Uuid,
+    id: Uuid,
+) -> sqlx::Result<Option<(Space, Option<DateTime<Utc>>)>> {
     let row = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, s.trashed_at,
                   s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
@@ -170,7 +174,13 @@ pub async fn set_home(db: impl PgExecutor<'_>, board: Uuid, id: Uuid, page: Opti
 
 /// A new title and emoji (`None` for the kind's icon). False if there's no
 /// such space, or it's in the trash. Already validated.
-pub async fn update(db: &PgPool, board: Uuid, id: Uuid, title: &str, emoji: Option<&str>) -> sqlx::Result<bool> {
+pub async fn update(
+    db: impl PgExecutor<'_>,
+    board: Uuid,
+    id: Uuid,
+    title: &str,
+    emoji: Option<&str>,
+) -> sqlx::Result<bool> {
     sqlx::query!(
         "UPDATE spaces SET title = $3, emoji = $4
          WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
@@ -189,7 +199,13 @@ pub async fn update(db: &PgPool, board: Uuid, id: Uuid, title: &str, emoji: Opti
 /// about its work items for whoever can't see it now. False if there's no
 /// such space out of the trash (or, for public, of a kind that can be).
 /// Callers check who may.
-pub async fn set_visibility(db: &PgPool, board: Uuid, id: Uuid, to: &Visibility, by: Uuid) -> sqlx::Result<bool> {
+pub async fn set_visibility(
+    db: impl Acquire<'_, Database = Postgres>,
+    board: Uuid,
+    id: Uuid,
+    to: &Visibility,
+    by: Uuid,
+) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let (private_to, members_only, public) = match to {
         Visibility::Private => (Some(by), false, false),
@@ -346,6 +362,21 @@ pub async fn doc_sights(db: &PgPool, board: Uuid, docs: &[Uuid], viewer: Uuid) -
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|row| (row.id, sight_of(row.private_to, row.members_only, row.listed, viewer))).collect())
+}
+
+/// Which of `docs` (space documents on `board`) `viewer` can't see, as
+/// `sight` would find them `Hidden`, in one query rather than one each.
+pub async fn hidden_docs(db: &PgPool, board: Uuid, docs: &[Uuid], viewer: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        "SELECT d.id FROM space_docs d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = ANY($2) AND s.board_id = $1
+           AND NOT space_visible(s.id, s.private_to, s.members_only, $3)",
+        board,
+        docs,
+        viewer,
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// Moves a space just before space `before`, or last if that's `None` (or

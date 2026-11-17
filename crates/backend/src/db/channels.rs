@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgExecutor, PgPool, types::Uuid};
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::Affects;
 use models::{
@@ -127,6 +127,22 @@ pub async fn create_members_only(
     chat: bool,
 ) -> sqlx::Result<Channel> {
     let mut tx = db.begin().await?;
+    let id = insert_members_only(&mut tx, board, name, by, members, chat).await?;
+    let made = find(&mut *tx, board, id).await?.ok_or(sqlx::Error::RowNotFound)?;
+    tx.commit().await?;
+    Ok(made)
+}
+
+/// `create_members_only`'s writes, in a transaction of the caller's; the
+/// new channel's id.
+async fn insert_members_only(
+    tx: &mut sqlx::PgConnection,
+    board: Uuid,
+    name: &str,
+    by: Uuid,
+    members: &[Uuid],
+    chat: bool,
+) -> sqlx::Result<Uuid> {
     let id = sqlx::query_scalar!(
         "INSERT INTO board_channels (board_id, kind, name, members_only, is_chat, created_by)
          VALUES ($1, 'text', $2, true, $3, $4) RETURNING id",
@@ -138,34 +154,70 @@ pub async fn create_members_only(
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query!("INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)", id, by).execute(&mut *tx).await?;
-    add_in(&mut tx, board, id, members).await?;
-    let made = find(&mut *tx, board, id).await?.ok_or(sqlx::Error::RowNotFound)?;
+    add_in(tx, board, id, members).await?;
+    Ok(id)
+}
+
+/// A chat on `board` between `by` and `members` (those of them on the
+/// board), called `name`; with no name, the one already among exactly
+/// them if there is one. `None` if none of `members` is on the board: no
+/// chat with nobody. Already validated; `members` leaves out `by`.
+pub async fn start_chat(
+    db: &PgPool,
+    board: Uuid,
+    by: Uuid,
+    name: &str,
+    members: &[Uuid],
+) -> sqlx::Result<Option<Channel>> {
+    let mut tx = db.begin().await?;
+    if name.is_empty() {
+        let everyone: Vec<Uuid> = members.iter().copied().chain([by]).collect();
+        if let Some(id) = chat_among(&mut *tx, board, &everyone).await? {
+            return find(&mut *tx, board, id).await;
+        }
+    }
+    let anyone = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM board_members
+               WHERE board_id = $1 AND user_id = ANY($2) AND user_id <> $3 AND joined_at IS NOT NULL
+           ) AS "anyone!""#,
+        board,
+        members,
+        by,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !anyone {
+        return Ok(None);
+    }
+    let id = insert_members_only(&mut tx, board, name, by, members, true).await?;
+    let chat = find(&mut *tx, board, id).await?;
     tx.commit().await?;
-    Ok(made)
+    Ok(chat)
 }
 
 /// Adds `members` (those on the board) to a members-only channel, after
-/// the others, in their order: each is added a microsecond after the one
-/// before it.
+/// the others, in the order given.
 async fn add_in(tx: &mut sqlx::PgConnection, board: Uuid, channel: Uuid, members: &[Uuid]) -> sqlx::Result<()> {
+    // A microsecond apart, so they keep their order.
     sqlx::query!(
         "INSERT INTO channel_members (channel_id, user_id, added_at)
-         SELECT $1, m.user_id, now() + make_interval(secs => (list.n / 1000000.0)::float8)
-         FROM unnest($3::uuid[]) WITH ORDINALITY AS list (id, n)
-         JOIN board_members m ON m.board_id = $2 AND m.user_id = list.id AND m.joined_at IS NOT NULL
+         SELECT $1, m.user_id, now() + make_interval(secs => i.n::float8 / 1000000)
+         FROM unnest($3::uuid[]) WITH ORDINALITY AS i (user_id, n)
+         JOIN board_members m ON m.board_id = $2 AND m.user_id = i.user_id AND m.joined_at IS NOT NULL
          ON CONFLICT DO NOTHING",
         channel,
         board,
         members,
     )
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
     Ok(())
 }
 
 /// A chat on `board` among exactly `members` (in any order), if there is
 /// one: starting a chat with the same people again opens it.
-pub async fn chat_among(db: &PgPool, board: Uuid, members: &[Uuid]) -> sqlx::Result<Option<Uuid>> {
+pub async fn chat_among(db: impl PgExecutor<'_>, board: Uuid, members: &[Uuid]) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!(
         r#"SELECT c.id FROM board_channels c
            WHERE c.board_id = $1 AND c.is_chat AND c.name = ''
@@ -241,24 +293,26 @@ pub async fn make_members_only(
     Ok(true)
 }
 
-/// Opens a members-only channel (not a chat) to the whole board. False if
-/// it isn't one on `board`.
-pub async fn make_whole_board(db: &PgPool, board: Uuid, channel: Uuid) -> sqlx::Result<bool> {
+/// Opens a members-only channel (not a chat) to the whole board, and
+/// returns it as it is now. `None` if it isn't one on `board`.
+pub async fn make_whole_board(db: &PgPool, board: Uuid, channel: Uuid) -> sqlx::Result<Option<Channel>> {
     let mut tx = db.begin().await?;
-    let changed = sqlx::query!(
-        "UPDATE board_channels SET members_only = false
-         WHERE board_id = $1 AND id = $2 AND members_only AND NOT is_chat",
+    let changed = sqlx::query_as!(
+        Channel,
+        r#"UPDATE board_channels SET members_only = false
+           WHERE board_id = $1 AND id = $2 AND members_only AND NOT is_chat
+           RETURNING id, board_id, kind AS "kind: ChannelKind", name, NULL::uuid[] AS members, is_chat, created_by"#,
         board,
         channel,
     )
-    .one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !changed {
-        return Ok(false);
-    }
+    let Some(changed) = changed else {
+        return Ok(None);
+    };
     sqlx::query!("DELETE FROM channel_members WHERE channel_id = $1", channel).execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(changed))
 }
 
 /// Adds `members` to a chat. False if it isn't a chat on `board`.
@@ -280,15 +334,22 @@ pub async fn add_to_chat(db: &PgPool, board: Uuid, channel: Uuid, members: &[Uui
 }
 
 /// Names a chat `name` (already validated); empty goes back to who's in
-/// it. False if it isn't a chat on `board`.
-pub async fn rename_chat(db: &PgPool, board: Uuid, channel: Uuid, name: &str) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE board_channels SET name = $3 WHERE board_id = $1 AND id = $2 AND is_chat",
+/// it. Returns the chat as it is now; `None` if it isn't a chat on `board`.
+pub async fn rename_chat(db: &PgPool, board: Uuid, channel: Uuid, name: &str) -> sqlx::Result<Option<Channel>> {
+    sqlx::query_as!(
+        Channel,
+        r#"UPDATE board_channels c SET name = $3
+           WHERE c.board_id = $1 AND c.id = $2 AND c.is_chat
+           RETURNING c.id, c.board_id, c.kind AS "kind: ChannelKind", c.name,
+                     CASE WHEN c.members_only THEN ARRAY(
+                         SELECT m.user_id FROM channel_members m WHERE m.channel_id = c.id ORDER BY m.added_at, m.user_id
+                     ) END AS members,
+                     c.is_chat, c.created_by"#,
         board,
         channel,
         name,
     )
-    .one(db)
+    .fetch_optional(db)
     .await
 }
 
@@ -769,13 +830,17 @@ pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) 
 
 /// Deletes any message, whoever wrote it, as `delete_message` does: a
 /// moderator taking down reported content. False if it's already gone.
-pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
+pub async fn remove(db: impl Acquire<'_, Database = Postgres>, id: Uuid) -> sqlx::Result<bool> {
     delete_where(db, id, None).await
 }
 
 /// Deletes message `id`; with `by`, only if it's in that channel and by
 /// that author.
-async fn delete_where(db: &PgPool, id: Uuid, by: Option<(Uuid, Uuid)>) -> sqlx::Result<bool> {
+async fn delete_where(
+    db: impl Acquire<'_, Database = Postgres>,
+    id: Uuid,
+    by: Option<(Uuid, Uuid)>,
+) -> sqlx::Result<bool> {
     let (channel, author) = by.unzip();
     let mut tx = db.begin().await?;
     let found = sqlx::query!(

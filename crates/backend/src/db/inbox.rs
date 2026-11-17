@@ -34,7 +34,7 @@ pub async fn notify(
 }
 
 /// Tells the board's owner.
-pub async fn notify_owner(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uuid) -> sqlx::Result<()> {
+pub async fn notify_owner(db: impl PgExecutor<'_>, board: Uuid, kind: NoticeKind, actor: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO notifications (user_id, kind, board_id, actor_id)
          SELECT owner_id, $2, id, $3 FROM boards WHERE id = $1 AND owner_id <> $3",
@@ -49,7 +49,7 @@ pub async fn notify_owner(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uui
 
 /// Tells the board's managers: whoever's role lets people in
 /// (`Permission::Invite`), the owner always.
-pub async fn notify_managers(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uuid) -> sqlx::Result<()> {
+pub async fn notify_managers(db: impl PgExecutor<'_>, board: Uuid, kind: NoticeKind, actor: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO notifications (user_id, kind, board_id, actor_id)
          SELECT user_id, $2, board_id, $3 FROM board_members
@@ -95,7 +95,7 @@ pub async fn notify_members(
 
 /// Drops the owner's notice of `actor`'s request to join, once it's taken
 /// back.
-pub async fn forget_request(db: &PgPool, board: Uuid, actor: Uuid) -> sqlx::Result<()> {
+pub async fn forget_request(db: impl PgExecutor<'_>, board: Uuid, actor: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "DELETE FROM notifications WHERE board_id = $1 AND actor_id = $2 AND kind = 'join_request'",
         board,

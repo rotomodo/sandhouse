@@ -22,7 +22,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine,
+        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine, Mutation,
         PopoverDialog, capitalized,
         icon::{self, Icon},
         popover,
@@ -175,55 +175,41 @@ fn SpaceForm(space: Option<Space>) -> Element {
                 error.set(Some(capitalized(&err)));
                 return;
             }
-            busy.set(true);
-            error.set(None);
-            let editing = editing.clone();
-            spawn(async move {
-                let to = choice();
-                let result = match &editing {
-                    None => {
-                        // Made shared or private; anything else after.
-                        let shared = matches!(to, Visibility::Board | Visibility::Public);
-                        match api::spaces::create_space(board, kind(), name, emoji(), !shared).await {
-                            Ok(created) => {
-                                let mut result = Ok(());
-                                if !matches!(to, Visibility::Board | Visibility::Private) {
-                                    result = api::spaces::set_space_visibility(board, created.id, to).await.map(|_| ());
-                                }
-                                ctx.fetch_nav().await;
-                                close();
-                                navigator().push(space_route(&created));
-                                result
-                            }
-                            Err(err) => Err(err),
-                        }
-                    }
-                    Some(space) => {
-                        let changed = to != space.visibility();
-                        // Made private first, so that in between it's theirs
-                        // and they may rename it; anything else last.
-                        let mut result = Ok(());
-                        if changed && to == Visibility::Private {
-                            result = api::spaces::set_space_visibility(board, space.id, to.clone()).await.map(|_| ());
-                        }
-                        if result.is_ok() && (name != space.title || emoji() != space.emoji) {
-                            result = api::spaces::update_space(board, space.id, name, emoji()).await;
-                        }
-                        if result.is_ok() && changed && to != Visibility::Private {
-                            result = api::spaces::set_space_visibility(board, space.id, to).await.map(|_| ());
-                        }
-                        if result.is_ok() {
+            // One call either way, so a failure leaves nothing half
+            // changed, and is shown while the dialog's still open.
+            let save = Mutation { busy, error };
+            save.clear();
+            let failed = |err: HttpError| Some(capitalized(&error_text(&err)));
+            let to = choice();
+            match &editing {
+                None => save.run_with(
+                    api::spaces::create_space_as(board, kind(), name, emoji(), to),
+                    move |created| {
+                        let mut busy = busy;
+                        busy.set(true);
+                        spawn(async move {
                             ctx.fetch_nav().await;
                             close();
-                        }
-                        result
-                    }
-                };
-                if let Err(err) = result {
-                    error.set(Some(capitalized(&error_text(&err))));
-                }
-                busy.set(false);
-            });
+                            navigator().push(space_route(&created));
+                            busy.set(false);
+                        });
+                    },
+                    failed,
+                ),
+                Some(space) => save.run_with(
+                    api::spaces::save_space(board, space.id, name, emoji(), to),
+                    move |_| {
+                        let mut busy = busy;
+                        busy.set(true);
+                        spawn(async move {
+                            ctx.fetch_nav().await;
+                            close();
+                            busy.set(false);
+                        });
+                    },
+                    failed,
+                ),
+            }
         }
     };
     let to_trash = {

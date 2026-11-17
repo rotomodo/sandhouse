@@ -73,6 +73,16 @@ impl NewToken {
     /// What the form offers for how long a token lasts.
     pub const EXPIRY_CHOICES: [Option<i64>; 4] = [Some(30), Some(90), Some(365), None];
 
+    /// Trims the name, and puts the boards in order, each once. Call before
+    /// `validate`.
+    pub fn normalize(&mut self) {
+        self.name = self.name.trim().to_owned();
+        if let Some(boards) = &mut self.boards {
+            boards.sort_unstable();
+            boards.dedup();
+        }
+    }
+
     /// Checks a trimmed input. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), String> {
         if self.name.is_empty() {
@@ -103,6 +113,14 @@ impl NewToken {
 pub struct CreatedToken {
     pub token: ApiToken,
     pub secret: String,
+}
+
+/// How many live tokens one person can have.
+pub const MAX_TOKENS: i64 = 20;
+
+/// Why a token wasn't made when someone has `MAX_TOKENS` already.
+pub fn too_many_tokens() -> String {
+    format!("you can have at most {MAX_TOKENS} tokens; revoke one you don't use")
 }
 
 /// What a personal token looks like: `sh_pat_` and 43 URL-safe characters.
@@ -138,6 +156,14 @@ mod tests {
         assert!(NewToken { boards: Some(vec![Uuid::nil()]), ..input("x") }.validate().is_ok());
         assert!(NewToken { expires_in_days: Some(0), ..input("x") }.validate().is_err());
         assert!(NewToken { expires_in_days: None, ..input("x") }.validate().is_ok());
+    }
+
+    #[test]
+    fn a_token_is_trimmed_and_names_each_board_once() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut token = NewToken { boards: Some(vec![b, a, b]), ..input("  Claude Code ") };
+        token.normalize();
+        assert_eq!((token.name.as_str(), token.boards), ("Claude Code", Some(vec![a, b])));
     }
 
     #[test]

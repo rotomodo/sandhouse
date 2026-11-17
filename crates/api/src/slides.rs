@@ -42,16 +42,10 @@ pub async fn upload_slide_image(board: Uuid, presentation: Uuid, file: FileStrea
 #[get("/api/boards/{board}/presenting", user: BoardUser, state: Extension<AppState>)]
 pub async fn live_presentations(board: Uuid) -> Result<Vec<LiveSession>, HttpError> {
     ensure_member(&state, board, user.0.id).await?;
-    let mut visible = Vec::new();
-    for session in state.presenting.live(board) {
-        let sight = db::spaces::sight(&state.db, board, Holder::Presentation(session.presentation), user.0.id)
-            .await
-            .or_internal()?;
-        if sight != db::spaces::Sight::Hidden {
-            visible.push(session);
-        }
-    }
-    Ok(visible)
+    let live = state.presenting.live(board);
+    let shown: Vec<Uuid> = live.iter().map(|session| session.presentation).collect();
+    let hidden = db::spaces::hidden_docs(&state.db, board, &shown, user.0.id).await.or_internal()?;
+    Ok(live.into_iter().filter(|session| !hidden.contains(&session.presentation)).collect())
 }
 
 /// Presents a presentation live from `slide`: the board can follow along

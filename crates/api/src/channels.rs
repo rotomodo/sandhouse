@@ -68,7 +68,7 @@ pub async fn create_private_channel(board: Uuid, name: String, members: Vec<Uuid
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let name = Channel::normalize_name(ChannelKind::Text, &name);
     Channel::validate_name(&name).map_err(bad_request)?;
-    (members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many members for one channel")?;
+    Channel::validate_members(&members).map_err(bad_request)?;
     db::channels::create_members_only(&state.db, board, &name, user.0.id, &members, false).await.or_internal()
 }
 
@@ -100,29 +100,11 @@ async fn start(
     ensure_member(state, board, user.0.id).await?;
     let name = Channel::normalize_chat_name(&name);
     Channel::validate_chat_name(&name).map_err(bad_request)?;
-    let me = user.0.id;
-    let mut members: Vec<Uuid> = members.into_iter().filter(|member| *member != me).collect();
-    members.sort_unstable();
-    members.dedup();
-    (!members.is_empty()).or_bad_request("choose who to chat with")?;
-    // `<`, not `<=`: the starter joins too, and isn't in `members`.
-    (members.len() < Channel::MAX_MEMBERS).or_bad_request("that's too many people for one chat")?;
+    let members = Channel::chat_members(user.0.id, members).map_err(bad_request)?;
     // An unnamed chat among the same people opens again; a named one is
-    // always new (`chat_among` only finds unnamed ones).
-    if name.is_empty() {
-        let mut everyone = members.clone();
-        everyone.push(me);
-        if let Some(id) = db::channels::chat_among(&state.db, board, &everyone).await.or_internal()? {
-            return db::channels::find(&state.db, board, id).await.found_or("no such chat");
-        }
-    }
-    let chat = db::channels::create_members_only(&state.db, board, &name, me, &members, true).await.or_internal()?;
-    // Someone named isn't on the board: no chat with nobody.
-    if chat.members.as_ref().is_none_or(|list| list.len() < 2) {
-        db::channels::delete(&state.db, board, chat.id).await.or_internal()?;
-        return Err(bad_request("they aren't members of this board".to_owned()));
-    }
-    Ok(chat)
+    // always new. None of them on the board: no chat with nobody.
+    let chat = db::channels::start_chat(&state.db, board, user.0.id, &name, &members).await.or_internal()?;
+    chat.or_bad_request("they aren't members of this board")
 }
 
 /// Names a chat you're in, for everyone in it; an empty name goes back to
@@ -134,8 +116,7 @@ pub async fn rename_chat(board: Uuid, channel: Uuid, name: String) -> Result<Cha
     found.is_chat.or_bad_request("that's a channel, not a chat")?;
     let name = Channel::normalize_chat_name(&name);
     Channel::validate_chat_name(&name).map_err(bad_request)?;
-    db::channels::rename_chat(&state.db, board, channel, &name).await.or_internal()?;
-    db::channels::find(&state.db, board, channel).await.found_or("no such chat")
+    db::channels::rename_chat(&state.db, board, channel, &name).await.found_or("no such chat")
 }
 
 /// Who's on a text channel: `members` and you. A channel the whole board
@@ -146,7 +127,7 @@ pub async fn set_channel_members(board: Uuid, channel: Uuid, members: Vec<Uuid>)
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let found = ensure_on(&state, board, channel, user.0.id).await?;
     (found.kind == ChannelKind::Text && !found.is_chat).or_bad_request("only a text channel has members to choose")?;
-    (members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many members for one channel")?;
+    Channel::validate_members(&members).map_err(bad_request)?;
     if found.members.is_some() {
         db::channels::set_members(&state.db, board, channel, user.0.id, &members).await.or_internal()?;
     } else {
@@ -162,8 +143,7 @@ pub async fn open_channel_to_board(board: Uuid, channel: Uuid) -> Result<Channel
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let found = ensure_on(&state, board, channel, user.0.id).await?;
     (!found.is_chat).or_bad_request("a chat is only for the people in it")?;
-    db::channels::make_whole_board(&state.db, board, channel).await.or_internal()?;
-    db::channels::find(&state.db, board, channel).await.found_or("no such channel")
+    db::channels::make_whole_board(&state.db, board, channel).await.found_or("no such channel")
 }
 
 /// Adds `members` of the board to a chat you're in.
@@ -173,7 +153,7 @@ pub async fn add_to_chat(board: Uuid, channel: Uuid, members: Vec<Uuid>) -> Resu
     let found = ensure_on(&state, board, channel, user.0.id).await?;
     found.is_chat.or_bad_request("that's a channel, not a chat")?;
     let count = found.members.as_ref().map_or(0, Vec::len);
-    (count + members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many people for one chat")?;
+    Channel::validate_chat_growth(count, members.len()).map_err(bad_request)?;
     db::channels::add_to_chat(&state.db, board, channel, &members).await.or_internal()?;
     db::channels::find(&state.db, board, channel).await.found_or("no such chat")
 }
@@ -289,15 +269,17 @@ pub(crate) async fn upload_file(
     }
     let upload = images::read_upload(file, ChannelFile::MAX_BYTES).await?;
     (!upload.is_empty()).or_bad_request("that file is empty")?;
-    let prepared = files::prepare(&name, upload).await?;
+    let mut prepared = files::prepare(&name, upload).await?;
 
     let id = Uuid::new_v4();
     let key = match chat.channel.board_id {
         Some(board) => files::keys::channel_file(board, channel, id),
         None => files::keys::chat_file(channel, id),
     };
-    state.files.put(&key, &prepared.content_type, prepared.data.clone()).await?;
-    let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, &key).await;
+    // The bytes go to the store; the row keeps only their size.
+    let size = prepared.data.len();
+    state.files.put(&key, &prepared.content_type, std::mem::take(&mut prepared.data)).await?;
+    let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, size, &key).await;
     if made.is_err() {
         state.files.discard(&key).await;
     }

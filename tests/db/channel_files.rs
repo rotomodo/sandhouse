@@ -28,14 +28,14 @@ async fn upload(pool: &PgPool, channel: Uuid, uploader: Uuid, name: &str) -> Uui
     let id = Uuid::new_v4();
     let key = keys::channel_file(Uuid::nil(), channel, id);
     stored_objects::put(pool, &key, "application/octet-stream", b"hello").await.unwrap();
-    channel_files::create(pool, id, channel, uploader, &prepared(name), &key).await.unwrap().id
+    channel_files::create(pool, id, channel, uploader, &prepared(name), 5, &key).await.unwrap().id
 }
 
 /// The same, as if it were in R2: its key isn't in Postgres.
 async fn upload_to_r2(pool: &PgPool, channel: Uuid, uploader: Uuid, name: &str) -> (Uuid, String) {
     let id = Uuid::new_v4();
     let key = keys::channel_file(Uuid::nil(), channel, id);
-    channel_files::create(pool, id, channel, uploader, &prepared(name), &key).await.unwrap();
+    channel_files::create(pool, id, channel, uploader, &prepared(name), 5, &key).await.unwrap();
     (id, key)
 }
 
@@ -183,13 +183,14 @@ async fn a_channel_can_close_to_chosen_members_and_open_again(pool: PgPool) {
     assert!(!channels::make_members_only(&pool, board, general, maya.id, &[]).await.unwrap());
     assert!(!channels::make_members_only(&pool, board, lounge, maya.id, &[]).await.unwrap());
 
-    assert!(channels::make_whole_board(&pool, board, general).await.unwrap());
+    let opened = channels::make_whole_board(&pool, board, general).await.unwrap().unwrap();
     let found = channels::find(&pool, board, general).await.unwrap().unwrap();
     assert_eq!(found.members, None);
+    assert_eq!(opened, found, "it returns the channel as it is now");
     assert!(channels::visible(&pool, general, priya.id).await.unwrap());
-    assert!(!channels::make_whole_board(&pool, board, general).await.unwrap());
+    assert!(channels::make_whole_board(&pool, board, general).await.unwrap().is_none());
 
     // A chat stays a chat.
     let chat = channels::create_members_only(&pool, board, "", maya.id, &[jonah.id], true).await.unwrap();
-    assert!(!channels::make_whole_board(&pool, board, chat.id).await.unwrap());
+    assert!(channels::make_whole_board(&pool, board, chat.id).await.unwrap().is_none());
 }

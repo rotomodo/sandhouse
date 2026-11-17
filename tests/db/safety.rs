@@ -1,12 +1,12 @@
 //! `db::blocks` and `db::reports`: blocking, reporting and suspending, and
 //! what they hide.
 
+use backend::db::{self, posts::PostFilter};
 use models::{
     friend::Friendship,
     post::PostKind,
     safety::{ReportReason, ReportStatus, ReportTarget},
 };
-use backend::db::{self, posts::PostFilter};
 use sqlx::PgPool;
 
 use crate::{post, user};
@@ -151,10 +151,39 @@ async fn suspending_hides_the_account_and_ends_its_sessions(pool: PgPool) {
 #[sqlx::test]
 async fn admins_cant_be_suspended(pool: PgPool) {
     let admin = user(&pool, "boss").await;
-    sqlx::query("UPDATE users SET is_superuser = true WHERE id = $1")
-        .bind(admin.id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query("UPDATE users SET is_superuser = true WHERE id = $1").bind(admin.id).execute(&pool).await.unwrap();
     assert!(!db::reports::suspend(&pool, admin.id).await.unwrap());
+}
+
+/// Maya reports `id`; the report's id.
+async fn reported(pool: &PgPool, reporter: uuid::Uuid, kind: ReportTarget, id: uuid::Uuid) -> uuid::Uuid {
+    let target = db::reports::target(pool, reporter, kind, id).await.unwrap().unwrap();
+    db::reports::create(pool, reporter, kind, id, &target, ReportReason::Spam, None).await.unwrap();
+    let open = db::reports::open(pool, 50).await.unwrap();
+    open.into_iter().find(|report| report.target_id == id).unwrap().id
+}
+
+#[sqlx::test]
+async fn acting_on_a_report_removes_or_suspends_and_closes_it_at_once(pool: PgPool) {
+    use db::reports::Suspension;
+
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let admin = user(&pool, "admin").await;
+    let spam = post(&pool, jonah.id, PostKind::Other, "Buy followers").await;
+
+    let on_post = reported(&pool, maya.id, ReportTarget::Post, spam).await;
+    assert_eq!(db::reports::remove_reported(&pool, on_post, admin.id).await.unwrap(), Some(ReportTarget::Post));
+    assert!(db::posts::find(&pool, None, spam).await.unwrap().is_none());
+    assert!(db::reports::open(&pool, 50).await.unwrap().is_empty());
+    assert_eq!(db::reports::remove_reported(&pool, uuid::Uuid::new_v4(), admin.id).await.unwrap(), None);
+
+    let on_jonah = reported(&pool, maya.id, ReportTarget::User, jonah.id).await;
+    let suspended = db::reports::suspend_reported(&pool, on_jonah, admin.id).await.unwrap();
+    assert_eq!(suspended, Suspension::Suspended(jonah.id));
+    assert!(db::reports::open(&pool, 50).await.unwrap().is_empty());
+    let again = db::reports::suspend_reported(&pool, on_jonah, admin.id).await.unwrap();
+    assert_eq!(again, Suspension::Unchanged, "already suspended");
+    let missing = db::reports::suspend_reported(&pool, uuid::Uuid::new_v4(), admin.id).await.unwrap();
+    assert_eq!(missing, Suspension::NoReport);
 }

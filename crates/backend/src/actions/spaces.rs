@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{ActionResult, Actor, Found, Need, invalid};
 use crate::db::{self, spaces::Holder};
 use models::{
-    board::Permission,
+    board::{Access, Permission},
     space::{Space, SpaceKind, Visibility, clean_emoji},
 };
 
@@ -25,16 +25,33 @@ pub async fn create(
     emoji: Option<String>,
     private: bool,
 ) -> ActionResult<Space> {
+    let to = if private { Visibility::Private } else { Visibility::Board };
+    create_as(actor, board, kind, title, emoji, to).await
+}
+
+/// `create`, seen by `to` from the start. It's made private, or for chosen
+/// members private and then theirs, so any member may add one of those;
+/// shared with the board (or public), as `set_visibility` would allow.
+pub async fn create_as(
+    actor: &Actor<'_>,
+    board: Uuid,
+    kind: SpaceKind,
+    title: &str,
+    emoji: Option<String>,
+    to: Visibility,
+) -> ActionResult<Space> {
     actor.require_verified()?;
+    let private = !matches!(to, Visibility::Board | Visibility::Public);
     let access = actor.reach(board).await?;
-    actor.allow(access, Need::Write(Permission::Spaces), private)?;
+    actor.allow(access.clone(), Need::Write(Permission::Spaces), private)?;
     let db = &actor.state.db;
     let title = match title.trim() {
         "" => kind.default_title(&db::spaces::list(db, board, actor.user).await?),
         typed => typed.to_owned(),
     };
     let (title, emoji) = checked(&title, emoji)?;
-    // One transaction: a wiki comes with its home page, or not at all.
+    // One transaction: a wiki comes with its home page, and who sees it is
+    // set, or nothing's made at all.
     let mut tx = db.begin().await?;
     let mut space = db::spaces::create(&mut *tx, board, kind, &title, emoji.as_deref(), actor.user, private).await?;
     if kind == SpaceKind::Wiki
@@ -43,6 +60,12 @@ pub async fn create(
         && db::spaces::set_home(&mut *tx, board, space.id, Some(page)).await?
     {
         space.home_page = Some(page);
+    }
+    let (to, changed) = visibility_change(actor, access, &space, to)?;
+    if changed {
+        let gone = || actor.say("no such space", "that space is gone");
+        db::spaces::set_visibility(&mut *tx, board, space.id, &to, actor.user).await?.found(gone())?;
+        space = db::spaces::find(&mut *tx, board, space.id).await?.found(gone())?.0;
     }
     tx.commit().await?;
     Ok(space)
@@ -105,6 +128,66 @@ pub async fn set_visibility(actor: &Actor<'_>, board: Uuid, space: Uuid, to: Vis
     let Some((found, None)) = db::spaces::find(db, board, space).await? else {
         return Err(super::ActionError::NotFound(gone()));
     };
+    let (to, changed) = visibility_change(actor, access, &found, to)?;
+    if !changed {
+        return Ok(to);
+    }
+    db::spaces::set_visibility(db, board, space, &to, actor.user).await?.found(gone())?;
+    tracing::info!(board = %board, space = %space, visibility = to.label(), "changed who can see a space");
+    Ok(to)
+}
+
+/// The space dialog's Save: a new title and emoji (`update`) and who sees
+/// it (`set_visibility`), in one transaction, each checked as on its own,
+/// the change of title against how the space is now. Made private, though,
+/// it's the caller's own (only whoever added it may), so theirs to rename
+/// whatever their role.
+pub async fn save(
+    actor: &Actor<'_>,
+    board: Uuid,
+    space: Uuid,
+    title: &str,
+    emoji: Option<String>,
+    to: Visibility,
+) -> ActionResult<Visibility> {
+    let access = actor.within(board, Holder::Space(space), Need::Read).await?;
+    let db = &actor.state.db;
+    let gone = || actor.say("no such space, or it's in the trash", "that space is gone or in the trash");
+    let Some((found, None)) = db::spaces::find(db, board, space).await? else {
+        return Err(super::ActionError::NotFound(gone()));
+    };
+    let (to, changed) = visibility_change(actor, access, &found, to)?;
+    let (title, emoji) = checked(title, emoji)?;
+    let renamed = title != found.title || emoji != found.emoji;
+    if renamed && !(changed && to == Visibility::Private) {
+        actor.within(board, Holder::Space(space), Need::Write(Permission::Spaces)).await?;
+    }
+    if !renamed && !changed {
+        return Ok(to);
+    }
+    let mut tx = db.begin().await?;
+    if renamed {
+        db::spaces::update(&mut *tx, board, space, &title, emoji.as_deref()).await?.found(gone())?;
+    }
+    if changed {
+        db::spaces::set_visibility(&mut *tx, board, space, &to, actor.user).await?.found(gone())?;
+    }
+    tx.commit().await?;
+    if changed {
+        tracing::info!(board = %board, space = %space, visibility = to.label(), "changed who can see a space");
+    }
+    Ok(to)
+}
+
+/// What `found` would be seen by (`to`, chosen members made a list with
+/// the caller on it, each once) and whether that's a change, if the caller
+/// (with `access` on its board) may make it: `set_visibility`'s rules.
+fn visibility_change(
+    actor: &Actor<'_>,
+    access: Access,
+    found: &Space,
+    to: Visibility,
+) -> ActionResult<(Visibility, bool)> {
     let was = found.visibility();
     let to = match to {
         Visibility::Members(mut members) => {
@@ -119,7 +202,7 @@ pub async fn set_visibility(actor: &Actor<'_>, board: Uuid, space: Uuid, to: Vis
         to => to,
     };
     if was == to {
-        return Ok(to);
+        return Ok((to, false));
     }
     let creator = found.created_by == Some(actor.user);
     let mut needs = Vec::new();
@@ -149,9 +232,7 @@ pub async fn set_visibility(actor: &Actor<'_>, board: Uuid, space: Uuid, to: Vis
     for need in needs {
         actor.allow(access.clone(), Need::Write(need), false)?;
     }
-    db::spaces::set_visibility(db, board, space, &to, actor.user).await?.found(gone())?;
-    tracing::info!(board = %board, space = %space, visibility = to.label(), "changed who can see a space");
-    Ok(to)
+    Ok((to, true))
 }
 
 /// Moves a space just before space `before`, or last.

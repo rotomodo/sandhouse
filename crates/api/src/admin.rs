@@ -10,11 +10,16 @@ use uuid::Uuid;
 use models::{safety::ReportView, user::PublicUser};
 
 #[cfg(feature = "server")]
-use models::safety::ReportStatus;
-#[cfg(feature = "server")]
-use backend::{auth::session::CurrentUser, db, error::{Found, OrInternal}, state::AppState};
-#[cfg(feature = "server")]
 use axum::Extension;
+#[cfg(feature = "server")]
+use backend::{
+    auth::session::CurrentUser,
+    db::{self, reports::Suspension},
+    error::{Found, OrInternal, bad_request},
+    state::AppState,
+};
+#[cfg(feature = "server")]
+use models::safety::ReportStatus;
 
 /// Open reports shown at once; the oldest come first.
 pub const REPORTS_PAGE: i64 = 100;
@@ -42,10 +47,8 @@ pub async fn dismiss_report(id: Uuid) -> Result<(), HttpError> {
 #[post("/api/admin/reports/{id}/remove", user: CurrentUser, state: Extension<AppState>)]
 pub async fn remove_reported(id: Uuid) -> Result<(), HttpError> {
     ensure_admin(&user)?;
-    let report = db::reports::find(&state.db, id).await.found_or("no such report")?;
-    db::reports::remove_content(&state.db, report.target_kind, report.target_id).await.or_internal()?;
-    db::reports::resolve(&state.db, id, ReportStatus::Actioned, user.0.id).await.or_internal()?;
-    tracing::info!(admin = %user.0.id, report = %id, kind = ?report.target_kind, "removed reported content");
+    let kind = db::reports::remove_reported(&state.db, id, user.0.id).await.found_or("no such report")?;
+    tracing::info!(admin = %user.0.id, report = %id, ?kind, "removed reported content");
     Ok(())
 }
 
@@ -55,13 +58,15 @@ pub async fn remove_reported(id: Uuid) -> Result<(), HttpError> {
 #[post("/api/admin/reports/{id}/suspend", user: CurrentUser, state: Extension<AppState>)]
 pub async fn suspend_reported(id: Uuid) -> Result<(), HttpError> {
     ensure_admin(&user)?;
-    let report = db::reports::find(&state.db, id).await.found_or("no such report")?;
-    let subject = report.subject_id.or_not_found("that account is already gone")?;
-    let suspended = db::reports::suspend(&state.db, subject).await.or_internal()?;
-    suspended.or_bad_request("that account is already suspended, or is an admin")?;
-    db::reports::resolve(&state.db, id, ReportStatus::Actioned, user.0.id).await.or_internal()?;
-    tracing::warn!(admin = %user.0.id, user_id = %subject, report = %id, "suspended an account");
-    Ok(())
+    match db::reports::suspend_reported(&state.db, id, user.0.id).await.or_internal()? {
+        Suspension::NoReport => Err(HttpError::new(StatusCode::NOT_FOUND, "no such report")),
+        Suspension::NoAccount => Err(HttpError::new(StatusCode::NOT_FOUND, "that account is already gone")),
+        Suspension::Unchanged => Err(bad_request("that account is already suspended, or is an admin".into())),
+        Suspension::Suspended(subject) => {
+            tracing::warn!(admin = %user.0.id, user_id = %subject, report = %id, "suspended an account");
+            Ok(())
+        }
+    }
 }
 
 /// Suspended accounts, most recent first; `None` for non-admins.

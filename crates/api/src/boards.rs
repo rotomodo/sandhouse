@@ -25,14 +25,13 @@ use axum::Extension;
 use backend::{
     actions::{Actor, Need},
     auth::session::{BoardUser, CurrentUser, MaybeBoardUser},
-    db,
+    db::{self, boards::Joining},
     error::{Found, OrInternal, bad_request},
     state::AppState,
 };
 #[cfg(feature = "server")]
 use models::{
-    board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, validate_description, validate_name},
-    inbox::NoticeKind,
+    board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, clean_description, clean_name},
     post::POST_IMAGE_MAX_BYTES,
 };
 
@@ -50,8 +49,7 @@ pub async fn my_boards() -> Result<Option<MyBoards>, HttpError> {
 #[post("/api/boards", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_board(name: String) -> Result<Uuid, HttpError> {
     user.require_verified()?;
-    let name = name.trim();
-    validate_name(name).map_err(bad_request)?;
+    let name = clean_name(&name).map_err(bad_request)?;
     db::boards::create(&state.db, user.0.id, name).await.or_internal()
 }
 
@@ -105,34 +103,11 @@ pub async fn board_members(id: Uuid, order: MemberOrder, offset: i64) -> Result<
 #[post("/api/boards/{id}/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
     user.require_verified()?;
-    let membership = db::boards::membership(&state.db, id, user.0.id).await.found_or("no such board")?;
-    match membership {
-        Membership::None => {
-            let blocked = db::blocks::with_board_owner(&state.db, id, user.0.id).await.or_internal()?;
-            (!blocked).or_forbidden("you can't join this board")?;
-            if let Some(inviter) = db::boards::accept_invite(&state.db, id, user.0.id).await.or_internal()? {
-                joined(&state, id, user.0.id, inviter).await?;
-                return Ok(Membership::Member);
-            }
-            let policy = db::boards::join_policy(&state.db, id).await.found_or("no such board")?;
-            match policy {
-                JoinPolicy::Invite => return Err(HttpError::new(StatusCode::FORBIDDEN, "this board is invite only")),
-                JoinPolicy::Open => {
-                    db::boards::join_open(&state.db, id, user.0.id)
-                        .await
-                        .or_internal()?
-                        .or_forbidden("you can't join this board")?;
-                    joined(&state, id, user.0.id, None).await?;
-                    return Ok(Membership::Member);
-                }
-                JoinPolicy::Request => {}
-            }
-            if db::boards::request(&state.db, id, user.0.id).await.or_internal()? {
-                db::inbox::notify_managers(&state.db, id, NoticeKind::JoinRequest, user.0.id).await.or_internal()?;
-            }
-            Ok(Membership::Requested)
-        }
-        already => Ok(already),
+    match db::boards::join(&state.db, id, user.0.id).await.or_internal()? {
+        Joining::Now(membership) => Ok(membership),
+        Joining::NoBoard => Err(HttpError::new(StatusCode::NOT_FOUND, "no such board")),
+        Joining::InviteOnly => Err(HttpError::new(StatusCode::FORBIDDEN, "this board is invite only")),
+        Joining::Blocked | Joining::Refused => Err(HttpError::new(StatusCode::FORBIDDEN, "you can't join this board")),
     }
 }
 
@@ -141,8 +116,7 @@ pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
 pub async fn leave_board(id: Uuid) -> Result<Membership, HttpError> {
     let membership = db::boards::membership(&state.db, id, user.0.id).await.found_or("no such board")?;
     (membership != Membership::Owner).or_bad_request("you own this board")?;
-    db::boards::withdraw(&state.db, id, user.0.id).await.or_internal()?;
-    db::inbox::forget_request(&state.db, id, user.0.id).await.or_internal()?;
+    db::boards::leave(&state.db, id, user.0.id).await.or_internal()?;
     Ok(Membership::None)
 }
 
@@ -155,36 +129,20 @@ pub async fn invite_to_board(id: Uuid, member: Uuid) -> Result<Invited, HttpErro
     db::users::find_by_id(&state.db, member).await.found_or("no such user")?;
     ensure_not_blocked(&state, user.0.id, member).await?;
     ensure_can(&state, id, user.0.id, Permission::Invite).await?;
-    let invited = db::boards::invite(&state.db, id, user.0.id, member).await.found_or("no such board of yours")?;
-    if invited == Invited::Sent {
-        db::inbox::notify(&state.db, &[member], NoticeKind::BoardInvite, id, user.0.id, None).await.or_internal()?;
-    }
-    Ok(invited)
+    db::boards::invite_and_tell(&state.db, id, user.0.id, member).await.found_or("no such board of yours")
 }
 
 /// Takes up an invite onto the board: you're on it.
 #[post("/api/boards/{id}/invite/accept", user: CurrentUser, state: Extension<AppState>)]
 pub async fn accept_invite(id: Uuid) -> Result<(), HttpError> {
-    let inviter = db::boards::accept_invite(&state.db, id, user.0.id).await.found_or("no invite onto that board")?;
-    joined(&state, id, user.0.id, inviter).await
+    let taken = db::boards::take_invite(&state.db, id, user.0.id).await.or_internal()?;
+    taken.or_not_found("no invite onto that board")
 }
 
 /// Turns an invite down. They aren't told.
 #[post("/api/boards/{id}/invite/decline", user: CurrentUser, state: Extension<AppState>)]
 pub async fn decline_invite(id: Uuid) -> Result<(), HttpError> {
     db::boards::decline_invite(&state.db, id, user.0.id).await.found_or("no invite onto that board")
-}
-
-/// Tells the board's owner `member` joined, and whoever invited them if
-/// that was someone else.
-#[cfg(feature = "server")]
-async fn joined(state: &AppState, board: Uuid, member: Uuid, inviter: Option<Uuid>) -> Result<(), HttpError> {
-    db::inbox::notify_owner(&state.db, board, NoticeKind::MemberJoined, member).await.or_internal()?;
-    let owner = db::boards::owner(&state.db, board).await.or_internal()?;
-    if let Some(inviter) = inviter.filter(|inviter| Some(*inviter) != owner && *inviter != member) {
-        db::inbox::notify(&state.db, &[inviter], NoticeKind::MemberJoined, board, member, None).await.or_internal()?;
-    }
-    Ok(())
 }
 
 /// Lets `member` in, in the board's default role.
@@ -335,9 +293,8 @@ fn role_written(written: db::boards::RoleWrite) -> Result<Uuid, HttpError> {
 #[post("/api/boards/{id}/profile", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_board_profile(id: Uuid, name: String, description: String) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
-    let (name, description) = (name.trim(), description.trim());
-    validate_name(name).map_err(bad_request)?;
-    validate_description(description).map_err(bad_request)?;
+    let name = clean_name(&name).map_err(bad_request)?;
+    let description = clean_description(&description).map_err(bad_request)?;
     db::boards::set_profile(&state.db, id, name, description).await.found_or("no such board")
 }
 
@@ -430,7 +387,7 @@ pub async fn delete_board(id: Uuid, confirm_name: String) -> Result<(), HttpErro
     let mine = ensure_member(&state, id, user.0.id).await?;
     mine.is_owner().or_forbidden("only the board's owner can delete it")?;
     let board = db::boards::find(&state.db, Some(user.0.id), id).await.found_or("no such board")?;
-    (confirm_name.trim() == board.name).or_bad_request("type the board's name exactly to delete it")?;
+    board.is_named(&confirm_name).or_bad_request("type the board's name exactly to delete it")?;
     db::boards::delete(&state.db, id, user.0.id).await.found_or("no such board of yours")?;
     tracing::info!(board = %id, owner = %user.0.id, "deleted a board");
     Ok(())

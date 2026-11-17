@@ -235,16 +235,35 @@ pub struct Linked {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Preview {
     /// Its opening words (`wiki::excerpt`, at most `EXCERPT_CHARS`).
-    Page { excerpt: String },
-    WorkItem { state: WorkItemState, priority: Priority, assignee: Option<String> },
+    Page {
+        excerpt: String,
+    },
+    WorkItem {
+        state: WorkItemState,
+        priority: Priority,
+        assignee: Option<String>,
+    },
     /// The whole drawing.
-    Diagram { doc: DiagramDoc },
+    Diagram {
+        doc: DiagramDoc,
+    },
     /// Its first slide, and how many there are.
-    Slides { theme: SlideTheme, first: Option<Slide>, slides: usize },
-    Deck { description: String, cards: i64 },
+    Slides {
+        theme: SlideTheme,
+        first: Option<Slide>,
+        slides: usize,
+    },
+    Deck {
+        description: String,
+        cards: i64,
+    },
     /// Its abstract (or opening words), its files, and whether it's been
     /// compiled.
-    Latex { excerpt: String, files: i64, compiled: bool },
+    Latex {
+        excerpt: String,
+        files: i64,
+        compiled: bool,
+    },
 }
 
 /// How much of a page an embed shows.
@@ -313,10 +332,25 @@ pub const MAX_REFS: usize = 200;
 /// What a search for something to link to finds at most.
 pub const MAX_FOUND: usize = 12;
 
+/// The longest search for something to link to, in characters.
+pub const MAX_QUERY: usize = 100;
+
+/// A search for something to link to as typed: trimmed, and cut to
+/// `MAX_QUERY` characters.
+pub fn clean_query(query: &str) -> String {
+    query.trim().chars().take(MAX_QUERY).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::slug::testing::*;
+
+    #[test]
+    fn link_searches_are_trimmed_and_cut() {
+        assert_eq!(clean_query("  notes "), "notes");
+        assert_eq!(clean_query(&"é".repeat(MAX_QUERY + 5)).chars().count(), MAX_QUERY);
+    }
 
     fn id(n: u128) -> Uuid {
         Uuid::from_u128(n)
@@ -366,7 +400,13 @@ mod tests {
     #[test]
     fn embeds_are_the_pictures() {
         let (a, b) = (ItemRef::new(ItemKind::Diagram, id(1)), ItemRef::new(ItemKind::Page, id(2)));
-        let text = format!("{}\n\nSee {} and {}.\n\n`{}`", a.embed_markdown(), b.markdown(), a.embed_markdown(), b.embed_markdown());
+        let text = format!(
+            "{}\n\nSee {} and {}.\n\n`{}`",
+            a.embed_markdown(),
+            b.markdown(),
+            a.embed_markdown(),
+            b.embed_markdown()
+        );
         assert_eq!(a.embed_markdown(), format!("![](item:diagram/{})", id(1)));
         assert_eq!(embeds_in(&text), [a]);
         assert_eq!(refs_in(&text), [a, b]);

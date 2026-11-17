@@ -46,6 +46,32 @@ async fn usernames_are_unique_ignoring_case(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_profile_saves_its_name_and_bio_together_or_not_at_all(pool: PgPool) {
+    use db::users::About;
+
+    user(&pool, "maya").await;
+    let other = without_username(&pool, "other@test.invalid").await;
+    let links = vec!["https://github.com/other".to_owned()];
+    let domains = vec!["github.com".to_owned()];
+    let about = || About { bio: Some("Draws."), links: &links, domains: &domains };
+
+    // The name's taken: the bio isn't saved either.
+    let taken = db::users::save_profile(&pool, other.id, Some("Maya"), Some(about())).await.unwrap();
+    assert!(taken.is_none());
+    let unchanged = db::users::find_by_id(&pool, other.id).await.unwrap().unwrap();
+    assert_eq!((unchanged.username, unchanged.bio), (None, None));
+
+    let saved = db::users::save_profile(&pool, other.id, Some("ines"), Some(about())).await.unwrap().unwrap();
+    assert_eq!((saved.username.as_deref(), saved.bio.as_deref()), (Some("ines"), Some("Draws.")));
+    assert_eq!(saved.social_links, links);
+    let just_bio = About { bio: None, links: &[], domains: &[] };
+    let saved = db::users::save_profile(&pool, other.id, None, Some(just_bio)).await.unwrap().unwrap();
+    assert_eq!((saved.username.as_deref(), saved.bio), (Some("ines"), None));
+    let nothing = db::users::save_profile(&pool, other.id, None, None).await.unwrap().unwrap();
+    assert_eq!(nothing.id, other.id);
+}
+
+#[sqlx::test]
 async fn saving_a_profile_stores_it_and_lists_its_sites(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let links = vec!["https://github.com/maya".to_owned(), "https://maya.itch.io".to_owned()];

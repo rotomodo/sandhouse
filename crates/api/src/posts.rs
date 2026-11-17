@@ -13,18 +13,11 @@ use models::{
 #[cfg(feature = "server")]
 use crate::safety::ensure_not_blocked;
 #[cfg(feature = "server")]
-use models::{
-    board::Permission,
-    post::{POST_IMAGE_HOURLY_LIMIT, POST_IMAGE_MAX_BYTES, POST_IMAGE_SIDE, post_image_url},
-};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     auth::session::{CurrentUser, MaybeUser},
-    db::{
-        self,
-        embeddings::NearestFilter,
-        posts::PostFilter,
-    },
+    db::{self, embeddings::NearestFilter, posts::PostFilter},
     discovery,
     embed::{self, MODEL_ID},
     error::{Found, OrInternal, bad_request},
@@ -32,7 +25,10 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::{
+    board::Permission,
+    post::{POST_IMAGE_HOURLY_LIMIT, POST_IMAGE_MAX_BYTES, POST_IMAGE_SIDE, post_image_url},
+};
 
 /// Posts per page of `list_posts`.
 pub const PAGE_SIZE: i64 = 20;
@@ -54,12 +50,7 @@ pub async fn list_posts(
     author: Option<Uuid>,
     before: Option<DateTime<Utc>>,
 ) -> Result<Vec<Post>, HttpError> {
-    let filter = PostFilter {
-        kind,
-        text: text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()),
-        author,
-        before,
-    };
+    let filter = PostFilter { kind, text: text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()), author, before };
     let viewer = user.0.map(|u| u.id);
     match &filter.text {
         Some(text) if author.is_none() && before.is_none() => search(&state, viewer, text, kind).await,
@@ -69,7 +60,12 @@ pub async fn list_posts(
 
 /// Hybrid search: keyword ranking and vector ranking, fused.
 #[cfg(feature = "server")]
-async fn search(state: &AppState, viewer: Option<Uuid>, text: &str, kind: Option<PostKind>) -> Result<Vec<Post>, HttpError> {
+async fn search(
+    state: &AppState,
+    viewer: Option<Uuid>,
+    text: &str,
+    kind: Option<PostKind>,
+) -> Result<Vec<Post>, HttpError> {
     // See `discovery::matches`. Measured on the seed posts: hits about what
     // was searched for sat 0.54-0.68 from the query, unrelated ones
     // 0.70-0.80, and gibberish's best hit at 0.74. Worth re-checking once
@@ -126,7 +122,8 @@ pub async fn recommended_posts() -> Result<RecommendedPosts, HttpError> {
     };
     if let Some(query) = query {
         let filter = NearestFilter { exclude_author: Some(me), ..Default::default() };
-        let hits = db::embeddings::nearest_posts(&state.db, MODEL_ID, &query, &filter, PAGE_SIZE).await.or_internal()?;
+        let hits =
+            db::embeddings::nearest_posts(&state.db, MODEL_ID, &query, &filter, PAGE_SIZE).await.or_internal()?;
         let ids: Vec<Uuid> = hits.into_iter().map(|(id, _)| id).collect();
         let posts = db::posts::find_many(&state.db, Some(me), &ids).await.or_internal()?;
         // None embedded yet (or all blocked): fall through to the newest.
@@ -158,9 +155,7 @@ pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Po
         let public = db::boards::is_public(&state.db, board).await.found_or("no such board")?;
         public.or_bad_request("a private board can't be posted about; make it public first")?;
     }
-    let id = db::posts::create(&state.db, user.0.id, &input, board).await.or_internal()?;
-    let post = db::posts::find(&state.db, Some(user.0.id), id).await.or_internal()?;
-    post.or_internal_server_error("post vanished after insert")
+    db::posts::publish(&state.db, user.0.id, &input, board).await.or_internal()
 }
 
 /// Uploads a picture for a post being written, and returns the URL to put in
@@ -203,8 +198,7 @@ pub async fn list_comments(id: Uuid) -> Result<Vec<Comment>, HttpError> {
 #[post("/api/posts/{id}/comments", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
     user.require_verified()?;
-    let body = body.trim();
-    Comment::validate_body(body).map_err(bad_request)?;
+    let body = Comment::clean_body(&body).map_err(bad_request)?;
     let (author, _) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     ensure_not_blocked(&state, user.0.id, author).await?;
     db::comments::create(&state.db, id, user.0.id, body).await.or_internal()

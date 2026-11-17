@@ -125,6 +125,43 @@ impl Channel {
         check_len(name, Self::MAX_NAME, "the channel's name")?;
         check_text(name, "channel name")
     }
+
+    /// Checks who's chosen for a members-only channel (beside whoever
+    /// chooses): not too many.
+    pub fn validate_members(members: &[Uuid]) -> Result<(), String> {
+        if members.len() > Self::MAX_MEMBERS {
+            return Err("that's too many members for one channel".into());
+        }
+        Ok(())
+    }
+
+    /// Who a new chat `me` starts is with: `members` without `me`, each
+    /// once. There must be someone, and room for `me` too.
+    pub fn chat_members(me: Uuid, members: Vec<Uuid>) -> Result<Vec<Uuid>, String> {
+        let mut members: Vec<Uuid> = members.into_iter().filter(|member| *member != me).collect();
+        members.sort_unstable();
+        members.dedup();
+        if members.is_empty() {
+            return Err("choose who to chat with".into());
+        }
+        // `<`, not `<=`: the starter joins too, and isn't in `members`.
+        if members.len() >= Self::MAX_MEMBERS {
+            return Err(Self::too_many_in_chat());
+        }
+        Ok(members)
+    }
+
+    /// Checks adding `adding` people to a chat `already` this many are in.
+    pub fn validate_chat_growth(already: usize, adding: usize) -> Result<(), String> {
+        if already + adding > Self::MAX_MEMBERS {
+            return Err(Self::too_many_in_chat());
+        }
+        Ok(())
+    }
+
+    fn too_many_in_chat() -> String {
+        "that's too many people for one chat".into()
+    }
 }
 
 /// A message in a text channel.
@@ -542,6 +579,17 @@ fn link_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_is_with_others_once_each() {
+        let (me, ana, ben) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        assert_eq!(Channel::chat_members(me, vec![ben, me, ana, ben]), Ok(vec![ana, ben]));
+        assert!(Channel::chat_members(me, vec![me]).is_err(), "nobody else");
+        let crowd: Vec<Uuid> = (10..10 + Channel::MAX_MEMBERS as u128).map(Uuid::from_u128).collect();
+        assert!(Channel::chat_members(me, crowd).is_err(), "no room for the starter");
+        assert!(Channel::validate_chat_growth(Channel::MAX_MEMBERS - 1, 1).is_ok());
+        assert!(Channel::validate_chat_growth(Channel::MAX_MEMBERS, 1).is_err());
+    }
 
     fn message(body: &str) -> ChannelMessage {
         ChannelMessage {

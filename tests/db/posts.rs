@@ -1,7 +1,7 @@
 //! `db::posts`: what the feed and profiles list, and who can change a post.
 
-use models::post::{PostInput, PostKind, PostStatus};
 use backend::db::{self, posts::PostFilter};
+use models::post::{PostInput, PostKind, PostStatus};
 use sqlx::PgPool;
 
 use crate::{post, post_input, user};
@@ -60,7 +60,10 @@ async fn keyword_ranking_puts_the_best_match_first_and_skips_closed_posts(pool: 
     let focused = db::posts::create(
         &pool,
         maya.id,
-        &PostInput { body: "A concept album about rivers, and an album tour after.".into(), ..post_input(PostKind::Music, "Album recording") },
+        &PostInput {
+            body: "A concept album about rivers, and an album tour after.".into(),
+            ..post_input(PostKind::Music, "Album recording")
+        },
         None,
     )
     .await
@@ -98,6 +101,15 @@ async fn only_the_author_can_change_a_post(pool: PgPool) {
 
     let post = db::posts::find(&pool, None, id).await.unwrap().unwrap();
     assert_eq!(post.status, PostStatus::Open);
+}
+
+#[sqlx::test]
+async fn writing_a_post_returns_it_as_its_author_sees_it(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+
+    let made = db::posts::publish(&pool, maya.id, &post_input(PostKind::Game, "Co-op puzzler"), None).await.unwrap();
+    assert!(made.mine && made.title == "Co-op puzzler");
+    assert_eq!(Some(&made), db::posts::find(&pool, Some(maya.id), made.id).await.unwrap().as_ref());
 }
 
 #[sqlx::test]

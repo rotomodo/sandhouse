@@ -26,3 +26,31 @@ pub struct PushFeed {
     /// Oldest first.
     pub notices: Vec<PushNotice>,
 }
+
+/// An iOS device token (APNs', in hex) as kept: trimmed and lowercased.
+pub fn normalize_device_token(token: &str) -> String {
+    token.trim().to_ascii_lowercase()
+}
+
+/// Checks a token that's been through `normalize_device_token`: hex, and
+/// a plausible length (32 bytes today; Apple says not to count on it).
+pub fn validate_device_token(token: &str) -> Result<(), String> {
+    if !(32..=200).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("that isn't a device token".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_tokens_are_hex_of_a_plausible_length() {
+        let token = normalize_device_token(&format!("  {}  ", "AB".repeat(32)));
+        assert_eq!(token, "ab".repeat(32));
+        assert!(validate_device_token(&token).is_ok());
+        assert!(validate_device_token("ab12").is_err(), "too short");
+        assert!(validate_device_token(&"zz".repeat(32)).is_err(), "not hex");
+    }
+}
