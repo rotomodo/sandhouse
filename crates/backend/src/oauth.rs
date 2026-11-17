@@ -30,7 +30,7 @@
 //! Not yet: Client ID Metadata Documents, where the client_id is a URL we'd
 //! fetch; clients fall back to registering when we don't advertise them.
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap, fmt::Display};
 
 use axum::{
     Form, Router,
@@ -166,55 +166,46 @@ struct Registration {
     response_types: Option<Vec<String>>,
 }
 
-async fn register(State(state): State<AppState>, body: Bytes) -> Response {
-    let refuse = |error: &str, description: &str| {
-        no_store(StatusCode::BAD_REQUEST, json!({ "error": error, "error_description": description }))
-    };
+async fn register(State(state): State<AppState>, body: Bytes) -> Result<Response, OAuthError> {
     let Ok(input) = serde_json::from_slice::<Registration>(&body) else {
-        return refuse("invalid_client_metadata", "expected a JSON object with redirect_uris");
+        return Err(OAuthError::bad("invalid_client_metadata", "expected a JSON object with redirect_uris"));
     };
     if input.redirect_uris.is_empty() || input.redirect_uris.len() > 10 {
-        return refuse("invalid_redirect_uri", "give between 1 and 10 redirect_uris");
+        return Err(OAuthError::bad("invalid_redirect_uri", "give between 1 and 10 redirect_uris"));
     }
     for uri in &input.redirect_uris {
-        if let Err(why) = check_redirect_uri(uri) {
-            return refuse("invalid_redirect_uri", &format!("{uri}: {why}"));
-        }
+        check_redirect_uri(uri).map_err(|why| OAuthError::bad("invalid_redirect_uri", format!("{uri}: {why}")))?;
     }
     let grants_ok =
         input.grant_types.iter().flatten().all(|grant| grant == "authorization_code" || grant == "refresh_token");
     let responses_ok = input.response_types.iter().flatten().all(|kind| kind == "code");
     if !grants_ok || !responses_ok {
-        return refuse(
+        return Err(OAuthError::bad(
             "invalid_client_metadata",
             "only the authorization_code and refresh_token grants, and the code response type, are supported",
-        );
+        ));
     }
-    let allowed = match db::rate_limits::allow(&state.db, "oauth_register", "", REGISTRATIONS_PER_HOUR).await {
-        Ok(allowed) => allowed,
-        Err(err) => {
-            tracing::error!("checking the OAuth registration limit: {err}");
-            return server_error();
-        }
-    };
+    let allowed = db::rate_limits::allow(&state.db, "oauth_register", "", REGISTRATIONS_PER_HOUR)
+        .await
+        .or_server("checking the OAuth registration limit")?;
     if !allowed {
-        return no_store(
+        return Err(OAuthError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            json!({ "error": "temporarily_unavailable", "error_description": "too many new apps this hour; try again later" }),
-        );
+            "temporarily_unavailable",
+            "too many new apps this hour; try again later",
+        ));
     }
 
     let name = clean_name(input.client_name.as_deref().unwrap_or_default());
     let (random, _) = new_token();
     let client_id = format!("{CLIENT_PREFIX}{random}");
-    if let Err(err) = db::oauth::register_client(&state.db, &client_id, &name, &input.redirect_uris).await {
-        tracing::error!("registering an OAuth client: {err}");
-        return server_error();
-    }
+    db::oauth::register_client(&state.db, &client_id, &name, &input.redirect_uris)
+        .await
+        .or_server("registering an OAuth client")?;
     tracing::info!(%client_id, client_name = %name, "registered an OAuth client");
     // Whatever way it asked to authenticate, it's a public client: say so,
     // and it sends no secret.
-    no_store(
+    Ok(no_store(
         StatusCode::CREATED,
         json!({
             "client_id": client_id,
@@ -225,7 +216,7 @@ async fn register(State(state): State<AppState>, body: Bytes) -> Response {
             "response_types": ["code"],
             "token_endpoint_auth_method": "none",
         }),
-    )
+    ))
 }
 
 /// An app's name as people will see it: no control characters, at most
@@ -318,10 +309,7 @@ async fn authorize(
                 "We don't know the app that sent you here. It may have been registered a while ago and removed; try removing SandHouse from the app and connecting it again.",
             );
         }
-        Err(err) => {
-            tracing::error!("looking up an OAuth client: {err}");
-            return error_page("Something went wrong on our side. Try again in a moment.");
-        }
+        Err(err) => return page_broken("looking up an OAuth client", err),
     };
     let redirect_uri = match params.redirect_uri.as_deref() {
         Some(given) if client.redirect_uris.iter().any(|registered| redirect_matches(registered, given)) => {
@@ -359,10 +347,9 @@ async fn authorize(
     }
     let canonical = resource(&state);
     if let Some(asked) = params.resource.as_deref()
-        && asked.trim_end_matches('/') != canonical
-        && asked.trim_end_matches('/') != state.public_url.as_str()
+        && !is_our_resource(asked, &canonical, &state)
     {
-        return back("invalid_target", "tokens here are only for this site's MCP server");
+        return back("invalid_target", NOT_OUR_RESOURCE);
     }
 
     let Some(user) = user.0 else {
@@ -456,10 +443,7 @@ async fn consent(
                 redirect_with(&answer.redirect_uri, &params, state.public_url.as_str())
             }
             Ok(None) => error_page("This sign-in has expired or was already answered. You can close this page."),
-            Err(err) => {
-                tracing::error!("denying an OAuth sign-in: {err}");
-                error_page("Something went wrong on our side. Try again in a moment.")
-            }
+            Err(err) => page_broken("denying an OAuth sign-in", err),
         };
     }
 
@@ -476,10 +460,7 @@ async fn consent(
         match db::boards::reached(&state.db, user.id, Some(&picked)).await {
             Ok(theirs) if theirs.len() == picked.len() => {}
             Ok(_) => return error_page("You can only pick boards you're on."),
-            Err(err) => {
-                tracing::error!("checking boards for an OAuth grant: {err}");
-                return error_page("Something went wrong on our side. Try again in a moment.");
-            }
+            Err(err) => return page_broken("checking boards for an OAuth grant", err),
         }
         Some(picked)
     } else {
@@ -497,122 +478,76 @@ async fn consent(
             redirect_with(&answer.redirect_uri, &params, state.public_url.as_str())
         }
         Ok(None) => error_page("This sign-in has expired or was already answered. Start again from the app."),
-        Err(err) => {
-            tracing::error!("approving an OAuth sign-in: {err}");
-            error_page("Something went wrong on our side. Try again in a moment.")
-        }
+        Err(err) => page_broken("approving an OAuth sign-in", err),
     }
 }
 
 // ---------------------------------------------------------------------------
 // Tokens
 
-async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Result<Response, OAuthError> {
     let form: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
     let field = |name: &str| form.get(name).map(String::as_str).filter(|value| !value.is_empty());
     // Public clients say who they are in the form; one that sends HTTP Basic
     // anyway is read from there (and its secret ignored: there isn't one).
     let client_id = field("client_id").map(str::to_owned).or_else(|| basic_client_id(&headers));
     let Some(client_id) = client_id else {
-        return token_error(StatusCode::UNAUTHORIZED, "invalid_client", "send your client_id");
+        return Err(OAuthError::new(StatusCode::UNAUTHORIZED, "invalid_client", "send your client_id"));
     };
 
     match field("grant_type") {
         Some("authorization_code") => {
             let (Some(code), Some(verifier)) = (field("code"), field("code_verifier")) else {
-                return token_error(StatusCode::BAD_REQUEST, "invalid_request", "send code and code_verifier");
+                return Err(OAuthError::invalid_request("send code and code_verifier"));
             };
-            let code = match db::oauth::redeem_code(&state.db, &hash_token(code)).await {
-                Ok(Redeemed::Fresh(code)) => code,
-                Ok(Redeemed::Reused) => {
-                    return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that code was already used");
-                }
-                Ok(Redeemed::Unknown) => {
-                    return token_error(
-                        StatusCode::BAD_REQUEST,
-                        "invalid_grant",
-                        "that code isn't valid or has expired",
-                    );
-                }
-                Err(err) => {
-                    tracing::error!("redeeming an OAuth code: {err}");
-                    return server_error();
-                }
+            let redeemed =
+                db::oauth::redeem_code(&state.db, &hash_token(code)).await.or_server("redeeming an OAuth code")?;
+            let code = match redeemed {
+                Redeemed::Fresh(code) => code,
+                Redeemed::Reused => return Err(OAuthError::invalid_grant("that code was already used")),
+                Redeemed::Unknown => return Err(OAuthError::invalid_grant("that code isn't valid or has expired")),
             };
             if code.client_id != client_id {
-                return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "that code was issued to another client");
+                return Err(OAuthError::invalid_grant("that code was issued to another client"));
             }
             if field("redirect_uri").is_some_and(|uri| uri != code.redirect_uri) {
-                return token_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_grant",
-                    "redirect_uri doesn't match the one the code was sent to",
-                );
+                return Err(OAuthError::invalid_grant("redirect_uri doesn't match the one the code was sent to"));
             }
             if !pkce_matches(verifier, &code.code_challenge) {
-                return token_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_grant",
-                    "code_verifier doesn't match the code_challenge",
-                );
+                return Err(OAuthError::invalid_grant("code_verifier doesn't match the code_challenge"));
             }
-            if field("resource").is_some_and(|asked| {
-                asked.trim_end_matches('/') != code.resource && asked.trim_end_matches('/') != state.public_url.as_str()
-            }) {
-                return token_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_target",
-                    "tokens here are only for this site's MCP server",
-                );
+            if field("resource").is_some_and(|asked| !is_our_resource(asked, &code.resource, &state)) {
+                return Err(OAuthError::bad("invalid_target", NOT_OUR_RESOURCE));
             }
-            let grant = match db::oauth::create_grant(&state.db, &code).await {
-                Ok(Some(grant)) => grant,
-                Ok(None) => {
-                    return token_error(
-                        StatusCode::BAD_REQUEST,
-                        "invalid_grant",
-                        "this account can't connect apps right now",
-                    );
-                }
-                Err(err) => {
-                    tracing::error!("making an OAuth grant: {err}");
-                    return server_error();
-                }
+            let Some(grant) = db::oauth::create_grant(&state.db, &code).await.or_server("making an OAuth grant")?
+            else {
+                return Err(OAuthError::invalid_grant("this account can't connect apps right now"));
             };
             tracing::info!(user_id = %code.user_id, %grant, client_id = %code.client_id, "connected an OAuth app");
             issue(&state, grant).await
         }
         Some("refresh_token") => {
             let Some(refresh) = field("refresh_token") else {
-                return token_error(StatusCode::BAD_REQUEST, "invalid_request", "send refresh_token");
+                return Err(OAuthError::invalid_request("send refresh_token"));
             };
-            match db::oauth::use_refresh_token(&state.db, &hash_token(refresh), &client_id).await {
-                Ok(Refreshed::Grant(grant)) => issue(&state, grant).await,
-                Ok(Refreshed::Reused) => token_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_grant",
-                    "that refresh token was already used; connect again",
-                ),
-                Ok(Refreshed::Invalid) => token_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_grant",
-                    "that refresh token isn't valid; connect again",
-                ),
-                Err(err) => {
-                    tracing::error!("using an OAuth refresh token: {err}");
-                    server_error()
+            match db::oauth::use_refresh_token(&state.db, &hash_token(refresh), &client_id)
+                .await
+                .or_server("using an OAuth refresh token")?
+            {
+                Refreshed::Grant(grant) => issue(&state, grant).await,
+                Refreshed::Reused => {
+                    Err(OAuthError::invalid_grant("that refresh token was already used; connect again"))
                 }
+                Refreshed::Invalid => Err(OAuthError::invalid_grant("that refresh token isn't valid; connect again")),
             }
         }
-        Some(_) => {
-            token_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", "use authorization_code or refresh_token")
-        }
-        None => token_error(StatusCode::BAD_REQUEST, "invalid_request", "send grant_type"),
+        Some(_) => Err(OAuthError::bad("unsupported_grant_type", "use authorization_code or refresh_token")),
+        None => Err(OAuthError::invalid_request("send grant_type")),
     }
 }
 
 /// A fresh access token and refresh token for `grant`.
-async fn issue(state: &AppState, grant: Uuid) -> Response {
+async fn issue(state: &AppState, grant: Uuid) -> Result<Response, OAuthError> {
     let (random, _) = new_token();
     let access_token = format!("{ACCESS_PREFIX}{random}");
     let (random, _) = new_token();
@@ -623,24 +558,31 @@ async fn issue(state: &AppState, grant: Uuid) -> Response {
         prefix: &prefix,
         refresh_hash: &hash_token(&refresh_token),
     };
-    match db::oauth::issue_tokens(&state.db, grant, &tokens).await {
-        Ok(Some(access)) => no_store(
-            StatusCode::OK,
-            json!({
-                "access_token": access_token,
-                "token_type": "Bearer",
-                "expires_in": ACCESS_TOKEN_SECONDS,
-                "refresh_token": refresh_token,
-                "scope": scope_for(access),
-            }),
-        ),
-        Ok(None) => token_error(StatusCode::BAD_REQUEST, "invalid_grant", "this connection was removed; connect again"),
-        Err(err) => {
-            tracing::error!("issuing OAuth tokens: {err}");
-            server_error()
-        }
-    }
+    let Some(access) = db::oauth::issue_tokens(&state.db, grant, &tokens).await.or_server("issuing OAuth tokens")?
+    else {
+        return Err(OAuthError::invalid_grant("this connection was removed; connect again"));
+    };
+    Ok(no_store(
+        StatusCode::OK,
+        json!({
+            "access_token": access_token,
+            "token_type": "Bearer",
+            "expires_in": ACCESS_TOKEN_SECONDS,
+            "refresh_token": refresh_token,
+            "scope": scope_for(access),
+        }),
+    ))
 }
+
+/// Whether a client's `resource` (RFC 8707) is the one these tokens are
+/// for: the MCP endpoint, or the site as a whole.
+fn is_our_resource(asked: &str, resource: &str, state: &AppState) -> bool {
+    let asked = asked.trim_end_matches('/');
+    asked == resource || asked == state.public_url.as_str()
+}
+
+/// What a client asking for any other `resource` is told.
+const NOT_OUR_RESOURCE: &str = "tokens here are only for this site's MCP server";
 
 /// The client id from an `Authorization: Basic` header, if one was sent.
 fn basic_client_id(headers: &HeaderMap) -> Option<String> {
@@ -661,15 +603,12 @@ fn pkce_matches(verifier: &str, challenge: &str) -> bool {
 }
 
 /// RFC 7009: always 200, whether the token was ours or not.
-async fn revoke(State(state): State<AppState>, body: Bytes) -> Response {
+async fn revoke(State(state): State<AppState>, body: Bytes) -> Result<StatusCode, OAuthError> {
     let token = url::form_urlencoded::parse(&body).find(|(key, _)| key == "token").map(|(_, value)| value.into_owned());
-    if let Some(token) = token.filter(|token| !token.is_empty())
-        && let Err(err) = db::oauth::revoke_token(&state.db, &hash_token(&token)).await
-    {
-        tracing::error!("revoking an OAuth token: {err}");
-        return server_error();
+    if let Some(token) = token.filter(|token| !token.is_empty()) {
+        db::oauth::revoke_token(&state.db, &hash_token(&token)).await.or_server("revoking an OAuth token")?;
     }
-    StatusCode::OK.into_response()
+    Ok(StatusCode::OK)
 }
 
 // ---------------------------------------------------------------------------
@@ -688,12 +627,65 @@ fn no_store(status: StatusCode, body: Value) -> Response {
     (status, headers, body.to_string()).into_response()
 }
 
-fn token_error(status: StatusCode, error: &str, description: &str) -> Response {
-    no_store(status, json!({ "error": error, "error_description": description }))
+/// An OAuth error answer (RFC 6749 section 5.2): `{error, error_description}`,
+/// never cached. The token, registration and revocation endpoints return
+/// it as their `Err`, so `?` answers with it.
+struct OAuthError {
+    status: StatusCode,
+    error: &'static str,
+    description: Cow<'static, str>,
 }
 
-fn server_error() -> Response {
-    token_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "something went wrong on our side")
+impl OAuthError {
+    fn new(status: StatusCode, error: &'static str, description: impl Into<Cow<'static, str>>) -> Self {
+        Self { status, error, description: description.into() }
+    }
+
+    /// A 400 with this error code.
+    fn bad(error: &'static str, description: impl Into<Cow<'static, str>>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, error, description)
+    }
+
+    fn invalid_request(description: &'static str) -> Self {
+        Self::bad("invalid_request", description)
+    }
+
+    fn invalid_grant(description: &'static str) -> Self {
+        Self::bad("invalid_grant", description)
+    }
+
+    /// Something failed on our side (already logged).
+    fn server() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "something went wrong on our side")
+    }
+}
+
+impl IntoResponse for OAuthError {
+    fn into_response(self) -> Response {
+        no_store(self.status, json!({ "error": self.error, "error_description": self.description }))
+    }
+}
+
+/// Logs a failure on our side as what we were `doing`, and answers
+/// `server_error`.
+trait OrServer<T> {
+    fn or_server(self, doing: &str) -> Result<T, OAuthError>;
+}
+
+impl<T, E: Display> OrServer<T> for Result<T, E> {
+    fn or_server(self, doing: &str) -> Result<T, OAuthError> {
+        self.map_err(|err| {
+            tracing::error!("{doing}: {err}");
+            OAuthError::server()
+        })
+    }
+}
+
+/// Logs a failure on our side as what we were `doing`, and shows the page
+/// saying so.
+fn page_broken(doing: &str, err: impl Display) -> Response {
+    tracing::error!("{doing}: {err}");
+    error_page("Something went wrong on our side. Try again in a moment.")
 }
 
 /// A plain page saying why a sign-in stopped, for when there's nowhere safe
