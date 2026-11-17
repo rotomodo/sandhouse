@@ -32,7 +32,7 @@ use crate::{
     cache::loaded,
     components::{
         Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, LoadingBoundary, PageMeta, PostCard, SearchBox,
-        StructuredData, TopBar, WebsiteLink,
+        StructuredData, TopBar, WebsiteLink, use_mutation,
         icon::{self, Icon},
     },
     history, keyed,
@@ -279,8 +279,7 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
     // one fetched. `None` until "Show more" has fetched one.
     let mut cursor = use_signal(|| initial.cursor);
     let mut exhausted = use_signal(|| initial.exhausted);
-    let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let fetching = use_mutation();
 
     {
         let (query, first) = (query.clone(), first.clone());
@@ -324,20 +323,12 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
             let query = query.clone();
             let mut shown: HashSet<Uuid> = first_ids.iter().copied().collect();
             shown.extend(more.read().iter().map(|post| post.id));
-            loading.set(true);
-            spawn(async move {
+            let call = async move {
                 let mut before = cursor().or(first_cursor);
                 // Pages can be all posts already shown at the top; keep going
                 // until something's new or the feed runs out.
                 loop {
-                    let page = match fetch_page(query.clone(), before).await {
-                        Ok(page) => page,
-                        Err(err) => {
-                            error.set(Some(err));
-                            break;
-                        }
-                    };
-                    error.set(None);
+                    let page = fetch_page(query.clone(), before).await?;
                     let done = (page.len() as i64) < PAGE_SIZE;
                     if done {
                         exhausted.set(true);
@@ -353,10 +344,10 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
                     let shown_before = shown.len();
                     report_shown(fresh.iter().map(|post| post.id), Surface::Feed, shown_before);
                     more.write().extend(fresh);
-                    break;
+                    return Ok::<_, String>(());
                 }
-                loading.set(false);
-            });
+            };
+            fetching.run(call, |()| {});
         }
     };
 
@@ -374,15 +365,15 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
                 PostCard { key: "{post.id}", post: post.clone(), surface: Surface::Feed, position: first_len + i }
             }
         }
-        if let Some(err) = error() {
+        if let Some(err) = fetching.error() {
             LoadError { what: "load more", err }
         }
         if has_more {
             button {
                 class: "button button-ghost feed-more",
-                disabled: loading(),
+                disabled: fetching.busy(),
                 onclick: show_more,
-                if loading() { "Loading…" } else { "Show more" }
+                if fetching.busy() { "Loading…" } else { "Show more" }
             }
         }
     }

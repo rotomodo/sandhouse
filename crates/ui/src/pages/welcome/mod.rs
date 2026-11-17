@@ -24,7 +24,7 @@ use models::{
 use crate::{
     Route,
     cache::loaded,
-    components::{Brand, ErrorLine, LoadingBoundary, Redirect, use_mutation},
+    components::{Brand, ErrorLine, LoadingBoundary, Redirect, use_hydrated, use_mutation},
     error_text,
     pages::{FeedQuery, FeedView},
 };
@@ -126,8 +126,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
     let mut screen = use_signal(|| first);
     let mut done = use_signal(|| status.done && first != Screen::Start && status.card.is_ready());
     let save = use_mutation();
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = use_hydrated();
     // The time zone, for the time zone filter: from the browser, never
     // asked.
     let mut card = draft.card;

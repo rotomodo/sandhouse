@@ -22,7 +22,7 @@ use crate::{
     cache::use_reloaded,
     components::{
         Avatar, BackButton, BoardTile, CommentBox, CommentRow, DESCRIPTION_CHARS, Footer, ErrorLine, IconButton, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
-        not_found, use_mutation,
+        Mutation, not_found, use_mutation,
         icon::{self, Icon},
     },
     address, error_text,
@@ -251,16 +251,10 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
         });
     };
 
+    // Deleting says why it couldn't on the same line as sending.
+    let remove = Mutation { busy: use_signal(|| false), error: send.error };
     let delete = move |id: Uuid| {
-        spawn(async move {
-            match api::posts::delete_comment(id).await {
-                Ok(()) => {
-                    comments.write().retain(|comment| comment.id != id);
-                    send.clear();
-                }
-                Err(err) => send.fail(error_text(&err)),
-            }
-        });
+        remove.run(api::posts::delete_comment(id), move |()| comments.write().retain(|comment| comment.id != id));
     };
 
     let count = comments.read().len();
