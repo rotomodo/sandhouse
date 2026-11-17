@@ -59,6 +59,7 @@ mod tests {
             social_links: vec![],
             suspended_at: None,
             is_guest: false,
+            is_app: false,
         }
     }
 

@@ -33,6 +33,10 @@ pub struct User {
     /// there moves their boards to the account (see the `guests`
     /// migration).
     pub is_guest: bool,
+    /// An app posting through a webhook (`models::webhook`), not a
+    /// person: no email, never signed in, and on no board.
+    #[serde(default)]
+    pub is_app: bool,
 }
 
 impl User {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT * FROM users WHERE id = $1",
+  "query": "INSERT INTO users (email) VALUES ($1)\n         ON CONFLICT ((lower(email))) WHERE email <> '' DO NOTHING\n         RETURNING *",
   "describe": {
     "columns": [
       {
@@ -62,11 +62,16 @@
         "ordinal": 11,
         "name": "is_guest",
         "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "is_app",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Text"
       ]
     },
     "nullable": [
@@ -81,8 +86,9 @@
       true,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "843923b9a0257cf80f1dff554e7dc8fdfc05f489328e8376513124dfb42996e3"
+  "hash": "2d659c4d18ca074113ae26971b0a0c4f0d22308970bace5c597944f904b4e234"
 }

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id, w.channel_id, a.username AS name, w.created_at, w.last_used_at,\n                  u.id AS \"creator_id?\", u.username AS \"creator_name?\", u.avatar_url AS \"creator_avatar?\"\n           FROM channel_webhooks w\n           JOIN board_channels c ON c.id = w.channel_id\n           JOIN users a ON a.id = w.app_id\n           LEFT JOIN users u ON u.id = w.created_by\n           WHERE c.board_id = $1 AND ($2::uuid IS NULL OR w.id = $2)\n           ORDER BY w.created_at, w.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_used_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "creator_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "creator_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "creator_avatar?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4ed21c7dc3bd00c12e7ce242e39c42b55e12df5f4ff4ca3ba46b69acc7f1b921"
+}

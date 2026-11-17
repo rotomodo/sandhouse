@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.thread_id AS \"thread_id!\", t.count AS \"count!\", t.last_at AS \"last_at!\",\n                  u.id AS user_id, u.username, u.avatar_url, u.is_app\n           FROM (\n               SELECT r.thread_id, r.author_id, max(r.created_at) AS authored_at,\n                      (sum(count(*)) OVER (PARTITION BY r.thread_id))::bigint AS count,\n                      max(max(r.created_at)) OVER (PARTITION BY r.thread_id) AS last_at,\n                      row_number() OVER (PARTITION BY r.thread_id ORDER BY max(r.created_at) DESC) AS n\n               FROM channel_messages r\n               WHERE r.thread_id = ANY($1)\n               GROUP BY r.thread_id, r.author_id\n           ) t\n           JOIN users u ON u.id = t.author_id\n           WHERE t.n <= $2\n           ORDER BY t.thread_id, t.n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "thread_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_app",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "41cfd09412a8ef46f9cda92f46f2cf15904c4221cc23635b931bc4230f8548be"
+}

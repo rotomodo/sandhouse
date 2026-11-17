@@ -11,7 +11,7 @@ can't drift apart.
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
-| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,space_docs,sync,diagrams,apps,meetings,images,latex,chats}.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,space_docs,sync,diagrams,apps,meetings,images,latex,chats,webhooks}.rs` |
 
 ## Adding a change both the app and MCP make
 

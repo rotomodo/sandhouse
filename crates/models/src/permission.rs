@@ -107,6 +107,12 @@ slug_enum! {
             label: "Write through MCP",
             description: "Let that client make changes, within what the rest of the role allows.",
         },
+        /// Make, change and delete the board's webhooks: other apps
+        /// posting in its channels.
+        Integrations = "integrations.manage" {
+            label: "Manage integrations",
+            description: "Add webhooks that let other apps post in the board's channels, and change or remove them.",
+        },
     }
 }
 
@@ -123,6 +129,7 @@ pub const PERMISSION_GROUPS: [(&str, &[Permission]); 3] = [
             Permission::Publish,
             Permission::Customize,
             Permission::Settings,
+            Permission::Integrations,
             Permission::Post,
         ],
     ),
@@ -146,6 +153,7 @@ impl Permission {
             Permission::Settings => "your role here can't change the board's settings",
             Permission::Post => "your role here can't post about the board",
             Permission::McpRead | Permission::McpWrite => "your role here can't use MCP",
+            Permission::Integrations => "your role here can't manage integrations",
         }
     }
 
@@ -411,7 +419,9 @@ impl Access {
     /// Whether the board's settings page has anything for you.
     pub fn sees_settings(&self) -> bool {
         use Permission::*;
-        [Invite, Members, Roles, Customize, Settings, Post].into_iter().any(|permission| self.can(permission))
+        [Invite, Members, Roles, Customize, Settings, Integrations, Post]
+            .into_iter()
+            .any(|permission| self.can(permission))
     }
 }
 
@@ -451,6 +461,7 @@ mod tests {
         serializes_as(Permission::McpWrite, "\"McpWrite\"");
         assert_eq!(Permission::Edit.bit(), 1);
         assert_eq!(Permission::McpWrite.bit(), 1 << 13);
+        assert_eq!(Permission::Integrations.bit(), 1 << 14);
         serde_is_slug::<Role>();
         serializes_as(Role::Collaborator, "\"collaborator\"");
     }

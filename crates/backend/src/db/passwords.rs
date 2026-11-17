@@ -14,7 +14,7 @@ pub async fn create_user(db: &PgPool, email: &str, hash: &str) -> sqlx::Result<O
     let user = sqlx::query_as!(
         User,
         "INSERT INTO users (email) VALUES ($1)
-         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO NOTHING
+         ON CONFLICT ((lower(email))) WHERE email <> '' DO NOTHING
          RETURNING *",
         email,
     )

@@ -56,6 +56,7 @@ pub mod token;
 pub mod user;
 pub mod voice;
 pub mod web;
+pub mod webhook;
 pub mod wiki;
 pub mod work_item;
 

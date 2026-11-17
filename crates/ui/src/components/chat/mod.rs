@@ -706,6 +706,7 @@ mod tests {
             deleted: false,
             pinned_at: None,
             pinned_by: None,
+            from_app: false,
         }
     }
 

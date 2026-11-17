@@ -65,6 +65,9 @@ second doc of a new kind shows up.
     diagrams, decks and slides link to and embed each other (`item:`
     links, `/link`, `/embed`), who sees what a link points at, across
     boards too, and making a new kind of thing linkable.
+  - [Webhooks](guides/webhooks.md): other apps posting in a board's
+    channels through Discord- or Slack-shaped webhooks, the app users
+    they post as, who may manage them, and threading by key.
   - [Actions](guides/actions.md): a change both the app and MCP make,
     written once (`backend::actions`) with a thin server function and MCP
     tool over it.

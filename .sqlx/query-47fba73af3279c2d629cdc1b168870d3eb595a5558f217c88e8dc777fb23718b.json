@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_webhook_threads (webhook_id, key, message_id) VALUES ($1, $2, $3)\n             ON CONFLICT (webhook_id, key) DO UPDATE SET message_id = EXCLUDED.message_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47fba73af3279c2d629cdc1b168870d3eb595a5558f217c88e8dc777fb23718b"
+}
