@@ -300,7 +300,7 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
                 }?;
                 shared.reload();
                 refresh_board(ctx).await;
-                Ok(())
+                Ok::<_, HttpError>(())
             };
             saving.run_with(call, move |()| on_done.call(()), |err| Some(capitalized(&error_text(&err))));
         }

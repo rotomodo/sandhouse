@@ -211,7 +211,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
                 if let Some(card) = card {
                     api::matching::save_match_card(card).await?;
                 }
-                Ok(())
+                Ok::<_, HttpError>(())
             },
             |_| {
                 navigator().replace(Route::Feed { query: FeedQuery { view: FeedView::People, ..Default::default() } });
