@@ -142,9 +142,10 @@ impl MyBoardsState {
         (route.is_place() && route.board_id() == Some(id)).then_some(route)
     }
 
-    /// Where Messages' and the inbox's back arrow goes on phones when Back
-    /// would leave the app (`components::ScreenBar`): what's open in your
-    /// last board, or Discover if you aren't on one.
+    /// Where `/` goes inside the app, and Messages' and the inbox's back
+    /// arrow on phones when Back would leave the app
+    /// (`components::ScreenBar`): what's open in your last board, or
+    /// Discover if you aren't on one.
     pub fn main_screen(self) -> Route {
         let on_a_board = self.boards.read().as_ref().is_some_and(|mine| mine.last_visited.is_some());
         if on_a_board { self.target() } else { Route::discover() }
@@ -485,8 +486,5 @@ fn RailBoards(open: Option<Uuid>) -> Element {
 /// renders (see the app's `site::home`); this covers in-app links to it.
 #[component]
 pub fn Home() -> Element {
-    let state = use_my_boards();
-    let on_a_board = state.boards.peek().as_ref().is_some_and(|mine| mine.last_visited.is_some());
-    let to = if on_a_board { state.target() } else { Route::discover() };
-    rsx! { Redirect { to } }
+    rsx! { Redirect { to: use_my_boards().main_screen() } }
 }
