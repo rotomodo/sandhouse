@@ -15,8 +15,10 @@ use crate::{
     Route,
     cache::loaded,
     components::{
-        Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, InviteItems, LoadingBoundary,
+        Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, FriendAction, InviteItems,
+        LoadingBoundary,
         icon::{self, Icon},
+        use_mutation,
     },
     error_text,
     shell::use_my_boards,
@@ -131,36 +133,28 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
     let tags: Vec<String> =
         person.kinds.iter().map(|kind| kind.label().to_owned()).chain(person.tags.iter().cloned()).take(5).collect();
 
+    // What a click on the menu's friend item does, and what it says.
+    let step = FriendAction::next(friendship());
+    let befriending = use_mutation();
     let befriend = move |_| {
-        spawn(async move {
-            let result = match friendship() {
-                Friendship::None => api::friends::add_friend(id).await,
-                Friendship::Incoming => api::friends::accept_friend(id).await,
-                Friendship::Requested => api::friends::remove_friend(id).await,
-                Friendship::Friends => return,
+        let Some((action, _)) = step else {
+            return;
+        };
+        let on_ok = move |now| {
+            let said = match now {
+                Friendship::Requested => "Friend request sent",
+                Friendship::Friends => "You're friends now",
+                Friendship::None => "Friend request taken back",
+                Friendship::Incoming => "They've asked you",
             };
-            match result {
-                Ok(now) => {
-                    status.set(Some(
-                        match now {
-                            Friendship::Requested => "Friend request sent",
-                            Friendship::Friends => "You're friends now",
-                            Friendship::None => "Friend request taken back",
-                            Friendship::Incoming => "They've asked you",
-                        }
-                        .to_owned(),
-                    ));
-                    friendship.set(now);
-                }
-                Err(err) => status.set(Some(error_text(&err))),
-            }
-        });
-    };
-    let friend_label = match friendship() {
-        Friendship::None => Some("Add friend"),
-        Friendship::Incoming => Some("Accept friend request"),
-        Friendship::Requested => Some("Cancel friend request"),
-        Friendship::Friends => None,
+            status.set(Some(said.to_owned()));
+            friendship.set(now);
+        };
+        let on_err = move |err: HttpError| {
+            status.set(Some(error_text(&err)));
+            None
+        };
+        befriending.run_with(action.send(id), on_ok, on_err);
     };
 
     rsx! {
@@ -192,11 +186,8 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                         Icon { paths: icon::CHAT, size: 16 }
                         span { class: "dropdown-item-text", "Message" }
                     }
-                    if let Some(label) = friend_label {
-                        DropdownAction { onclick: befriend,
-                            Icon { paths: icon::PERSON, size: 16 }
-                            span { class: "dropdown-item-text", "{label}" }
-                        }
+                    if let Some((_, label)) = step {
+                        DropdownAction { icon: icon::PERSON, label, onclick: befriend }
                     }
                     DropdownSeparator {}
                     DropdownLabel { "Invite to a board" }

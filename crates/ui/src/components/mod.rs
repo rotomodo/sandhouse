@@ -69,6 +69,7 @@ pub use form::{
     ErrorLine, FormStatus, Mutation, MutationError, PasswordField, StatusLine, SubmitButton, fit_to_text, use_mutation,
 };
 pub use friend_button::FriendButton;
+pub(crate) use friend_button::FriendAction;
 pub use guest_note::GuestNote;
 pub use hydrated::use_hydrated;
 pub use icon_button::IconButton;
