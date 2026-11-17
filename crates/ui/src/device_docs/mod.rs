@@ -71,7 +71,7 @@ pub(crate) use browser::wipe;
 #[cfg(feature = "native")]
 pub(crate) use disk::{keep_file, kept, kept_file, wipe};
 use pending::{Bin, Pending};
-pub(crate) use synced::{SaveStatus, use_synced};
+pub(crate) use synced::{SaveLine, SaveStatus, use_synced};
 
 /// How long after a change here it's sent, so a burst of typing is one
 /// push.

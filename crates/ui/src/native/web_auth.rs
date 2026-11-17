@@ -9,7 +9,7 @@
 
 #![allow(deprecated)] // initWithURL:callbackURLScheme: is iOS 12's; its successor needs iOS 17.4.
 
-use std::io;
+use std::{io, sync::Mutex};
 
 use block2::RcBlock;
 use futures_channel::oneshot;
@@ -35,7 +35,10 @@ pub async fn sign_in(url: &str) -> io::Result<Option<String>> {
     let mtm = MainThreadMarker::new().ok_or_else(|| io::Error::other("not on the main thread"))?;
     let start = NSURL::URLWithString(&NSString::from_str(url)).ok_or_else(|| io::Error::other("not a URL"))?;
     let (sender, receiver) = oneshot::channel::<io::Result<Option<String>>>();
-    let sender = std::cell::RefCell::new(Some(sender));
+    // The session may call this block off the main thread, so what it
+    // captures has to be Send + Sync: the sender, in a Mutex so the `Fn`
+    // block can take it out the once (as `notify::apple::ask` does).
+    let sender = Mutex::new(Some(sender));
     let done = RcBlock::new(move |back: *mut NSURL, error: *mut NSError| {
         // SAFETY: each is null or points to an object the session keeps
         // alive for the length of this call.
@@ -52,7 +55,8 @@ pub async fn sign_in(url: &str) -> io::Result<Option<String>> {
             (None, Some(error)) => Err(io::Error::other(error.localizedDescription().to_string())),
             (None, None) => Ok(None),
         };
-        if let Some(sender) = sender.borrow_mut().take() {
+        let sender = sender.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        if let Some(sender) = sender {
             let _ = sender.send(answer);
         }
     });

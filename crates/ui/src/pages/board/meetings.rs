@@ -28,12 +28,12 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation,
-        PopoverDialog, capitalized,
+        Avatar, DialogSlot, Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading,
+        Mutation, PopoverDialog, capitalized,
         icon::{self, Icon},
-        popover,
+        popover, use_dialog_slot,
     },
-    error_text, keyed,
+    error_text,
     local_time::{self, clock, day_heading, day_of, when},
     sleep,
 };
@@ -92,7 +92,8 @@ pub fn MeetingsPage(id: Uuid) -> Element {
     let ctx = use_board();
     let loaded = use_meetings(id);
     let now = use_now();
-    let dialog = use_signal(|| (0u64, None::<Meeting>));
+    // A new meeting (`None`), or changing one.
+    let dialog = use_dialog_slot::<Option<Meeting>>(DIALOG);
     let error = use_signal(|| None::<String>);
     let (board_name, meetings_on) = {
         let board = ctx.board.read();
@@ -107,7 +108,7 @@ pub fn MeetingsPage(id: Uuid) -> Element {
             EmptyState { icon: icon::CALENDAR, title: "No meetings coming up",
                 action: rsx! {
                     if can_schedule {
-                        button { class: "button button-primary button-small", r#type: "button", onclick: move |_| open(dialog, None),
+                        button { class: "button button-primary button-small", r#type: "button", onclick: move |_| dialog.open(None),
                             "Schedule a meeting"
                         }
                     }
@@ -154,7 +155,7 @@ pub fn MeetingsPage(id: Uuid) -> Element {
         PaneHeader {
             actions: rsx! {
                 if can_schedule {
-                    button { class: "button button-primary button-small", r#type: "button", onclick: move |_| open(dialog, None),
+                    button { class: "button button-primary button-small", r#type: "button", onclick: move |_| dialog.open(None),
                         Icon { paths: icon::PLUS, size: 14 }
                         "Schedule"
                     }
@@ -219,7 +220,7 @@ fn OccurrenceCard(
     you: Option<PublicUser>,
     now: DateTime<Utc>,
     loaded: Loaded,
-    dialog: Signal<(u64, Option<Meeting>)>,
+    dialog: DialogSlot<Option<Meeting>>,
     error: Signal<Option<String>>,
 ) -> Element {
     let ctx = use_board();
@@ -318,7 +319,7 @@ fn OccurrenceCard(
                             align_end: true,
                             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
                             if can_edit {
-                                DropdownAction { onclick: move |_| open(dialog, Some(edit.clone())),
+                                DropdownAction { onclick: move |_| dialog.open(Some(edit.clone())),
                                     Icon { paths: icon::PENCIL, size: 16 }
                                     span { class: "dropdown-item-text", if series { "Change the series" } else { "Change it" } }
                                 }
@@ -473,22 +474,14 @@ fn going_text(occurrence: &Occurrence) -> String {
     }
 }
 
-fn open(mut dialog: Signal<(u64, Option<Meeting>)>, meeting: Option<Meeting>) {
-    let opened = dialog.peek().0 + 1;
-    dialog.set((opened, meeting));
-    popover::show(DIALOG);
-}
-
 /// Scheduling a meeting, or changing one (a series, all of it). A popover,
 /// like the space dialog.
 #[component]
-fn MeetingDialog(dialog: Signal<(u64, Option<Meeting>)>, loaded: Loaded) -> Element {
-    let (opened, meeting) = dialog.read().clone();
-    let title = if meeting.is_some() { "Change the meeting" } else { "Schedule a meeting" };
+fn MeetingDialog(dialog: DialogSlot<Option<Meeting>>, loaded: Loaded) -> Element {
+    let title = if dialog.value().flatten().is_some() { "Change the meeting" } else { "Schedule a meeting" };
     rsx! {
         PopoverDialog { id: DIALOG, class: "mt-dialog", title,
-            // Keyed, so each opening starts with a fresh form.
-            {keyed(rsx! { MeetingForm { key: "{opened}", meeting, loaded } })}
+            {dialog.render(|meeting| rsx! { MeetingForm { meeting, loaded } })}
         }
     }
 }

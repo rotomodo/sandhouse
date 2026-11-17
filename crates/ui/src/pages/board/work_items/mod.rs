@@ -542,7 +542,7 @@ fn ItemsHeader(
                     }
                 }
             },
-            SpaceIcon { space: space.clone(), size: 16 }
+            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
             span { "{space.title}" }
             if let Some(open) = open {
                 span { class: "wi-count", title: "{open} open", "{open}" }

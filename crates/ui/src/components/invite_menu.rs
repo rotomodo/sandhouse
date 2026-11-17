@@ -7,10 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     Route,
-    components::{
-        BoardTile, DropdownAction, DropdownLink,
-        icon::{self, Icon},
-    },
+    components::{BoardTile, DropdownAction, DropdownLink, icon},
     error_text,
     shell::use_my_boards,
 };
@@ -36,15 +33,12 @@ pub fn InviteItems(
 
     if boards.is_empty() {
         return rsx! {
-            DropdownLink { to: Route::NewBoard {},
-                Icon { paths: icon::PLUS, size: 16 }
-                span { class: "dropdown-item-text", "Start a board first" }
-            }
+            DropdownLink { to: Route::NewBoard {}, icon: icon::PLUS, label: "Start a board first" }
         };
     }
     rsx! {
         for (board, board_name) in boards {
-            DropdownAction { key: "{board}",
+            DropdownAction { key: "{board}", label: board_name.clone(),
                 onclick: {
                     let board_name = board_name.clone();
                     let name = name.clone();
@@ -60,7 +54,6 @@ pub fn InviteItems(
                     }
                 },
                 BoardTile { id: board, name: board_name.clone(), size: 20 }
-                span { class: "dropdown-item-text", "{board_name}" }
             }
         }
     }

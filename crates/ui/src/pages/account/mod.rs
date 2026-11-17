@@ -36,7 +36,8 @@ pub use tokens::AccessTokens;
 use models::{account::AccountDetails, user::User};
 use crate::{
     Route,
-    components::{LoadError, Loading, LoadingBoundary, Redirect, TopBar},
+    cache::loaded,
+    components::{LoadingBoundary, Redirect, TopBar},
     error_text,
 };
 
@@ -71,11 +72,10 @@ fn AccountLoader() -> Element {
         api::account::account_details().await.map_err(|err| error_text(&err))
     })?;
 
-    match &*details.read() {
-        None => rsx! { Loading {} },
-        Some(Ok(Some(details))) => rsx! { AccountShell { details: details.clone() } },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
-        Some(Err(err)) => rsx! { LoadError { what: "load your account", err } },
+    match loaded(details, "load your account") {
+        Ok(Some(details)) => rsx! { AccountShell { details } },
+        Ok(None) => rsx! { Redirect { to: Route::sign_in() } },
+        Err(shown) => shown,
     }
 }
 

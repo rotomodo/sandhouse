@@ -13,8 +13,9 @@ use super::use_device_docs;
 const TICK_MS: u32 = 400;
 
 /// How an editor's changes are getting on, for its status line.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum SaveStatus {
+    #[default]
     Saved,
     Saving,
     /// Kept here, but the server can't be reached.
@@ -35,6 +36,29 @@ impl SaveStatus {
     }
 }
 
+/// An editor's status line, as `use_synced` keeps it: how its changes are
+/// getting on, and why the last one couldn't be written here, if it
+/// couldn't. `SaveStatusBadge` shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SaveLine {
+    pub status: SaveStatus,
+    pub error: Option<String>,
+    /// Those who can't change it see nothing once it's saved.
+    pub can_edit: bool,
+}
+
+impl SaveLine {
+    /// What the line says (`SaveStatus::line`); empty for nothing.
+    pub fn text(&self) -> String {
+        self.status.line(self.error.as_deref(), self.can_edit)
+    }
+
+    /// Whether it says a change couldn't be saved.
+    pub fn failed(&self) -> bool {
+        self.error.is_some()
+    }
+}
+
 /// Keeps `doc`, an editor's working copy of the part of document `id`
 /// that `part` reads from its file type `F` (and `put` writes back), and
 /// the device's copy in step. What changes here is written there every
@@ -43,9 +67,8 @@ impl SaveStatus {
 /// last had in step (`base`, `theirs`), to merge into `doc` (and its undo
 /// steps). Never writes over what came in: that's taken in first.
 ///
-/// How it's getting on goes to `status_out` (`SaveStatus::line`), with
-/// why the last change couldn't be written (it broke the kind's rules),
-/// if it couldn't.
+/// How it's getting on goes to `status_out`, with why the last change
+/// couldn't be written (it broke the kind's rules), if it couldn't.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn use_synced<F, T>(
     board: Uuid,
@@ -56,7 +79,7 @@ pub(crate) fn use_synced<F, T>(
     put: fn(&mut F, T),
     held: impl Fn() -> bool + Copy + 'static,
     take_in: impl Fn(&T, &T) + Copy + 'static,
-    mut status_out: Signal<String>,
+    mut status_out: Signal<SaveLine>,
 ) where
     F: Serialize + DeserializeOwned + 'static,
     T: Clone + PartialEq + 'static,
@@ -118,9 +141,9 @@ pub(crate) fn use_synced<F, T>(
         save();
     });
     use_effect(move || {
-        let text = docs.status(board, id).line(error.read().as_deref(), can_edit);
-        if *status_out.peek() != text {
-            status_out.set(text);
+        let line = SaveLine { status: docs.status(board, id), error: error.read().clone(), can_edit };
+        if *status_out.peek() != line {
+            status_out.set(line);
         }
     });
 }

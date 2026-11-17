@@ -13,13 +13,13 @@ use super::{BoardCtx, use_board, visibility::MemberChecklist};
 use crate::{
     Route,
     components::{ErrorLine, PopoverDialog, capitalized, popover},
-    error_text, keyed,
+    error_text,
     shell::use_me,
     voice::use_voice,
 };
 use models::channel::{Channel, ChannelKind};
 
-const DIALOG: &str = "channel-dialog";
+pub(super) const DIALOG: &str = "channel-dialog";
 
 /// What the dialog is for.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,14 +36,6 @@ pub(crate) enum PeopleFor {
     Rename(Channel),
     /// Deleting a channel, messages and files and all.
     Delete(Channel),
-}
-
-/// Opens the dialog for `what`.
-pub(super) fn open(ctx: BoardCtx, what: PeopleFor) {
-    let mut people = ctx.people;
-    let opened = people.peek().0 + 1;
-    people.set((opened, Some(what)));
-    popover::show(DIALOG);
 }
 
 /// Where a channel or chat on the board `ctx` shows opens.
@@ -74,8 +66,7 @@ fn people_title(ctx: BoardCtx, people: &[Uuid]) -> String {
 #[component]
 pub(super) fn ChannelDialog() -> Element {
     let ctx = use_board();
-    let (opened, what) = ctx.people.read().clone();
-    let title = match &what {
+    let title = match &ctx.people.value() {
         Some(PeopleFor::NewChannel) | None => "New text channel".to_owned(),
         Some(PeopleFor::NewChat) => "New chat".to_owned(),
         Some(PeopleFor::Members(channel)) => format!("Members of #{}", channel.name),
@@ -85,13 +76,11 @@ pub(super) fn ChannelDialog() -> Element {
     };
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog", title,
-            if let Some(PeopleFor::Delete(channel)) = what {
-                {keyed(rsx! { DeleteForm { key: "{opened}", channel } })}
-            } else if let Some(PeopleFor::Rename(channel)) = what {
-                {keyed(rsx! { RenameForm { key: "{opened}", channel } })}
-            } else if let Some(what) = what {
-                {keyed(rsx! { PeopleForm { key: "{opened}", what } })}
-            }
+            {ctx.people.render(|what| match what {
+                PeopleFor::Delete(channel) => rsx! { DeleteForm { channel } },
+                PeopleFor::Rename(channel) => rsx! { RenameForm { channel } },
+                what => rsx! { PeopleForm { what } },
+            })}
         }
     }
 }

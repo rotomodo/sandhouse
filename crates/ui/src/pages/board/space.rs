@@ -95,15 +95,15 @@ pub(crate) fn space_route(space: &Space) -> Route {
     }
 }
 
-/// A space's emoji, or its kind's icon if it has none.
+/// A space's emoji, or its `kind`'s icon if it has none.
 #[component]
-pub(crate) fn SpaceIcon(space: Space, #[props(default = 16)] size: u32) -> Element {
+pub(crate) fn SpaceIcon(kind: SpaceKind, emoji: Option<String>, #[props(default = 16)] size: u32) -> Element {
     rsx! {
-        match space.emoji {
+        match emoji {
             Some(emoji) => rsx! {
                 span { class: "space-emoji", style: "font-size: {size * 7 / 8}px; width: {size}px; height: {size}px;", "aria-hidden": "true", "{emoji}" }
             },
-            None => rsx! { Icon { paths: icon::space_kind(space.kind), size } },
+            None => rsx! { Icon { paths: icon::space_kind(kind), size } },
         }
     }
 }

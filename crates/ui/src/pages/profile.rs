@@ -10,7 +10,7 @@ use uuid::Uuid;
 use models::{friend::Friendship, safety::ReportTarget, user::Profile as ProfileData, wiki};
 use crate::{
     Route,
-    cache::use_reloaded,
+    cache::{loaded, use_reloaded},
     components::{
         Avatar, BlockButton, DESCRIPTION_CHARS, Dropdown, Footer, FriendButton, InviteItems, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
         ReportButton, TopBar, joined,
@@ -175,18 +175,14 @@ fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
 
 #[component]
 fn ProfilePosts(author: Uuid) -> Element {
-    let Some(posts) = use_reloaded(use_reactive!(|author| async move {
+    let posts = use_reloaded(use_reactive!(|author| async move {
         api::posts::list_posts(None, None, Some(author), None).await.map_err(|err| error_text(&err))
-    }))?
-    else {
-        return rsx! { Loading {} };
-    };
+    }))?;
 
-    match &*posts.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load posts", err } },
-        Some(Ok(posts)) if posts.is_empty() => rsx! { p { class: "profile-posts-empty", "Nothing posted yet." } },
-        Some(Ok(posts)) => rsx! {
+    match loaded(posts, "load posts") {
+        Err(shown) => shown,
+        Ok(posts) if posts.is_empty() => rsx! { p { class: "profile-posts-empty", "Nothing posted yet." } },
+        Ok(posts) => rsx! {
             div { class: "posts",
                 for post in posts {
                     PostCard { key: "{post.id}", post: post.clone() }

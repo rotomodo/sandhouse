@@ -14,7 +14,7 @@ use super::{ChatCtx, REACTION_PICKER, TO_ITEM, day_label};
 use crate::{
     Route,
     components::{
-        Avatar, DownloadLink, EditBox, ErrorLine, ReportButton, capitalized,
+        Avatar, DownloadLink, EditBox, ErrorLine, IconButton, ReportButton, capitalized,
         icon::{self, Icon},
         markdown::{Mentionable, to_chat_html},
     },
@@ -248,7 +248,7 @@ pub(super) fn MessageRow(
     let edited = message.edited_at.map(|at| at.with_timezone(&offset).format("%A, %B %-d, %Y at %H:%M").to_string());
     let (channel, id) = (chat.channel, message.id);
 
-    let delete = move |_| {
+    let delete = move |_: MouseEvent| {
         deleting.set(true);
         spawn(async move {
             match api::chats::delete_chat_message(channel, id).await {
@@ -307,14 +307,12 @@ pub(super) fn MessageRow(
                     ReactionChip { key: "{reaction.emoji}", reaction, message: id, list }
                 }
                 if can_act {
-                button {
+                IconButton {
                     class: "ch-reaction ch-reaction-add",
-                    r#type: "button",
-                    title: "Add a reaction",
-                    "aria-label": "Add a reaction",
+                    label: "Add a reaction",
+                    icon: icon::SMILE,
                     "popovertarget": REACTION_PICKER,
                     onclick: move |_| onpick.call(id),
-                    Icon { paths: icon::SMILE, size: 16 }
                 }
                 }
             }
@@ -383,79 +381,66 @@ pub(super) fn MessageRow(
                                 "{emoji}"
                             }
                         }
-                        button {
+                        IconButton {
                             class: "ch-tool",
-                            r#type: "button",
-                            title: "Add a reaction",
-                            "aria-label": "Add a reaction",
+                            label: "Add a reaction",
+                            icon: icon::SMILE,
+                            size: 18,
                             "popovertarget": REACTION_PICKER,
                             onclick: move |_| onpick.call(id),
-                            Icon { paths: icon::SMILE, size: 18 }
                         }
                     }
                     if can_act && !message.deleted {
-                        button {
+                        IconButton {
                             class: "ch-tool",
-                            r#type: "button",
-                            title: if pinned { "Unpin message" } else { "Pin message" },
-                            "aria-label": if pinned { "Unpin message" } else { "Pin message" },
+                            label: if pinned { "Unpin message" } else { "Pin message" },
+                            icon: icon::PIN,
                             "aria-pressed": pinned,
                             onclick: move |_| list.pin(id, !pinned),
-                            Icon { paths: icon::PIN, size: 16 }
                         }
                     }
                     if let Some(onitem) = onitem {
-                        button {
+                        IconButton {
                             class: "ch-tool",
-                            r#type: "button",
-                            title: "Make a work item",
-                            "aria-label": "Make a work item",
+                            label: "Make a work item",
+                            icon: icon::WORK_ITEMS,
                             "popovertarget": TO_ITEM,
                             onclick: {
                                 let message = message.clone();
                                 move |_| onitem.call(message.clone())
                             },
-                            Icon { paths: icon::WORK_ITEMS, size: 16 }
                         }
                     }
                     if let Some(onthread) = onthread.filter(|_| can_act) {
-                        button {
+                        IconButton {
                             class: "ch-tool",
-                            r#type: "button",
-                            title: "Reply in thread",
-                            "aria-label": "Reply in thread",
+                            label: "Reply in thread",
+                            icon: icon::CHAT,
                             onclick: move |_| onthread.call(id),
-                            Icon { paths: icon::CHAT, size: 16 }
                         }
                     }
                     if reportable {
-                        button {
+                        IconButton {
                             class: "ch-tool",
-                            r#type: "button",
-                            title: "Report message",
-                            "aria-label": "Report message",
+                            label: "Report message",
+                            icon: icon::FLAG,
                             "aria-pressed": reporting(),
                             onclick: move |_| reporting.set(true),
-                            Icon { paths: icon::FLAG, size: 16 }
                         }
                     }
                     if mine {
-                        button {
+                        IconButton {
                             class: "ch-tool",
-                            r#type: "button",
-                            title: "Edit message",
-                            "aria-label": "Edit message",
+                            label: "Edit message",
+                            icon: icon::PENCIL,
                             onclick: move |_| editing_signal.set(Some(id)),
-                            Icon { paths: icon::PENCIL, size: 16 }
                         }
-                        button {
+                        IconButton {
                             class: "ch-tool ch-tool-delete",
-                            r#type: "button",
-                            title: "Delete message",
-                            "aria-label": "Delete message",
+                            label: "Delete message",
+                            icon: icon::TRASH,
                             disabled: deleting(),
                             onclick: delete,
-                            Icon { paths: icon::TRASH, size: 16 }
                         }
                     }
                 }

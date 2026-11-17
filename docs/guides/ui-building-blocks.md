@@ -22,6 +22,12 @@ ErrorLine { error: restore.error() }
   shows "Couldn't {what}: {message}"; `run_with(call, on_ok, on_err)` lets
   `on_err` decide (return `None` to show nothing, after going to sign in on
   a 401, say). A second `run` while one is out is ignored.
+- `run_then(call, on_ok)` takes an async `on_ok` and stays busy until it's
+  done: `move |()| async move { ctx.fetch_nav().await; popover::hide(DIALOG) }`.
+- The call may fail with a server function's `HttpError` or a sentence
+  already made (`Result<_, String>`: a context method's, `voice.join`,
+  local work); both are `MutationError`s, so no hand-rolled `busy` and
+  `error` signals for those either.
 - `fail(message)` shows an error found before calling (a failed check).
 - `ErrorLine` is `p.form-error` by default; `class` and `inline` (a `span`)
   for the places that differ.
@@ -29,7 +35,25 @@ ErrorLine { error: restore.error() }
 - Rows of a list that report to one error line atop it (the trash) each
   make theirs from that signal: `Mutation { busy: use_signal(|| false), error }`.
 - Forms that also say "Saved" (the account pages) use `FormStatus`,
-  `StatusLine` and `SubmitButton`.
+  `StatusLine` and `SubmitButton`, and send with `FormStatus::run(status,
+  call, |answer| "Saved.")`: `Saving` meanwhile, then `Saved` with what
+  `on_ok` returns, or `Failed` with why not.
+- A password box is a `PasswordField { id, label }`: `new` for one being
+  chosen (minimum length, `new-password`), `hint` under it, `name` in a
+  form that posts, `value` (a `Signal<String>`) in one that sends from
+  here.
+
+## Icon buttons
+
+A button that's only an icon is an `IconButton { label, icon, class,
+onclick }`: `type="button"`, with `label` as its hover title and its
+`aria-label`, and `icon` (an `icon::` path list) at `size` (16 unless
+given). Anything else a button takes (`disabled`, `"aria-pressed"`,
+`"popovertarget"`) goes on it as written.
+
+```rust
+IconButton { class: "ch-tool", label: "Edit message", icon: icon::PENCIL, onclick: move |_| edit(id) }
+```
 
 ## Asking first
 
@@ -43,12 +67,19 @@ trash, with Restore and Delete for good.
 
 ## Fields and comment boxes
 
+- Renaming something in place (a card's title, a row's) is a
+  `TitleField`: focused with its text selected, Enter or clicking away
+  saves, Esc doesn't. `placeholder` for its empty look, `allow_empty`
+  where an empty title is fine (a page's).
 - A text field or select outside a `.form` (a dialog's, an inline add)
   takes `class: "input"` (forms.css) for the same look as the forms.
 - Anything written like a message (a post's comments, a work item's) uses
-  the chat's markup and boxes: `ch-msg` rows with a `ch-msg-tools` bar,
-  `CommentBox` to write one (Enter sends, Shift Enter for a new line) and
-  `EditBox` to change one in place.
+  the chat's markup and boxes: a `CommentRow { author, created_at, on,
+  on_tap, tools }` for each (who, when, the body as its children, and
+  `tools`, its `ch-msg-tools` bar of `IconButton`s that stop their click
+  going on to the row), `CommentBox` to write one (Enter sends, Shift
+  Enter for a new line; `placeholder` for its prompt, "Message {name}")
+  and `EditBox` to change one in place.
 
 ## Loading, empty, not there
 
@@ -79,6 +110,12 @@ like a second top bar after switching boards. `use_cached` does the same.
 Something small that loads on a page (a status pill, a count) uses
 `use_resource` instead, so the page never waits on it.
 
+- `cache::loaded(resource, "load posts")` is the three arms in one: the
+  value (cloned) once it's in, or `Err` with what to show instead
+  (`Loading` while it's out, `LoadError` if it failed). It takes a
+  `Resource` (`use_server_future`, `use_resource`) or `use_reloaded`'s
+  `Option<Resource>`, so no second `None` arm:
+  `let posts = match loaded(use_reloaded(..)?, "load posts") { Ok(posts) => posts, Err(shown) => return shown };`
 - `Loading {}`, `LoadError { what: "load the meetings", err }`. `Loading`
   is one of the avatar insects, picked at random on the client, walking in
   place on sliding sand over "Loading…" (`size` for other than 56px). In a
@@ -94,11 +131,35 @@ Something small that loads on a page (a status pill, a count) uses
   gives the `(not found?, message)` it and `LoadError` need. Public pages
   add `Missing` too, for the 404.
 
+## Save status
+
+An editor that saves through the device's copy (`device_docs::use_synced`,
+or `DeviceDocs::status` itself) keeps its status line as a `SaveLine`
+(the `SaveStatus`, why the last change couldn't be written, and whether
+you can edit), and shows it with `SaveStatusBadge { line, class:
+"dg-status" }`: "Saving…", "Saved", "Not sent yet" or "Couldn't save: …",
+with `{class}-error` on the last. Ask the `SaveLine` (`failed()`), never
+the words (`starts_with("Couldn't")`).
+
 ## Dialogs
 
 `PopoverDialog { id, class, title, … }` is the `popover` with a heading and
 a close button (the contact form, the space and meeting dialogs).
 `popover::show(id)` and `popover::hide(id)` open and close it from code.
+
+A dialog there's one of per page or board, opened for one thing at a time
+(the space dialog, the meeting dialog), keeps what it's for in a
+`DialogSlot<T>` (`use_dialog_slot(DIALOG)`; the board's are on
+`BoardCtx`): `slot.open(value)` opens it for `value`, `slot.close()`
+closes it, `slot.value()` is what it was last opened for (for its title),
+and `slot.render(|value| rsx! { Form { value } })` draws the form keyed by
+the opening, so each one starts with fresh signals.
+
+`DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy() }` is
+a dialog form's footer: the button that submits it and Cancel, which
+closes `dialog`. `busy_label` ("Saving…") while busy, `disabled` when
+there's nothing to save yet; `onclick` makes it a plain button that does
+that instead of submitting, `danger` a red one.
 
 ## Keeping a page up to date
 
@@ -209,7 +270,12 @@ and the server half in `backend::actions::chats`.
 
 `components::Dropdown` with `DropdownAction`, `DropdownItem`,
 `DropdownLink`, `DropdownLabel` and `DropdownSeparator` inside;
-`open_menu(id)` opens it from a right-click on the row it belongs to. A
+`open_menu(id)` opens it from a right-click on the row it belongs to.
+`DropdownAction`, `DropdownItem`, `DropdownToggle` and `DropdownLink` take
+`icon` and `label`, so most items are one line:
+`DropdownAction { icon: icon::PENCIL, label: "Rename", onclick }`. Children
+still go between the two (a colored dot, a board's tile) for those that
+need more. A
 menu on a row or card for something that opens as a page (a space, a
 page, a channel, a deck…) starts with `DropdownNewTab { to }` and a
 separator: a new browser tab on the web, a tab in the desktop app's strip
@@ -233,6 +299,12 @@ pages does nothing there: copy its link instead, as `PublicButton` (atop a
 public wiki's pages) does. `share::copy_text(text)` copies anything else
 (a token, a command, a cite key); don't write `navigator.clipboard`
 scripts of your own.
+
+## Search data
+
+A public page's schema.org data goes through `JsonLd` and `breadcrumbs`
+in `components/seo.rs`, built with `serde_json::json!`: see
+[Search engines](search-engines.md).
 
 ## Downloads
 

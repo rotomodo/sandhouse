@@ -10,11 +10,7 @@ use super::{thread::ThreadHead, use_inbox};
 use crate::{
     Route,
     cache::use_reloaded,
-    components::{
-        Avatar, ErrorLine, Loading, Redirect, capitalized,
-        icon::{self, Icon},
-        use_mutation,
-    },
+    components::{Avatar, CommentBox, Loading, Redirect, capitalized, use_mutation},
     error_text, keyed,
 };
 use models::{channel::ChannelMessage, friend::Friendship, matching::MatchProfile, user::PublicUser};
@@ -94,10 +90,6 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
         });
     };
 
-    // Before the wasm loads, a submit would reload the page.
-    let hydrated = crate::components::use_hydrated();
-    let empty = draft.read().trim().is_empty();
-
     rsx! {
         document::Title { "Message {name} · SandHouse" }
         ThreadHead { with: to.clone(), friends, back: Route::Inbox {} }
@@ -116,39 +108,14 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
                     }
                 }
             }
-            form {
+            CommentBox {
+                draft,
+                placeholder: "Message {name}",
+                max: ChannelMessage::MAX_BODY,
+                busy: sending.busy(),
+                error: sending.error(),
                 class: "ch-composer",
-                onsubmit: move |evt: FormEvent| {
-                    evt.prevent_default();
-                    send();
-                },
-                ErrorLine { error: sending.error(), class: "form-error ch-error" }
-                div { class: "ch-box",
-                    textarea {
-                        class: "ch-input",
-                        rows: "1",
-                        placeholder: "Message {name}",
-                        maxlength: "{ChannelMessage::MAX_BODY}",
-                        "aria-label": "Message {name}",
-                        disabled: sending.busy(),
-                        value: "{draft}",
-                        oninput: move |evt| draft.set(evt.value()),
-                        onkeydown: move |evt: KeyboardEvent| {
-                            if evt.key() == Key::Named(NamedKey::Enter) && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
-                                evt.prevent_default();
-                                send();
-                            }
-                        },
-                    }
-                    button {
-                        class: "ch-send",
-                        r#type: "submit",
-                        title: "Send",
-                        "aria-label": "Send",
-                        disabled: sending.busy() || empty || !hydrated(),
-                        Icon { paths: icon::SEND, size: 18 }
-                    }
-                }
+                on_send: move |_| send(),
             }
         }
     }

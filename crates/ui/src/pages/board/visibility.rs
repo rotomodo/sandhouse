@@ -12,11 +12,10 @@ use super::{BoardCtx, use_board};
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine, PopoverDialog,
+        Avatar, DialogActions, ErrorLine, PopoverDialog,
         icon::{self, Icon},
-        popover,
+        use_mutation,
     },
-    error_text, keyed,
     shell::use_me,
 };
 use models::{
@@ -24,7 +23,7 @@ use models::{
     space::{Space, SpaceKind, Visibility},
 };
 
-const DIALOG: &str = "space-visibility";
+pub(super) const DIALOG: &str = "space-visibility";
 
 /// The levels, fewest who see it first; public only for kinds that can be.
 pub(super) fn levels(kind: SpaceKind, me: Option<Uuid>) -> Vec<Visibility> {
@@ -239,29 +238,18 @@ pub(super) fn MemberChecklist(
     }
 }
 
-/// Opens `VisibilityDialog` for `space`, starting at `to`.
-pub(super) fn open(ctx: BoardCtx, space: Space, to: Visibility) {
-    let mut visibility = ctx.visibility;
-    let opened = visibility.peek().0 + 1;
-    visibility.set((opened, Some((space, to))));
-    popover::show(DIALOG);
-}
-
 /// Who sees a space, on its own: what its ⋯ menu's Visibility opens. One
 /// per board, like the space dialog.
 #[component]
 pub(super) fn VisibilityDialog() -> Element {
     let ctx = use_board();
-    let (opened, picked) = ctx.visibility.read().clone();
-    let title = match &picked {
+    let title = match ctx.visibility.value() {
         Some((space, _)) => format!("Who sees {}", space.title),
         None => "Who sees it".to_owned(),
     };
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog", title,
-            if let Some((space, to)) = picked {
-                {keyed(rsx! { VisibilityForm { key: "{opened}", space, to } })}
-            }
+            {ctx.visibility.render(|(space, to)| rsx! { VisibilityForm { space, to } })}
         }
     }
 }
@@ -270,40 +258,22 @@ pub(super) fn VisibilityDialog() -> Element {
 fn VisibilityForm(space: Space, to: Visibility) -> Element {
     let ctx = use_board();
     let choice = use_signal(|| to);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let board = ctx.id();
     let id = space.id;
     let unchanged = choice() == space.visibility();
     let submit = move |event: FormEvent| {
         event.prevent_default();
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::spaces::set_space_visibility(board, id, choice()).await {
-                Ok(_) => {
-                    ctx.fetch_nav().await;
-                    popover::hide(DIALOG);
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            busy.set(false);
+        saving.run_then(api::spaces::set_space_visibility(board, id, choice()), move |_| async move {
+            ctx.fetch_nav().await;
+            ctx.visibility.close();
         });
     };
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             VisibilityChoice { space: space.clone(), kind: space.kind, choice }
-            ErrorLine { error: error() }
-            div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy() || unchanged, "Save" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
+            ErrorLine { error: saving.error() }
+            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy(), disabled: unchanged }
         }
     }
 }

@@ -25,11 +25,11 @@ use crate::{
     Route,
     components::{
         Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation, NotHere,
-        TitleField, ago, download,
+        SaveStatusBadge, TitleField, ago, download,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
-    device_docs::{DeviceDocs, DocHere, use_device_doc, use_device_docs, use_doc_meta},
+    device_docs::{DeviceDocs, DocHere, SaveLine, use_device_doc, use_device_docs, use_doc_meta},
     keyed,
 };
 use models::{
@@ -127,7 +127,7 @@ pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
                     }
                 }
             },
-            SpaceIcon { space: space.clone(), size: 16 }
+            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
             span { "{space.title}" }
         }
         div { class: "bw-scroll",
@@ -349,7 +349,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let board_name = ctx.board.read().name.clone();
     let docs = use_device_docs();
     let here = use_doc_meta(id, diagram);
-    let status = use_signal(String::new);
+    let status = use_signal(SaveLine::default);
     // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
     // the banner.
     let menu = use_mutation();
@@ -386,12 +386,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                if !status().is_empty() {
-                    span { class: if status().starts_with("Couldn't") { "dg-status dg-status-error" } else { "dg-status" },
-                        role: "status",
-                        "{status}"
-                    }
-                }
+                SaveStatusBadge { line: status(), class: "dg-status" }
                 DiagramMenu {
                     board: id,
                     diagram,

@@ -10,8 +10,8 @@ use models::{
     onboarding::Intent,
 };
 use crate::{
-    Route,
-    components::{DropdownField, DropdownItem, ErrorLine, LoadError, Loading, use_mutation},
+    Route, cache,
+    components::{DropdownField, DropdownItem, ErrorLine, use_mutation},
     error_text,
 };
 
@@ -22,16 +22,15 @@ pub fn MatchSettings() -> Element {
         let filters = api::matching::my_match_filters().await.map_err(|err| error_text(&err))?;
         Ok::<_, String>((mine, filters))
     });
-    let body = match &*loaded.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load your Find people settings", err } },
-        Some(Ok((None, _))) => rsx! {},
-        Some(Ok((Some(mine), (filters, verified)))) => rsx! {
+    let body = match cache::loaded(loaded, "load your Find people settings") {
+        Err(shown) => shown,
+        Ok((None, _)) => rsx! {},
+        Ok((Some(mine), (filters, verified))) => rsx! {
             IntentForm { intent: mine.intent }
             Link { class: "button button-ghost", to: Route::Welcome { notice: String::new() },
                 if mine.card.is_ready() { "Change your answers" } else { "Set up your profile" }
             }
-            MatchForm { mine: mine.clone(), filters: *filters, verified: *verified }
+            MatchForm { mine, filters, verified }
         },
     };
     rsx! {

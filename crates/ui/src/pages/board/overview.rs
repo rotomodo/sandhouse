@@ -19,7 +19,7 @@ use super::{
     meetings::ComingUp,
     members::{MembersList, MembersSummary, use_members},
     space::{SpaceIcon, space_route},
-    space_dialog, use_board,
+    use_board,
 };
 use models::{
     board::{Board, JoinPolicy, JoinRequest, Permission, Visibility},
@@ -326,7 +326,7 @@ fn QuickLinks(id: Uuid) -> Element {
             }
             for space in spaces {
                 Link { key: "{space.id}", class: "card board-quick-card", to: space_route(&space),
-                    span { class: "board-quick-icon", SpaceIcon { space: space.clone(), size: 20 } }
+                    span { class: "board-quick-icon", SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 20 } }
                     span { class: "board-quick-text",
                         strong { "{space.title}" }
                         span {
@@ -343,7 +343,7 @@ fn QuickLinks(id: Uuid) -> Element {
                 r#type: "button",
                 title: "New project space",
                 "aria-label": "New project space",
-                onclick: move |_| space_dialog::open(ctx, None),
+                onclick: move |_| ctx.dialog.open(None),
                 span { class: "board-quick-plus", Icon { paths: icon::PLUS, size: 22 } }
                 span { class: "board-quick-new-label", "New project space" }
             }

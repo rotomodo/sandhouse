@@ -6,11 +6,11 @@ use dioxus::prelude::*;
 use super::{AccountContext, blocked::BlockedSection, use_account};
 use models::{
     account::EmailNotice,
-    auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS},
+    auth::{EMAIL_MAX_CHARS, PASSWORD_MIN_CHARS},
     user::User,
 };
 use crate::{
-    components::{FormStatus, PostForm, StatusLine, SubmitButton},
+    components::{FormStatus, PasswordField, PostForm, StatusLine, SubmitButton},
     error_text,
 };
 
@@ -89,17 +89,11 @@ fn EmailForm(user: Signal<User>, has_password: Signal<bool>, note: &'static str)
         evt.prevent_default();
         let new_email = email.read().trim().to_owned();
         let password = has_password().then(|| current_password.read().clone());
-        status.set(FormStatus::Saving);
-        spawn(async move {
-            match api::account::change_email(new_email, password).await {
-                Ok(updated) => {
-                    email.set(updated.email.clone());
-                    user.set(updated);
-                    current_password.set(String::new());
-                    status.set(FormStatus::Saved("Email changed."));
-                }
-                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
-            }
+        FormStatus::run(status, api::account::change_email(new_email, password), move |updated| {
+            email.set(updated.email.clone());
+            user.set(updated);
+            current_password.set(String::new());
+            "Email changed."
         });
     };
 
@@ -126,16 +120,7 @@ fn EmailForm(user: Signal<User>, has_password: Signal<bool>, note: &'static str)
             }
             // Only when it's about to change, to keep the form short.
             if has_password() && !unchanged {
-                label { r#for: "email-password", "Current password" }
-                input {
-                    id: "email-password",
-                    r#type: "password",
-                    autocomplete: "current-password",
-                    maxlength: "{PASSWORD_MAX_CHARS}",
-                    required: true,
-                    value: "{current_password}",
-                    oninput: move |evt| current_password.set(evt.value()),
-                }
+                PasswordField { id: "email-password", label: "Current password", value: current_password }
             }
             StatusLine { status }
             SubmitButton { status, disabled: unchanged, label: "Change email" }
@@ -147,16 +132,10 @@ fn EmailForm(user: Signal<User>, has_password: Signal<bool>, note: &'static str)
 /// than a form: it sits inside the email form.
 #[component]
 fn ResendLink() -> Element {
-    let mut status = use_signal(|| FormStatus::Idle);
+    let status = use_signal(|| FormStatus::Idle);
 
     let resend = move |_| {
-        status.set(FormStatus::Saving);
-        spawn(async move {
-            match api::account::resend_verification().await {
-                Ok(()) => status.set(FormStatus::Saved("Sent. Check your inbox (and spam folder).")),
-                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
-            }
-        });
+        FormStatus::run(status, api::account::resend_verification(), |()| "Sent. Check your inbox (and spam folder).");
     };
 
     rsx! {
@@ -181,21 +160,16 @@ fn PasswordForm(has_password: Signal<bool>) -> Element {
         evt.prevent_default();
         let current = has_password().then(|| current_password.read().clone());
         let new = new_password();
-        status.set(FormStatus::Saving);
-        spawn(async move {
-            match api::account::change_password(current, new).await {
-                Ok(()) => {
-                    current_password.set(String::new());
-                    new_password.set(String::new());
-                    status.set(FormStatus::Saved(if has_password() {
-                        "Password changed. Your other devices were signed out."
-                    } else {
-                        "Password set. Your other devices were signed out."
-                    }));
-                    has_password.set(true);
-                }
-                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
-            }
+        FormStatus::run(status, api::account::change_password(current, new), move |()| {
+            current_password.set(String::new());
+            new_password.set(String::new());
+            let said = if has_password() {
+                "Password changed. Your other devices were signed out."
+            } else {
+                "Password set. Your other devices were signed out."
+            };
+            has_password.set(true);
+            said
         });
     };
 
@@ -204,36 +178,15 @@ fn PasswordForm(has_password: Signal<bool>) -> Element {
     rsx! {
         form { class: "form", onsubmit: submit,
             if has_password() {
-                label { r#for: "current-password", "Current password" }
-                input {
-                    id: "current-password",
-                    r#type: "password",
-                    autocomplete: "current-password",
-                    maxlength: "{PASSWORD_MAX_CHARS}",
-                    required: true,
-                    value: "{current_password}",
-                    oninput: move |evt| current_password.set(evt.value()),
-                }
+                PasswordField { id: "current-password", label: "Current password", value: current_password }
             }
-            label { r#for: "new-password",
-                if has_password() { "New password" } else { "Password" }
-            }
-            input {
+            PasswordField {
                 id: "new-password",
-                r#type: "password",
-                autocomplete: "new-password",
-                minlength: "{PASSWORD_MIN_CHARS}",
-                maxlength: "{PASSWORD_MAX_CHARS}",
-                "aria-describedby": "new-password-hint",
-                required: true,
-                value: "{new_password}",
-                oninput: move |evt| {
-                    new_password.set(evt.value());
-                    status.set(FormStatus::Idle);
-                },
-            }
-            p { id: "new-password-hint", class: "form-hint",
-                "At least {PASSWORD_MIN_CHARS} characters. A few random words work well."
+                label: if has_password() { "New password" } else { "Password" },
+                new: true,
+                hint: "At least {PASSWORD_MIN_CHARS} characters. A few random words work well.",
+                value: new_password,
+                oninput: move |_| status.set(FormStatus::Idle),
             }
             StatusLine { status }
             SubmitButton { status, disabled: false, label: submit_label }
@@ -247,16 +200,12 @@ fn PasswordForm(has_password: Signal<bool>) -> Element {
 
 #[component]
 fn SignOutSection() -> Element {
-    let mut status = use_signal(|| FormStatus::Idle);
+    let status = use_signal(|| FormStatus::Idle);
 
     let sign_out_others = move |_| {
-        status.set(FormStatus::Saving);
-        spawn(async move {
-            match api::account::sign_out_other_devices().await {
-                Ok(0) => status.set(FormStatus::Saved("You weren't signed in anywhere else.")),
-                Ok(_) => status.set(FormStatus::Saved("Signed out everywhere else.")),
-                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
-            }
+        FormStatus::run(status, api::account::sign_out_other_devices(), |signed_out| match signed_out {
+            0 => "You weren't signed in anywhere else.",
+            _ => "Signed out everywhere else.",
         });
     };
 
@@ -353,16 +302,7 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
                         },
                     }
                     if has_password() {
-                        label { r#for: "delete-password", "Current password" }
-                        input {
-                            id: "delete-password",
-                            r#type: "password",
-                            autocomplete: "current-password",
-                            maxlength: "{PASSWORD_MAX_CHARS}",
-                            required: true,
-                            value: "{current_password}",
-                            oninput: move |evt| current_password.set(evt.value()),
-                        }
+                        PasswordField { id: "delete-password", label: "Current password", value: current_password }
                     } else {
                         // Not a Google link: Apple-only accounts land here too,
                         // and the iOS app has no Google sign-in.

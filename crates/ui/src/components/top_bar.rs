@@ -148,24 +148,12 @@ fn UserMenu(user: User) -> Element {
                 }
             }
             DropdownSeparator {}
-            DropdownLink { to: Route::Profile { handle },
-                Icon { paths: icon::PERSON, size: 16 }
-                span { class: "dropdown-item-text", "Profile" }
-            }
-            DropdownLink { to: Route::Account { notice: String::new() },
-                Icon { paths: icon::GEAR, size: 16 }
-                span { class: "dropdown-item-text", "Account" }
-            }
-            DropdownLink { to: Route::Preferences {},
-                Icon { paths: icon::SLIDERS, size: 16 }
-                span { class: "dropdown-item-text", "Preferences" }
-            }
+            DropdownLink { to: Route::Profile { handle }, icon: icon::PERSON, label: "Profile" }
+            DropdownLink { to: Route::Account { notice: String::new() }, icon: icon::GEAR, label: "Account" }
+            DropdownLink { to: Route::Preferences {}, icon: icon::SLIDERS, label: "Preferences" }
             // Help, in the app too: the help centre, the policies and
             // the contact form are all a tap from there (`pages::support`).
-            DropdownLink { to: Route::Support {},
-                Icon { paths: icon::WIKI, size: 16 }
-                span { class: "dropdown-item-text", "Help" }
-            }
+            DropdownLink { to: Route::Support {}, icon: icon::WIKI, label: "Help" }
             DropdownSeparator {}
             // A form, like the Account page's: works before the wasm loads,
             // and the server's redirect home resets everything.

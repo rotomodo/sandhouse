@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     BoardCtx,
-    channel_dialog::{self, PeopleFor},
+    channel_dialog::{PeopleFor, channel_route},
     notify_menu::NotifyChoices,
     use_board,
 };
@@ -83,7 +83,7 @@ pub(super) fn ChannelMenu(
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
             // Not in its own header, where it's open already.
             if place != "head" {
-                DropdownNewTab { to: channel_dialog::channel_route(ctx, &channel) }
+                DropdownNewTab { to: channel_route(ctx, &channel) }
                 DropdownSeparator {}
             }
             if text {
@@ -96,7 +96,7 @@ pub(super) fn ChannelMenu(
                 DropdownAction {
                     onclick: {
                         let channel = channel.clone();
-                        move |_| channel_dialog::open(ctx, PeopleFor::AddToChat(channel.clone()))
+                        move |_| ctx.people.open(PeopleFor::AddToChat(channel.clone()))
                     },
                     Icon { paths: icon::PLUS, size: 16 }
                     span { class: "dropdown-item-text", "Add people…" }
@@ -104,7 +104,7 @@ pub(super) fn ChannelMenu(
                 DropdownAction {
                     onclick: {
                         let channel = channel.clone();
-                        move |_| channel_dialog::open(ctx, PeopleFor::Rename(channel.clone()))
+                        move |_| ctx.people.open(PeopleFor::Rename(channel.clone()))
                     },
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Rename…" }
@@ -113,7 +113,7 @@ pub(super) fn ChannelMenu(
                 DropdownAction {
                     onclick: {
                         let channel = channel.clone();
-                        move |_| channel_dialog::open(ctx, PeopleFor::Members(channel.clone()))
+                        move |_| ctx.people.open(PeopleFor::Members(channel.clone()))
                     },
                     Icon { paths: icon::PEOPLE, size: 16 }
                     span { class: "dropdown-item-text", "Edit members…" }
@@ -133,7 +133,7 @@ pub(super) fn ChannelMenu(
                     danger: true,
                     onclick: {
                         let channel = channel.clone();
-                        move |_| channel_dialog::open(ctx, PeopleFor::Delete(channel.clone()))
+                        move |_| ctx.people.open(PeopleFor::Delete(channel.clone()))
                     },
                     Icon { paths: icon::TRASH, size: 16 }
                     span { class: "dropdown-item-text", "Delete channel" }

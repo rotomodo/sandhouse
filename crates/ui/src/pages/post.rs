@@ -21,7 +21,7 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        Avatar, BackButton, BoardTile, CommentBox, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
+        Avatar, BackButton, BoardTile, CommentBox, CommentRow, DESCRIPTION_CHARS, Footer, ErrorLine, IconButton, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
         not_found, use_mutation,
         icon::{self, Icon},
     },
@@ -279,40 +279,25 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
                 for comment in comments.read().iter() {
                     {
                         let id = comment.id;
-                        let profile = Route::Profile { handle: comment.author.handle() };
-                        let on = active() == Some(id);
                         rsx! {
-                            div {
+                            CommentRow {
                                 key: "{id}",
-                                class: if on { "ch-msg ch-msg-head ch-msg-on" } else { "ch-msg ch-msg-head" },
-                                onclick: move |_| active.set((!on).then_some(id)),
-                                Link { class: "ch-msg-avatar", to: profile.clone(), tabindex: "-1", "aria-hidden": "true",
-                                    Avatar { user_id: comment.author.id, url: comment.author.avatar_url.clone(), size: 36 }
-                                }
-                                div { class: "ch-msg-main",
-                                    div { class: "ch-msg-meta",
-                                        Link { class: "ch-msg-name", to: profile, "{comment.author.display_name()}" }
-                                        time { class: "ch-msg-time", datetime: "{comment.created_at.to_rfc3339()}",
-                                            "{ago(comment.created_at)}"
-                                        }
+                                author: comment.author.clone(),
+                                created_at: comment.created_at,
+                                on: active() == Some(id),
+                                on_tap: move |_| active.set((active() != Some(id)).then_some(id)),
+                                tools: (moderate || me == Some(comment.author.id)).then(move || rsx! {
+                                    IconButton {
+                                        class: "ch-tool ch-tool-delete",
+                                        label: "Delete comment",
+                                        icon: icon::TRASH,
+                                        onclick: move |event: MouseEvent| {
+                                            event.stop_propagation();
+                                            delete(id);
+                                        },
                                     }
-                                    p { class: "ch-msg-body post-comment-body", "{comment.body}" }
-                                }
-                                if moderate || me == Some(comment.author.id) {
-                                    div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Comment actions",
-                                        button {
-                                            class: "ch-tool ch-tool-delete",
-                                            r#type: "button",
-                                            title: "Delete comment",
-                                            "aria-label": "Delete comment",
-                                            onclick: move |evt| {
-                                                evt.stop_propagation();
-                                                delete(id);
-                                            },
-                                            Icon { paths: icon::TRASH, size: 16 }
-                                        }
-                                    }
-                                }
+                                }),
+                                p { class: "ch-msg-body post-comment-body", "{comment.body}" }
                             }
                         }
                     }

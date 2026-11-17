@@ -68,9 +68,10 @@ pub fn PdfMenuItem(
 ) -> Element {
     let busy = use_signal(|| false);
     rsx! {
-        DropdownAction { onclick: move |()| export(href.clone(), title.clone(), before, onerror, busy),
-            Icon { paths: icon::DOWNLOAD, size: 16 }
-            if busy() { "Exporting…" } else { "Export to PDF" }
+        DropdownAction {
+            icon: icon::DOWNLOAD,
+            label: if busy() { "Exporting…" } else { "Export to PDF" },
+            onclick: move |()| export(href.clone(), title.clone(), before, onerror, busy),
         }
     }
 }

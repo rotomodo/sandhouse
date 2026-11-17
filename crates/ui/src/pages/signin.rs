@@ -12,10 +12,10 @@ use dioxus::prelude::*;
 
 use crate::{
     Route,
-    components::{Brand, PostForm},
+    components::{Brand, PasswordField, PostForm},
     stored,
 };
-use models::auth::{AuthError, EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS};
+use models::auth::{AuthError, EMAIL_MAX_CHARS, PASSWORD_MIN_CHARS};
 
 #[component]
 pub fn SignIn(error: String) -> Element {
@@ -24,15 +24,7 @@ pub fn SignIn(error: String) -> Element {
         AuthPage { title: "Sign in to SandHouse", error: error.clone(),
             PostForm { class: "form", action: "/api/auth/login",
                 EmailField { id: "signin-email", refill: AuthError::from_slug(&error).is_some() }
-                label { r#for: "signin-password", "Password" }
-                input {
-                    id: "signin-password",
-                    r#type: "password",
-                    name: "password",
-                    autocomplete: "current-password",
-                    maxlength: "{PASSWORD_MAX_CHARS}",
-                    required: true,
-                }
+                PasswordField { id: "signin-password", label: "Password", name: "password" }
                 Link { class: "auth-forgot", to: Route::ForgotPassword { sent: String::new() }, "Forgot password?" }
                 button { class: "button button-primary auth-submit", r#type: "submit", "Sign in" }
             }
@@ -51,19 +43,12 @@ pub fn SignUp(error: String) -> Element {
         AuthPage { title: "Create your SandHouse account", error: error.clone(),
             PostForm { class: "form", action: "/api/auth/register",
                 EmailField { id: "signup-email", refill: AuthError::from_slug(&error).is_some() }
-                label { r#for: "signup-password", "Password" }
-                input {
+                PasswordField {
                     id: "signup-password",
-                    r#type: "password",
+                    label: "Password",
+                    new: true,
                     name: "password",
-                    autocomplete: "new-password",
-                    minlength: "{PASSWORD_MIN_CHARS}",
-                    maxlength: "{PASSWORD_MAX_CHARS}",
-                    "aria-describedby": "signup-password-hint",
-                    required: true,
-                }
-                p { id: "signup-password-hint", class: "form-hint",
-                    "At least {PASSWORD_MIN_CHARS} characters. A few random words work well."
+                    hint: "At least {PASSWORD_MIN_CHARS} characters. A few random words work well.",
                 }
                 button { class: "button button-primary auth-submit", r#type: "submit", "Create account" }
             }

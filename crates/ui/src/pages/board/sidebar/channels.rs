@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use super::super::{
-    channel_dialog::{self, PeopleFor, channel_route, channel_title},
+    channel_dialog::{PeopleFor, channel_route, channel_title},
     channel_menu::{ChannelMenu, has_menu, menu_id},
     ctx::use_board,
     voice::{device_name, on_other_device},
@@ -90,7 +90,7 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                         "aria-expanded": adding(),
                         onclick: move |_| {
                             if kind == ChannelKind::Text {
-                                channel_dialog::open(ctx, PeopleFor::NewChannel);
+                                ctx.people.open(PeopleFor::NewChannel);
                                 return;
                             }
                             adding.toggle();
@@ -270,7 +270,7 @@ pub(super) fn ChatSection() -> Element {
                     r#type: "button",
                     title: "Start a chat",
                     "aria-label": "Start a chat",
-                    onclick: move |_| channel_dialog::open(ctx, PeopleFor::NewChat),
+                    onclick: move |_| ctx.people.open(PeopleFor::NewChat),
                     Icon { paths: icon::PLUS, size: 14 }
                 }
             }

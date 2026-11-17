@@ -5,9 +5,9 @@ use dioxus::prelude::*;
 
 use models::space::check_title;
 
-/// A box to type a new title in: Enter or clicking away saves (`Some`, if
-/// it changed and passes `check_title` at `max` characters), Esc doesn't
-/// (`None`).
+/// A box to type a new title in, focused with its text selected: Enter or
+/// clicking away saves (`Some`, if it changed and passes `check_title` at
+/// `max` characters), Esc doesn't (`None`).
 #[component]
 pub fn TitleField(
     title: String,
@@ -15,6 +15,12 @@ pub fn TitleField(
     label: &'static str,
     max: usize,
     #[props(default = "dg-title-input")] class: &'static str,
+    /// Shown while it's empty ("Untitled").
+    #[props(default)]
+    placeholder: &'static str,
+    /// An empty title saves too (a page's, shown as `placeholder`).
+    #[props(default)]
+    allow_empty: bool,
     on_done: EventHandler<Option<String>>,
 ) -> Element {
     let mut draft = use_signal(|| title.clone());
@@ -26,7 +32,8 @@ pub fn TitleField(
         }
         finished.set(true);
         let next = draft.peek().trim().to_owned();
-        if save && next != *original.peek() && check_title(&next, max).is_ok() {
+        let fits = if allow_empty { next.chars().count() <= max } else { check_title(&next, max).is_ok() };
+        if save && next != *original.peek() && fits {
             on_done.call(Some(next));
         } else {
             on_done.call(None);
@@ -36,6 +43,7 @@ pub fn TitleField(
         input {
             class,
             "aria-label": label,
+            placeholder,
             maxlength: max as i64,
             value: "{draft}",
             oninput: move |event| draft.set(event.value()),

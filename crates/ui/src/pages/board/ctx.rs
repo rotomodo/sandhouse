@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{channel_dialog::PeopleFor, space_dialog::IconFor, templates::TemplateFor, work_items::ItemsCtx};
-use crate::{Route, device_docs::DeviceDocs, stored};
+use crate::{Route, components::DialogSlot, device_docs::DeviceDocs, stored};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
@@ -37,25 +37,20 @@ pub(crate) struct BoardCtx {
     /// Bumped when something's dropped on the side panel's Trash, so the
     /// trash's own page, if it's open, shows it.
     pub trashed: Signal<u64>,
-    /// The space the space dialog is about (`None` for a new one), and
-    /// how many times it's been opened, so each opening starts fresh.
-    pub dialog: Signal<(u64, Option<Space>)>,
-    /// The space the visibility dialog is about and the level it starts
-    /// at, and how many times it's been opened (`visibility::open`).
-    pub visibility: Signal<(u64, Option<(Space, Visibility)>)>,
-    /// The space or page the icon dialog is about, and how many times it's
-    /// been opened (`space_dialog::open_icon`).
-    pub icon: Signal<(u64, Option<IconFor>)>,
+    /// The space dialog, for a space (`None` for a new one).
+    pub dialog: DialogSlot<Option<Space>>,
+    /// The visibility dialog, for a space and the level it starts at.
+    pub visibility: DialogSlot<(Space, Visibility)>,
+    /// The icon dialog, for a space or a page.
+    pub icon: DialogSlot<IconFor>,
     /// Full screen: what's open alone, header and all, over the side panel
     /// and the app's bars. Only in a space (`Route::in_space`); leaving
     /// for anywhere else turns it off. Toggled in `PaneHeader`.
     pub full: Signal<bool>,
-    /// What the channel dialog is for, and how many times it's been opened
-    /// (`channel_dialog::open`).
-    pub people: Signal<(u64, Option<PeopleFor>)>,
-    /// Where the template dialog's new page goes, and how many times it's
-    /// been opened (`templates::open`).
-    pub template: Signal<(u64, Option<TemplateFor>)>,
+    /// The channel dialog, for what it's for.
+    pub people: DialogSlot<PeopleFor>,
+    /// The template dialog, for where its new page goes.
+    pub template: DialogSlot<TemplateFor>,
     /// The side panel's rows (spaces and pages, by id) opened or closed by
     /// hand, kept on this device (`load_expanded`, `set_expanded`). The
     /// rest go by their defaults.

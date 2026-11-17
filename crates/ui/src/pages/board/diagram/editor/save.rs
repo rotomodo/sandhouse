@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{DiagramCanvas, DiagramState, Home, Presence, use_diagram_state};
 use crate::{
-    device_docs::{use_device_docs, use_synced},
+    device_docs::{SaveLine, use_device_docs, use_synced},
     gateway::use_topic,
     pages::board::use_board,
     sleep,
@@ -30,7 +30,7 @@ const POINTER_COLORS: [&str; 8] =
 /// viewers and diagrams in the trash: they can look around, not change.
 /// How saving's going goes to `status_out`, for the header.
 #[component]
-pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Signal<String>) -> Element {
+pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Signal<SaveLine>) -> Element {
     let id = diagram;
     let docs = use_device_docs();
     let state =

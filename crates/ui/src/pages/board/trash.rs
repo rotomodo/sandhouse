@@ -45,7 +45,7 @@ use models::{
     latex::LATEX,
     page::{PAGE, PageFile, display_title},
     slides::PRESENTATION,
-    space::{Space, TrashedSpace},
+    space::TrashedSpace,
     space_doc::Kind,
     study::{DECK, QUIZ},
     sync::DocMeta,
@@ -234,22 +234,9 @@ struct TrashEntry {
 
 impl TrashEntry {
     fn space(space: &TrashedSpace, ctx: BoardCtx) -> Self {
-        let shown = Space {
-            id: space.id,
-            board_id: ctx.id(),
-            kind: space.kind,
-            title: space.title.clone(),
-            emoji: space.emoji.clone(),
-            is_public: false,
-            private: space.private,
-            members: space.members_only.then(Vec::new),
-            created_by: None,
-            home_page: None,
-            count: 0,
-        };
         Self {
             target: TrashTarget::Space(space.id),
-            leading: rsx! { SpaceIcon { space: shown, size: 16 } },
+            leading: rsx! { SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 } },
             title: space.title.clone(),
             untitled: false,
             badge: None,
