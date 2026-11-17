@@ -21,7 +21,6 @@ imagesize.workspace = true
 pulldown-cmark.workspace = true
 pulldown-latex.workspace = true
 reqwest.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
