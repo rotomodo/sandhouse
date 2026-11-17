@@ -43,7 +43,7 @@ pub async fn discover(
     // A substring, with LIKE's own wildcards taken literally.
     let like = format!("%{}%", text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
     let rows = sqlx::query!(
-        r#"SELECT b.id, b.name, b.description, b.color, b.join_policy,
+        r#"SELECT b.id, b.name, b.description, b.color, b.join_policy AS "join_policy: JoinPolicy",
                   b.owner_id, u.username, u.avatar_url,
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
@@ -88,7 +88,7 @@ pub async fn discover(
                 name: row.name,
                 image_url: row.icon_version.map(|version| BoardImageKind::Icon.url(row.id, version)),
                 color: row.color,
-                join_policy: JoinPolicy::from_slug(&row.join_policy).effective(Visibility::Public),
+                join_policy: row.join_policy.effective(Visibility::Public),
                 member_count: row.member_count,
                 membership: super::membership_from(row.requested.then_some("requested")),
                 pending_count: 0,

@@ -23,6 +23,7 @@ use models::{
     },
     slides::PresentationFile,
     space::{Space, SpaceKind},
+    space_doc::Kind,
     study::DeckFile,
     wiki,
     work_item::{Priority, WorkItemState},
@@ -143,10 +144,13 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
 
     let pages = of(ItemKind::Page);
     if !pages.is_empty() {
-        let rows =
-            sqlx::query!("SELECT id, title, plain_text FROM space_docs WHERE id = ANY($1) AND kind = 'page'", &pages)
-                .fetch_all(db)
-                .await?;
+        let rows = sqlx::query!(
+            "SELECT id, title, plain_text FROM space_docs WHERE id = ANY($1) AND kind = $2",
+            &pages,
+            models::page::PAGE.name(),
+        )
+        .fetch_all(db)
+        .await?;
         for row in rows {
             let excerpt = wiki::excerpt(super::pages::body_in(&row.title, &row.plain_text), EXCERPT_CHARS);
             out.push((ItemRef::new(ItemKind::Page, row.id), Preview::Page { excerpt }));
@@ -202,8 +206,9 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
         let rows = sqlx::query!(
             r#"SELECT d.id, d.size + (SELECT count(*) FROM latex_uploads u WHERE u.doc_id = d.id) AS "files!",
                       EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf_key IS NOT NULL) AS "compiled!"
-               FROM space_docs d WHERE d.id = ANY($1) AND d.kind = 'latex'"#,
+               FROM space_docs d WHERE d.id = ANY($1) AND d.kind = $2"#,
             &latex,
+            models::latex::LATEX.name(),
         )
         .fetch_all(db)
         .await?;
@@ -399,7 +404,7 @@ pub async fn public_diagram(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Public
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Diagram, id)).await? else {
         return Ok(None);
     };
-    let Some(file) = file_of::<DiagramFile>(db, id).await? else {
+    let Some(file) = super::space_docs::value_of_as::<DiagramFile>(db, id).await? else {
         return Ok(None);
     };
     Ok(Some(PublicItem { id, place, title, updated_at, content: file.doc }))
@@ -410,7 +415,7 @@ pub async fn public_presentation(db: &PgPool, id: Uuid) -> sqlx::Result<Option<P
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Slides, id)).await? else {
         return Ok(None);
     };
-    let Some(file) = file_of::<PresentationFile>(db, id).await? else {
+    let Some(file) = super::space_docs::value_of_as::<PresentationFile>(db, id).await? else {
         return Ok(None);
     };
     Ok(Some(PublicItem { id, place, title, updated_at, content: file.doc }))
@@ -422,19 +427,12 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Deck, id)).await? else {
         return Ok(None);
     };
-    let Some(file) = file_of::<DeckFile>(db, id).await? else {
+    let Some(file) = super::space_docs::value_of_as::<DeckFile>(db, id).await? else {
         return Ok(None);
     };
     let cards = file.cards.iter().map(|card| card.input().into_card(card.id.clone(), None)).collect();
     let description = file.description;
     Ok(Some(PublicItem { id, place, title, updated_at, content: DeckContent { description, cards } }))
-}
-
-/// Document `id` as its kind's file type `T`, for who may see it
-/// (worked out already); `None` if there's none.
-async fn file_of<T: serde::de::DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
-    let value = super::space_docs::value_of(db, id).await?;
-    value.map(|value| serde_json::from_value(value).map_err(super::decode)).transpose()
 }
 
 /// `file_of`, from documents' contents read already (`values_of`). One

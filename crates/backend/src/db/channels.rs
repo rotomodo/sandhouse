@@ -22,20 +22,18 @@ use models::{
 /// The channels the whole board sees, oldest first: not members-only ones
 /// or chats (`list_for`).
 pub async fn list(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<Channel>> {
-    sqlx::query_as!(
-        Channel,
-        r#"SELECT id, board_id, kind AS "kind: ChannelKind", name, NULL::uuid[] AS members, is_chat, created_by
-           FROM board_channels WHERE board_id = $1 AND NOT members_only
-           ORDER BY created_at, id"#,
-        board,
-    )
-    .fetch_all(db)
-    .await
+    listed(db, board, None).await
 }
 
 /// The channels and chats `viewer` sees on `board`, oldest first, the
 /// members-only ones with their members.
 pub async fn list_for(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Channel>> {
+    listed(db, board, Some(viewer)).await
+}
+
+/// `list_for`; with no viewer, nobody's a member of anything, so only the
+/// whole board's channels are left (`list`).
+async fn listed(db: &PgPool, board: Uuid, viewer: Option<Uuid>) -> sqlx::Result<Vec<Channel>> {
     sqlx::query_as!(
         Channel,
         r#"SELECT c.id, c.board_id, c.kind AS "kind: ChannelKind", c.name,
@@ -56,23 +54,17 @@ pub async fn list_for(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Ve
 /// The channel or chat, on whichever board or none, whoever may see it:
 /// for checks that start from the channel alone (`Actor::chat`).
 pub async fn find_any(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Channel>> {
-    sqlx::query_as!(
-        Channel,
-        r#"SELECT c.id, c.board_id, c.kind AS "kind: ChannelKind", c.name,
-                  CASE WHEN c.members_only THEN ARRAY(
-                      SELECT m.user_id FROM channel_members m WHERE m.channel_id = c.id ORDER BY m.added_at, m.user_id
-                  ) END AS members,
-                  c.is_chat, c.created_by
-           FROM board_channels c WHERE c.id = $1"#,
-        id,
-    )
-    .fetch_optional(db)
-    .await
+    found(db, None, id).await
 }
 
 /// The channel, if it's on `board`, whoever may see it: callers check
 /// (`visible`).
 pub async fn find(db: impl PgExecutor<'_>, board: Uuid, id: Uuid) -> sqlx::Result<Option<Channel>> {
+    found(db, Some(board), id).await
+}
+
+/// Channel `id`, if it's on `board` (any board or none, for `None`).
+async fn found(db: impl PgExecutor<'_>, board: Option<Uuid>, id: Uuid) -> sqlx::Result<Option<Channel>> {
     sqlx::query_as!(
         Channel,
         r#"SELECT c.id, c.board_id, c.kind AS "kind: ChannelKind", c.name,
@@ -80,9 +72,9 @@ pub async fn find(db: impl PgExecutor<'_>, board: Uuid, id: Uuid) -> sqlx::Resul
                       SELECT m.user_id FROM channel_members m WHERE m.channel_id = c.id ORDER BY m.added_at, m.user_id
                   ) END AS members,
                   c.is_chat, c.created_by
-           FROM board_channels c WHERE c.board_id = $1 AND c.id = $2"#,
-        board,
+           FROM board_channels c WHERE c.id = $1 AND ($2::uuid IS NULL OR c.board_id = $2)"#,
         id,
+        board,
     )
     .fetch_optional(db)
     .await
@@ -441,51 +433,34 @@ pub async fn messages(
     complete(db, rows).await
 }
 
-/// `messages`' rows. Two queries, not one with an optional cursor, so both
-/// the newest page and an older one walk `channel_messages_page` from
-/// where they start.
+/// `messages`' rows. With no `before`, the cursor is past every message,
+/// so the newest page and an older one are one query, and both walk
+/// `channel_messages_page` from where they start.
 async fn message_rows(
     db: &PgPool,
     channel: Uuid,
     before: Option<(DateTime<Utc>, Uuid)>,
     limit: i64,
 ) -> sqlx::Result<Vec<Row>> {
-    match before {
-        None => {
-            sqlx::query_as!(
-                Row,
-                r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
-                          m.pinned_at, m.pinned_by,
-                          u.id AS user_id, u.username, u.avatar_url
-                   FROM channel_messages m JOIN users u ON u.id = m.author_id
-                   WHERE m.channel_id = $1 AND m.thread_id IS NULL
-                   ORDER BY m.created_at DESC, m.id DESC
-                   LIMIT $2"#,
-                channel,
-                limit,
-            )
-            .fetch_all(db)
-            .await
-        }
-        Some((before_at, before_id)) => {
-            sqlx::query_as!(
-                Row,
-                r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
-                          m.pinned_at, m.pinned_by,
-                          u.id AS user_id, u.username, u.avatar_url
-                   FROM channel_messages m JOIN users u ON u.id = m.author_id
-                   WHERE m.channel_id = $1 AND m.thread_id IS NULL AND (m.created_at, m.id) < ($2, $3)
-                   ORDER BY m.created_at DESC, m.id DESC
-                   LIMIT $4"#,
-                channel,
-                before_at,
-                before_id,
-                limit,
-            )
-            .fetch_all(db)
-            .await
-        }
-    }
+    let (before_at, before_id) = before.unzip();
+    sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  m.pinned_at, m.pinned_by,
+                  u.id AS user_id, u.username, u.avatar_url
+           FROM channel_messages m JOIN users u ON u.id = m.author_id
+           WHERE m.channel_id = $1 AND m.thread_id IS NULL
+             AND (m.created_at, m.id)
+                 < (COALESCE($2, 'infinity'::timestamptz), COALESCE($3, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $4"#,
+        channel,
+        before_at,
+        before_id,
+        limit,
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// What a chat opens on (`open`).
@@ -697,7 +672,8 @@ pub async fn send_in(
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    // Read before committing, so it's there to read even if it's deleted
+    // straight after.
     let row = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
@@ -707,9 +683,12 @@ pub async fn send_in(
            WHERE m.id = $1"#,
         id,
     )
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(complete(db, vec![row]).await?.pop().ok_or(NotSent::Thread))
+    tx.commit().await?;
+    // `complete` makes one message of each row.
+    let sent = complete(db, vec![row]).await?.pop().ok_or(sqlx::Error::RowNotFound)?;
+    Ok(Ok(sent))
 }
 
 /// Tells those in `thread` (who started it, replied, or were mentioned in
@@ -867,9 +846,9 @@ async fn delete_where(
         )
         .execute(&mut *tx)
         .await?;
-        for table in [Gone::Files, Gone::Reactions, Gone::Mentions] {
-            table.clear(&mut tx, id).await?;
-        }
+        sqlx::query!("DELETE FROM channel_files WHERE message_id = $1", id).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM channel_reactions WHERE message_id = $1", id).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM channel_mentions WHERE message_id = $1", id).execute(&mut *tx).await?;
     } else {
         sqlx::query!("DELETE FROM channel_messages WHERE id = $1", id).execute(&mut *tx).await?;
         if let Some(root) = found.thread_id {
@@ -952,25 +931,6 @@ pub async fn pin(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, on: bool
     .await?;
     tx.commit().await?;
     Ok(Pinned::Done)
-}
-
-/// What goes from a message deleted while it has replies.
-enum Gone {
-    Files,
-    Reactions,
-    Mentions,
-}
-
-impl Gone {
-    async fn clear(self, tx: &mut sqlx::PgConnection, message: Uuid) -> sqlx::Result<()> {
-        let query = match self {
-            Gone::Files => sqlx::query!("DELETE FROM channel_files WHERE message_id = $1", message),
-            Gone::Reactions => sqlx::query!("DELETE FROM channel_reactions WHERE message_id = $1", message),
-            Gone::Mentions => sqlx::query!("DELETE FROM channel_mentions WHERE message_id = $1", message),
-        };
-        query.execute(&mut *tx).await?;
-        Ok(())
-    }
 }
 
 /// The reactions on each of `messages`, each message's in the order its

@@ -6,7 +6,7 @@ use std::{collections::HashSet, time::Duration};
 
 use backend::{
     bus::{self, Bus, Notice},
-    db::{boards, channels, diagrams, direct, pages, spaces, work_items},
+    db::{boards, channels, diagrams, direct, pages, space_docs::WriteOpts, spaces, work_items},
     gateway, presence,
 };
 use models::{
@@ -166,7 +166,7 @@ async fn a_diagram_save_and_a_pointer_reach_their_own_topics(pool: PgPool) {
     // A diagram is a space document: a save is announced as one.
     let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0)], edges: Vec::new() };
     let file = serde_json::json!({ "title": "Architecture", "shapes": doc.shapes, "edges": doc.edges });
-    backend::db::space_docs::write(&pool, board, id, None, file, maya.id).await.unwrap();
+    backend::db::space_docs::write(&pool, board, id, file, maya.id, WriteOpts::at(None)).await.unwrap();
     // A shape more is a size the board's list shows.
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardDocs(board), Topic::BoardList(board)]));
 

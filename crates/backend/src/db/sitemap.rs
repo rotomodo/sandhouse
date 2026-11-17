@@ -5,7 +5,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
-use models::{item::ItemKind, post::PostKind};
+use models::{item::ItemKind, page::PAGE, post::PostKind, space::SpaceKind, space_doc::Kind};
 
 /// Most of each kind listed, newest first. Together they stay under a
 /// sitemap file's 50,000 URLs; past that it needs splitting into an index.
@@ -48,13 +48,18 @@ pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
     .map(|row| (row.id, row.kind, row.updated_at))
     .collect();
 
+    // Pages in the spaces that hold them and can be public: wikis' and
+    // study spaces'.
+    let published: Vec<SpaceKind> = PAGE.spaces().iter().copied().filter(|kind| kind.can_be_public()).collect();
     let wiki_pages = sqlx::query!(
         r#"SELECT p.space_id, p.id, p.updated_at
            FROM space_docs p JOIN spaces s ON s.id = p.space_id
-           WHERE p.kind = 'page' AND s.kind IN ('wiki', 'study') AND s.is_public AND s.trashed_at IS NULL
+           WHERE p.kind = $2 AND s.kind = ANY($3) AND s.is_public AND s.trashed_at IS NULL
              AND p.trashed_at IS NULL
            ORDER BY p.updated_at DESC LIMIT $1"#,
         MOST,
+        PAGE.name(),
+        &published as &[SpaceKind],
     )
     .fetch_all(db)
     .await?

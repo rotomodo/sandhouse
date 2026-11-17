@@ -27,7 +27,9 @@ use super::{
     space_docs::{self, Place},
 };
 use models::{
+    folder::FOLDER,
     page::{PAGE, Page, PageFile, PageSummary, TemplateFill},
+    space::SpaceKind,
     space_doc::{self, Kind},
     wiki::{self, WikiHit, link_targets, title_key},
 };
@@ -75,13 +77,9 @@ pub fn body_in<'a>(title: &str, plain_text: &'a str) -> &'a str {
 
 /// A page, in the trash or not (`trashed_at` says).
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Page>> {
-    let Some(read) = space_docs::read(db, board, id).await? else {
+    let Some((file, read)) = space_docs::read_as::<PageFile>(db, board, id, &PAGE).await? else {
         return Ok(None);
     };
-    if read.kind.name() != PAGE.name() {
-        return Ok(None);
-    }
-    let file = file(read.value)?;
     Ok(Some(Page {
         id,
         board_id: board,
@@ -107,9 +105,10 @@ pub async fn in_space(db: &PgPool, space: Uuid) -> sqlx::Result<Vec<PageSummary>
         r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
                   COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at
            FROM space_docs d
-           WHERE d.space_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL
+           WHERE d.space_id = $1 AND d.kind = $2 AND d.trashed_at IS NULL
            ORDER BY d.position, d.created_at, d.id"#,
         space,
+        PAGE.name(),
     )
     .fetch_all(db)
     .await?;
@@ -125,17 +124,20 @@ async fn takes_pages(
     space: Uuid,
     parent: Option<Uuid>,
 ) -> sqlx::Result<bool> {
+    // What a page may go under.
+    let under = [PAGE.name(), FOLDER.name()];
     sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM spaces
-                          WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)
+                          WHERE id = $2 AND board_id = $1 AND kind = ANY($4) AND trashed_at IS NULL)
                   AND ($3::uuid IS NULL
                        OR EXISTS (SELECT 1 FROM space_docs
-                                  WHERE id = $3 AND space_id = $2 AND kind IN ('page', 'folder')
-                                    AND trashed_at IS NULL))
+                                  WHERE id = $3 AND space_id = $2 AND kind = ANY($5) AND trashed_at IS NULL))
                   AS "takes!""#,
         board,
         space,
         parent,
+        PAGE.spaces() as &[SpaceKind],
+        &under as &[&str],
     )
     .fetch_one(&mut **tx)
     .await
@@ -185,12 +187,12 @@ async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx
         r#"WITH RECURSIVE sub AS (
                SELECT d.id, d.space_id, d.parent_id, d.position, d.created_at, 0 AS depth
                FROM space_docs d JOIN spaces s ON s.id = d.space_id
-               WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'page'
+               WHERE d.board_id = $1 AND d.id = $2 AND d.kind = $3
                  AND d.trashed_at IS NULL AND s.trashed_at IS NULL
                UNION ALL
                SELECT d.id, d.space_id, d.parent_id, d.position, d.created_at, sub.depth + 1
                FROM space_docs d JOIN sub ON d.parent_id = sub.id
-               WHERE d.kind = 'page' AND d.trashed_at IS NULL AND sub.depth < 100
+               WHERE d.kind = $3 AND d.trashed_at IS NULL AND sub.depth < 100
            )
            SELECT sub.id AS "id!", sub.space_id AS "space_id!", sub.parent_id, d.snapshot,
                   ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
@@ -199,6 +201,7 @@ async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx
            ORDER BY sub.depth, sub.position, sub.created_at, sub.id"#,
         board,
         id,
+        PAGE.name(),
     )
     .fetch_all(&mut **tx)
     .await?;
@@ -308,9 +311,10 @@ pub async fn create_from_template(
 /// reader sees the space.
 pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<Vec<PageSummary>> {
     let Some(target) = sqlx::query!(
-        "SELECT space_id, title FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'page'",
+        "SELECT space_id, title FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3",
         board,
         page,
+        PAGE.name(),
     )
     .fetch_optional(db)
     .await?
@@ -325,11 +329,12 @@ pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<V
         r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
                   COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at, d.plain_text
            FROM space_docs d
-           WHERE d.space_id = $1 AND d.kind = 'page' AND d.id <> $2 AND d.trashed_at IS NULL
+           WHERE d.space_id = $1 AND d.kind = $3 AND d.id <> $2 AND d.trashed_at IS NULL
              AND d.plain_text LIKE '%[[%'
            ORDER BY d.position, d.created_at, d.id"#,
         target.space_id,
         page,
+        PAGE.name(),
     )
     .fetch_all(db)
     .await?;
@@ -359,7 +364,7 @@ pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i
     let rows = sqlx::query!(
         r#"SELECT d.id, d.space_id, d.title, d.plain_text
            FROM space_docs d JOIN spaces s ON s.id = d.space_id
-           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+           WHERE d.board_id = $1 AND d.kind = $5 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
              AND d.plain_text ILIKE $2
              AND space_visible(s.id, s.private_to, s.members_only, $4)
            ORDER BY d.title ILIKE $2 DESC, d.updated_at DESC
@@ -368,6 +373,7 @@ pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i
         pattern,
         limit,
         viewer,
+        PAGE.name(),
     )
     .fetch_all(db)
     .await?;
@@ -401,7 +407,7 @@ pub async fn search_wiki(
     let rows = sqlx::query!(
         r#"SELECT d.id, d.title, d.summary->>'emoji' AS emoji, d.plain_text
            FROM space_docs d JOIN spaces s ON s.id = d.space_id
-           WHERE d.space_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+           WHERE d.space_id = $1 AND d.kind = $5 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
              AND d.plain_text ILIKE $2
              AND CASE WHEN $3::uuid IS NULL THEN s.is_public ELSE d.board_id = $3 END
            ORDER BY d.title ILIKE $2 DESC, d.updated_at DESC, d.id
@@ -410,6 +416,7 @@ pub async fn search_wiki(
         pattern,
         board,
         limit,
+        PAGE.name(),
     )
     .fetch_all(db)
     .await?;

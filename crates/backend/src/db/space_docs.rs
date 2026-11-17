@@ -24,6 +24,7 @@ use models::{
     space_doc::{self, DocState, Kind},
     user::PublicUser,
 };
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
@@ -69,6 +70,14 @@ pub struct Open {
     pub live: bool,
     /// What it held when opened: anything past this is new.
     opened_at: VersionVector,
+}
+
+impl Open {
+    /// What it holds now as `T`, its kind's file type. One that doesn't
+    /// read as that (which its kind's rules rule out) is an error.
+    pub fn value_as<T: DeserializeOwned>(&self) -> sqlx::Result<T> {
+        serde_json::from_value(space_doc::read(&self.doc)).map_err(decode)
+    }
 }
 
 /// Its snapshot with the edits after `folded` taken in.
@@ -130,6 +139,17 @@ pub async fn open(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> 
         live: row.live,
         opened_at,
     }))
+}
+
+/// `open`, if document `id` is of `kind` and can be changed: it, its space
+/// and its parent out of the trash (`Open::live`). `None` otherwise.
+pub async fn open_live(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+) -> sqlx::Result<Option<Open>> {
+    Ok(open(tx, board, id).await?.filter(|open| open.live && open.kind.name() == kind.name()))
 }
 
 /// Where a new document goes.
@@ -363,59 +383,40 @@ pub enum Saved {
     Removes,
 }
 
+/// How `write` takes a whole document.
+#[derive(Clone, Copy, Debug)]
+pub struct WriteOpts<'a> {
+    /// The version the writer read (`Read::version`): the edits are made
+    /// from it, so what others changed since stays. `None`: from the
+    /// document as it is now.
+    pub base: Option<&'a str>,
+    /// Whether the writer may take things out of the document (cards out
+    /// of a deck): the app's Delete permission. If not, a write that would
+    /// is `Saved::Removes`.
+    pub may_remove: bool,
+    /// Kept as a version of its own rather than run into the writer's
+    /// latest (`record_version`): putting an old version back.
+    pub apart: bool,
+}
+
+impl<'a> WriteOpts<'a> {
+    /// From `base`, by someone who may take things out: an assistant's
+    /// write, an import's.
+    pub fn at(base: Option<&'a str>) -> Self {
+        WriteOpts { base, may_remove: true, apart: false }
+    }
+}
+
 /// Makes document `id` on `board` hold `value`, a whole document written
-/// by `by` (an assistant, an import): checked by its kind's rules, then
-/// made into edits from `base` (the version the writer read), so what
-/// others changed since stays. Without a `base` the edits are made from
-/// the document as it is now.
+/// by `by` (an assistant, an import, an old version put back): checked by
+/// its kind's rules, then made into edits from `opts.base`.
 pub async fn write(
     db: &PgPool,
     board: Uuid,
     id: Uuid,
-    base: Option<&str>,
-    value: Value,
-    by: Uuid,
-) -> sqlx::Result<Saved> {
-    write_as(db, board, id, base, value, by, true).await
-}
-
-/// `write`, for someone who may (`may_remove`) or may not take things out
-/// of the document (cards out of a deck): the app's Delete permission.
-pub async fn write_as(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    base: Option<&str>,
-    value: Value,
-    by: Uuid,
-    may_remove: bool,
-) -> sqlx::Result<Saved> {
-    write_with(db, board, id, base, value, by, may_remove, false).await
-}
-
-/// `write_as` from the document as it is now, kept as a version of its
-/// own: putting an old version back (`at_version`).
-pub async fn write_apart(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    value: Value,
-    by: Uuid,
-    may_remove: bool,
-) -> sqlx::Result<Saved> {
-    write_with(db, board, id, None, value, by, may_remove, true).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn write_with(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    base: Option<&str>,
     mut value: Value,
     by: Uuid,
-    may_remove: bool,
-    apart: bool,
+    opts: WriteOpts<'_>,
 ) -> sqlx::Result<Saved> {
     let mut tx = db.begin().await?;
     let Some(mut open) = open(&mut tx, board, id).await? else {
@@ -429,7 +430,7 @@ async fn write_with(
     space_doc::fill_ids(shape, &mut value);
     let written = open.kind.parse(value).and_then(|value| {
         space_doc::check_value(shape, &value)?;
-        match base {
+        match opts.base {
             Some(base) => space_doc::write_at(&open.doc, &space_doc::parse_version(base)?, shape, &value),
             None => space_doc::write(&open.doc, shape, &value),
         }
@@ -437,10 +438,10 @@ async fn write_with(
     if let Err(err) = written {
         return Ok(Saved::Refused(err.0));
     }
-    if !may_remove && removes(&open, &before) {
+    if !opts.may_remove && removes(&open, &before) {
         return Ok(Saved::Removes);
     }
-    save_as(&mut tx, &mut open, by, apart).await?;
+    save_as(&mut tx, &mut open, by, opts.apart).await?;
     tx.commit().await?;
     Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc), value: space_doc::read(&open.doc) })
 }
@@ -461,6 +462,19 @@ pub enum Changed<T> {
     /// Not made, for this reason: the change refused itself, or left the
     /// document breaking its kind's rules.
     Refused(String),
+}
+
+impl<T> Changed<T> {
+    /// `None` if it's `Done`; else the same failure, as one with any answer
+    /// type, to pass on: `if let Some(failed) = changed.failed() { return
+    /// Ok(failed) }`.
+    pub fn failed<U>(self) -> Option<Changed<U>> {
+        match self {
+            Changed::Done(_) => None,
+            Changed::Gone => Some(Changed::Gone),
+            Changed::Refused(why) => Some(Changed::Refused(why)),
+        }
+    }
 }
 
 /// The server's own change to a document already `open` in `tx` (the
@@ -493,6 +507,22 @@ pub async fn change_open<T>(
     }
     save(tx, open, by).await?;
     Ok(Changed::Done(answer))
+}
+
+/// Makes `open`'s document (live and of its kind: `open_live`) hold
+/// `value` whole, its kind's file type, by `by`: `change_open`, which see.
+pub async fn replace<T: Serialize>(
+    tx: &mut Transaction<'_, Postgres>,
+    open: &mut Open,
+    by: Uuid,
+    value: &T,
+) -> sqlx::Result<Changed<()>> {
+    let value = serde_json::to_value(value).map_err(decode)?;
+    change_open(tx, open, by, |now| {
+        *now = value;
+        Ok(())
+    })
+    .await
 }
 
 /// A document as it reads now.
@@ -554,6 +584,26 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
         updated_at: row.updated_at,
         updated_by: PublicUser::maybe(row.e_id, row.e_username, row.e_avatar_url),
     }))
+}
+
+/// `read`, if document `id` is of `kind`, with what it holds as `T`, its
+/// kind's file type (taken out of `Read::value`, which is left `Null`).
+/// One that doesn't read as that (which its kind's rules rule out) is an
+/// error, not `None`.
+pub async fn read_as<T: DeserializeOwned>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+) -> sqlx::Result<Option<(T, Read)>> {
+    let Some(mut read) = read(db, board, id).await? else {
+        return Ok(None);
+    };
+    if read.kind.name() != kind.name() {
+        return Ok(None);
+    }
+    let value = serde_json::from_value(read.value.take()).map_err(decode)?;
+    Ok(Some((value, read)))
 }
 
 /// What an app that has edits up to `since` is missing (everything, for
@@ -675,16 +725,23 @@ pub struct Listed {
     pub updated_at: DateTime<Utc>,
 }
 
+/// The names of the kinds of document that are records' bodies
+/// (`Kind::record`): listed with their rows, not as files.
+fn records() -> Vec<String> {
+    space_doc::kinds().iter().filter(|kind| kind.record()).map(|kind| kind.name().to_owned()).collect()
+}
+
 /// The documents out of the trash (and whose parent is) in `spaces`, all
 /// on `board`, oldest first in each.
 pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<Listed>> {
     let rows = sqlx::query!(
         "SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.updated_at FROM space_docs d
-         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL AND d.kind <> 'work-item'
+         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL AND d.kind <> ALL($3)
            AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)
          ORDER BY d.space_id, d.position, d.created_at, d.id",
         board,
         spaces,
+        &records(),
     )
     .fetch_all(db)
     .await?;
@@ -801,8 +858,6 @@ pub struct Trashed {
 /// or parent is in the trash: they're in it with them. Nor those in a
 /// space `viewer` can't see.
 pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Trashed>> {
-    let records: Vec<String> =
-        space_doc::kinds().iter().filter(|kind| kind.record()).map(|kind| kind.name().to_owned()).collect();
     let rows = sqlx::query!(
         r#"SELECT d.id, d.kind, d.space_id, s.title AS space_title, d.title, d.trashed_at AS "trashed_at!",
                   p.id AS "parent_id?", p.title AS "parent_title?",
@@ -820,7 +875,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
              AND p.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $3)
            ORDER BY d.trashed_at DESC, d.id"#,
         board,
-        &records,
+        &records(),
         viewer,
     )
     .fetch_all(db)
@@ -847,6 +902,12 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 /// there's no such document.
 pub async fn value_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Value>> {
     Ok(values_of(db, &[id]).await?.pop().map(|(_, value)| value))
+}
+
+/// `value_of`, as `T`, its kind's file type.
+pub async fn value_of_as<T: DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
+    let value = value_of(db, id).await?;
+    value.map(|value| serde_json::from_value(value).map_err(decode)).transpose()
 }
 
 /// Edit `seq` of document `doc`, as saved; `None` once it's folded into the

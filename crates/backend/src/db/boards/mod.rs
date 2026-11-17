@@ -114,7 +114,8 @@ pub async fn owner(db: impl PgExecutor<'_>, board: Uuid) -> sqlx::Result<Option<
 /// The board's page as `viewer` sees it: requests only for managers.
 pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<Option<Board>> {
     let Some(board) = sqlx::query!(
-        r#"SELECT b.id, b.name, b.description, b.color, b.theme, b.background, b.visibility, b.join_policy,
+        r#"SELECT b.id, b.name, b.description, b.color, b.theme, b.background,
+                  b.visibility AS "visibility: Visibility", b.join_policy AS "join_policy: JoinPolicy",
                   b.created_at, b.show_meetings, b.owner_id, u.username, u.avatar_url,
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
@@ -169,7 +170,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
     }
 
     // A private board shows outsiders its name and owner, nothing more.
-    let visibility = Visibility::from_slug(&board.visibility);
+    let visibility = board.visibility;
     let hidden = visibility == Visibility::Private && !membership.is_member();
     if hidden {
         members.clear();
@@ -188,7 +189,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
         name: board.name,
         description: if hidden { String::new() } else { board.description },
         visibility,
-        join_policy: JoinPolicy::from_slug(&board.join_policy),
+        join_policy: board.join_policy,
         owner: PublicUser::new(board.owner_id, board.username, board.avatar_url),
         members,
         requests,
@@ -204,7 +205,8 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
 pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSettings>> {
     let Some(board_row) = sqlx::query!(
         r#"SELECT default_role AS "role: Role", default_custom_role_id, show_meetings, mcp_enabled,
-                  name, description, color, theme, background, visibility, join_policy,
+                  name, description, color, theme, background, visibility AS "visibility: Visibility",
+                  join_policy AS "join_policy: JoinPolicy",
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
@@ -261,8 +263,8 @@ pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSett
         ),
         name: board_row.name,
         description: board_row.description,
-        visibility: Visibility::from_slug(&board_row.visibility),
-        join_policy: JoinPolicy::from_slug(&board_row.join_policy),
+        visibility: board_row.visibility,
+        join_policy: board_row.join_policy,
         show_meetings: board_row.show_meetings,
         mcp_enabled: board_row.mcp_enabled,
     }))

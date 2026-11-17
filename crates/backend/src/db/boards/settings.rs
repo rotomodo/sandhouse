@@ -101,8 +101,8 @@ pub async fn set_access(db: &PgPool, board: Uuid, visibility: Visibility, policy
     sqlx::query!(
         "UPDATE boards SET visibility = $2, join_policy = $3 WHERE id = $1",
         board,
-        visibility.slug(),
-        policy.slug(),
+        visibility as Visibility,
+        policy as JoinPolicy,
     )
     .one(db)
     .await
@@ -111,9 +111,14 @@ pub async fn set_access(db: &PgPool, board: Uuid, visibility: Visibility, policy
 /// How people get on the board, private boards counting as invite only;
 /// `None` if there's no such board.
 pub async fn join_policy(db: impl PgExecutor<'_>, board: Uuid) -> sqlx::Result<Option<JoinPolicy>> {
-    let row =
-        sqlx::query!("SELECT visibility, join_policy FROM boards WHERE id = $1", board).fetch_optional(db).await?;
-    Ok(row.map(|row| JoinPolicy::from_slug(&row.join_policy).effective(Visibility::from_slug(&row.visibility))))
+    let row = sqlx::query!(
+        r#"SELECT visibility AS "visibility: Visibility", join_policy AS "join_policy: JoinPolicy"
+           FROM boards WHERE id = $1"#,
+        board,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| row.join_policy.effective(row.visibility)))
 }
 
 /// Whether the board is public; `None` if there's no such board.

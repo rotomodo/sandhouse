@@ -134,7 +134,11 @@ written once with its slug, and a label and description if it has them
 (`InProgress = "in_progress" { label: "In Progress" },`). That generates
 `ALL`, `slug()`, `from_slug()`, `label()`/`description()`, `Display` and
 the `Slugged` trait, so a new variant is one line. The macro doesn't touch
-serde or sqlx: keep the enum's `rename_all` agreeing with its slugs, and
+serde or sqlx, but one kept in a `TEXT` column (under a `CHECK` of its
+slugs) goes in `text_column!`'s list at the bottom of `slug.rs`, and
+queries read it as itself (`visibility AS "visibility: Visibility"`): a
+slug it doesn't know fails the query rather than reading as a default.
+Keep the enum's `rename_all` agreeing with its slugs, and
 add it to its module's test with `round_trips::<T>()` and, where the wire
 name is the slug, `serde_is_slug::<T>()`.
 MCP tool schemas list the slugs from `ALL` too (`enum_schema::<T>()` in

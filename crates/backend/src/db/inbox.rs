@@ -111,7 +111,7 @@ pub async fn forget_request(db: impl PgExecutor<'_>, board: Uuid, actor: Uuid) -
 /// (gone private to someone else, or members only without them).
 pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Notice>> {
     let rows = sqlx::query!(
-        r#"SELECT n.id, n.kind, n.board_id, b.name AS board_name, n.created_at, n.read_at,
+        r#"SELECT n.id, n.kind AS "kind: NoticeKind", n.board_id, b.name AS board_name, n.created_at, n.read_at,
                   a.id AS "a_id?", a.username AS "a_username?", a.avatar_url AS a_avatar_url,
                   w.number AS "w_number?", w.title AS "w_title?",
                   mt.title AS "mt_title?", n.occurs_at, mt.channel_id AS mt_channel_id,
@@ -146,25 +146,22 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|row| {
-            Some(Notice {
-                id: row.id,
-                // Only ever written from `NoticeKind`; the CHECK keeps it so.
-                kind: NoticeKind::from_slug(&row.kind)?,
-                board_id: row.board_id,
-                board_name: row.board_name,
-                actor: PublicUser::maybe(row.a_id, row.a_username, row.a_avatar_url),
-                work_item: row.w_number.zip(row.w_title),
-                meeting: row.mt_title.zip(row.occurs_at).map(|(title, occurs_at)| MeetingNotice {
-                    title,
-                    occurs_at,
-                    channel_id: row.mt_channel_id,
-                }),
-                comment: None,
-                created_at: row.created_at,
-                read: row.read_at.is_some(),
-                pending: row.pending,
-            })
+        .map(|row| Notice {
+            id: row.id,
+            kind: row.kind,
+            board_id: row.board_id,
+            board_name: row.board_name,
+            actor: PublicUser::maybe(row.a_id, row.a_username, row.a_avatar_url),
+            work_item: row.w_number.zip(row.w_title),
+            meeting: row.mt_title.zip(row.occurs_at).map(|(title, occurs_at)| MeetingNotice {
+                title,
+                occurs_at,
+                channel_id: row.mt_channel_id,
+            }),
+            comment: None,
+            created_at: row.created_at,
+            read: row.read_at.is_some(),
+            pending: row.pending,
         })
         .collect())
 }

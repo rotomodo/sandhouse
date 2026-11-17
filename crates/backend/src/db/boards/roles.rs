@@ -162,12 +162,11 @@ pub async fn update_custom_role(
     )
     .one(db)
     .await;
-    match result {
-        Ok(true) => Ok(RoleWrite::Done(id)),
-        Ok(false) => Ok(RoleWrite::NotFound),
-        Err(sqlx::Error::Database(err)) if err.is_unique_violation() => Ok(RoleWrite::NameTaken),
-        Err(err) => Err(err),
-    }
+    Ok(match crate::db::unless_taken(result, "board_custom_roles_name_idx")? {
+        Some(true) => RoleWrite::Done(id),
+        Some(false) => RoleWrite::NotFound,
+        None => RoleWrite::NameTaken,
+    })
 }
 
 /// Deletes one of the board's roles. Whoever had it is a viewer now, and

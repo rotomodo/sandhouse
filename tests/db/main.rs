@@ -77,7 +77,7 @@ use backend::{
     db::{
         self,
         latex::{Contents, Stored},
-        space_docs::{Changed, Saved},
+        space_docs::{Changed, Saved, WriteOpts},
         sync::Incoming,
     },
 };
@@ -251,7 +251,7 @@ async fn change_page(
     };
     let mut page = read.value;
     edit(&mut page);
-    Ok(match db::space_docs::write(db, board, id, Some(&read.version), page, by).await? {
+    Ok(match db::space_docs::write(db, board, id, page, by, WriteOpts::at(Some(&read.version))).await? {
         Saved::Kept { .. } => Changed::Done(()),
         Saved::Gone => Changed::Gone,
         Saved::Refused(why) => Changed::Refused(why),
@@ -318,7 +318,8 @@ pub async fn restore_version(db: &PgPool, board: Uuid, doc: Uuid, version: Uuid,
     let Some((_, value, _)) = db::space_docs::at_version(db, board, doc, version).await.unwrap() else {
         return false;
     };
-    let saved = db::space_docs::write_apart(db, board, doc, value, by, true).await.unwrap();
+    let opts = WriteOpts { base: None, may_remove: true, apart: true };
+    let saved = db::space_docs::write(db, board, doc, value, by, opts).await.unwrap();
     matches!(saved, db::space_docs::Saved::Kept { .. })
 }
 

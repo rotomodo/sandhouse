@@ -34,7 +34,7 @@ use super::{
 };
 use models::{
     order::insert_before,
-    space_doc::{self, Kind},
+    space_doc::Kind,
     user::PublicUser,
     work_item::{
         Priority, SubItemCount, TrashedWorkItem, WORK_ITEM, WorkItem, WorkItemBody, WorkItemChange, WorkItemInput,
@@ -42,13 +42,48 @@ use models::{
     },
 };
 
-/// Builds a `WorkItem` from a row of the item's columns plus its assignee's
-/// and creator's (`a_*`, `c_*`, all nullable) and its sub-items' counts
-/// (`sub_*`). Each `query!` has its own row type, hence a macro.
-macro_rules! work_item {
-    ($row:expr) => {{
-        let row = $row;
-        WorkItem {
+/// What's on the todo board and not in the trash, each state's in its
+/// order (the order across states means nothing).
+pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<WorkItem>> {
+    select(db, board, Some(space), None).await
+}
+
+/// The item, in the trash or not (`trashed_at` says).
+pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<WorkItem>> {
+    Ok(select(db, board, None, Some(number)).await?.pop())
+}
+
+/// The board's items with their assignee, creator, sub-item counts,
+/// labels and comment count: todo board `space`'s out of the trash
+/// (`list`), or item `number` (`find`); the other is `None`. Each side of
+/// the `OR` has an index of its own (`work_items_space_id_idx`, the
+/// board's numbers), so it's two index scans, not a walk of the board.
+async fn select(db: &PgPool, board: Uuid, space: Option<Uuid>, number: Option<i32>) -> sqlx::Result<Vec<WorkItem>> {
+    let rows = sqlx::query!(
+        r#"SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,
+                  w.state AS "state: WorkItemState", w.priority AS "priority: Priority",
+                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
+                  COALESCE((d.summary->>'done')::int, 0) AS "sub_done!",
+                  COALESCE((d.summary->>'total')::int, 0) AS "sub_total!",
+                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS "labels!",
+                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS "comments!",
+                  a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
+                  c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
+           FROM work_items w
+           LEFT JOIN space_docs d ON d.id = w.id
+           LEFT JOIN users a ON a.id = w.assignee_id
+           LEFT JOIN users c ON c.id = w.created_by
+           WHERE w.board_id = $1 AND ((w.space_id = $2 AND w.trashed_at IS NULL) OR w.number = $3)
+           ORDER BY w.position, w.number DESC"#,
+        board,
+        space,
+        number,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| WorkItem {
             id: row.id,
             board_id: row.board_id,
             space_id: row.space_id,
@@ -67,87 +102,8 @@ macro_rules! work_item {
             cycle_id: row.cycle_id,
             labels: row.labels,
             comments: row.comments,
-        }
-    }};
-}
-
-/// What's on the todo board and not in the trash, each state's in its
-/// order (the order across states means nothing).
-pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<WorkItem>> {
-    let rows = sqlx::query!(
-        r#"SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,
-                  w.state AS "state: WorkItemState", w.priority AS "priority: Priority",
-                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
-                  COALESCE((d.summary->>'done')::int, 0) AS "sub_done!",
-                  COALESCE((d.summary->>'total')::int, 0) AS "sub_total!",
-                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS "labels!",
-                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS "comments!",
-                  a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
-                  c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
-           FROM work_items w
-           LEFT JOIN space_docs d ON d.id = w.id
-           LEFT JOIN users a ON a.id = w.assignee_id
-           LEFT JOIN users c ON c.id = w.created_by
-           WHERE w.board_id = $1 AND w.space_id = $2 AND w.trashed_at IS NULL
-           ORDER BY w.position, w.number DESC"#,
-        board,
-        space,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows.into_iter().map(|row| work_item!(row)).collect())
-}
-
-/// The item, in the trash or not (`trashed_at` says).
-pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<WorkItem>> {
-    let row = sqlx::query!(
-        r#"SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,
-                  w.state AS "state: WorkItemState", w.priority AS "priority: Priority",
-                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
-                  COALESCE((d.summary->>'done')::int, 0) AS "sub_done!",
-                  COALESCE((d.summary->>'total')::int, 0) AS "sub_total!",
-                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS "labels!",
-                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS "comments!",
-                  a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
-                  c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
-           FROM work_items w
-           LEFT JOIN space_docs d ON d.id = w.id
-           LEFT JOIN users a ON a.id = w.assignee_id
-           LEFT JOIN users c ON c.id = w.created_by
-           WHERE w.board_id = $1 AND w.number = $2"#,
-        board,
-        number,
-    )
-    .fetch_optional(db)
-    .await?;
-    Ok(row.map(|row| work_item!(row)))
-}
-
-/// Item `id`'s document as its kind has it.
-pub(super) fn body(open: &Open) -> sqlx::Result<WorkItemBody> {
-    serde_json::from_value(space_doc::read(&open.doc)).map_err(decode)
-}
-
-/// Makes the item's document `open` hold `body`, by `by`, in `tx` (not
-/// committed). `Err` with why, if its kind's rules refuse it: the caller
-/// drops `tx`.
-pub(super) async fn put(
-    tx: &mut Transaction<'_, Postgres>,
-    open: &mut Open,
-    by: Uuid,
-    body: &WorkItemBody,
-) -> sqlx::Result<Result<(), String>> {
-    let value = serde_json::to_value(body).map_err(decode)?;
-    let changed = space_docs::change_open(tx, open, by, |now| {
-        *now = value;
-        Ok(())
-    })
-    .await?;
-    Ok(match changed {
-        Changed::Done(()) => Ok(()),
-        Changed::Refused(why) => Err(why),
-        Changed::Gone => Err("it's gone".into()),
-    })
+        })
+        .collect())
 }
 
 /// A work item that can be changed, open: its document locked. Its row is
@@ -174,12 +130,9 @@ pub(super) async fn open_live(
     else {
         return Ok(None);
     };
-    let Some(doc) = space_docs::open(tx, board, id).await? else {
+    let Some(doc) = space_docs::open_live(tx, board, id, &WORK_ITEM).await? else {
         return Ok(None);
     };
-    if !doc.live || doc.kind.name() != WORK_ITEM.name() {
-        return Ok(None);
-    }
     let row = sqlx::query!(
         "SELECT w.space_id, w.cycle_id FROM work_items w JOIN spaces s ON s.id = w.space_id
          WHERE w.id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL",
@@ -295,11 +248,11 @@ pub async fn update_labelled(
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
         return Ok(Changed::Gone);
     };
-    let mut body = body(&item.doc)?;
+    let mut body: WorkItemBody = item.doc.value_as()?;
     body.title = input.title.clone();
     body.description = input.description.clone();
-    if let Err(why) = put(&mut tx, &mut item.doc, by, &body).await? {
-        return Ok(Changed::Refused(why));
+    if let Some(failed) = space_docs::replace(&mut tx, &mut item.doc, by, &body).await?.failed() {
+        return Ok(failed);
     }
     // In SET, `state` is still the old one.
     sqlx::query!(
@@ -344,56 +297,36 @@ pub async fn change(
     by: Uuid,
 ) -> sqlx::Result<Changed<()>> {
     let done = |changed: bool| if changed { Changed::Done(()) } else { Changed::Gone };
-    // Each: only an item out of the trash, on a todo board that is too.
+    // Sets `$column` to `$value`: only on an item out of the trash, on a
+    // todo board that is too, and as `$and` adds.
+    macro_rules! set {
+        ($column:tt = $value:expr $(, $and:tt)?) => {
+            sqlx::query!(
+                "UPDATE work_items w SET " + $column + " = $3
+                 WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+                   AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)"
+                    $(+ $and)?,
+                board,
+                number,
+                $value,
+            )
+            .one(db)
+            .await
+            .map(done)
+        };
+    }
     match change {
         WorkItemChange::State(state) => set_state(db, board, number, *state).await.map(done),
         WorkItemChange::Title(title) => retitle(db, board, number, title, by).await,
-        WorkItemChange::Priority(priority) => sqlx::query!(
-            "UPDATE work_items w SET priority = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
-            board,
-            number,
-            *priority as Priority,
-        )
-        .one(db)
-        .await
-        .map(done),
-        WorkItemChange::Assignee(assignee) => sqlx::query!(
-            "UPDATE work_items w SET assignee_id = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
-            board,
-            number,
-            *assignee,
-        )
-        .one(db)
-        .await
-        .map(done),
-        WorkItemChange::Due(due) => sqlx::query!(
-            "UPDATE work_items w SET due_on = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
-            board,
-            number,
-            *due,
-        )
-        .one(db)
-        .await
-        .map(done),
+        WorkItemChange::Priority(priority) => set!("priority" = *priority as Priority),
+        WorkItemChange::Assignee(assignee) => set!("assignee_id" = *assignee),
+        WorkItemChange::Due(due) => set!("due_on" = *due),
         // Only one of the item's own todo board's cycles.
-        WorkItemChange::Cycle(cycle) => sqlx::query!(
-            "UPDATE work_items w SET cycle_id = $3
-             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
-               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)
-               AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM work_item_cycles c WHERE c.id = $3 AND c.space_id = w.space_id))",
-            board,
-            number,
-            *cycle,
-        )
-        .one(db)
-        .await
-        .map(done),
+        WorkItemChange::Cycle(cycle) => set!(
+            "cycle_id" = *cycle,
+            " AND ($3::uuid IS NULL
+                   OR EXISTS (SELECT 1 FROM work_item_cycles c WHERE c.id = $3 AND c.space_id = w.space_id))"
+        ),
         WorkItemChange::Labels(labels) => set_labels(db, board, number, labels).await.map(done),
     }
 }

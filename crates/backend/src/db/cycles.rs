@@ -5,7 +5,7 @@
 
 use sqlx::{PgPool, types::Uuid};
 
-use super::Affects;
+use super::{Affects, spaces::lock_todo};
 use models::work_item::{Cycle, CycleInput};
 
 /// The todo board's cycles, earliest first, with how many items each has
@@ -48,21 +48,10 @@ pub enum Added {
 /// Adds a cycle to todo board `space`; `input` is already checked.
 pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &CycleInput) -> sqlx::Result<Added> {
     let mut tx = db.begin().await?;
-    // Locks the space's row, so two at once can't both take the last place.
-    let todo = sqlx::query_scalar!(
-        "SELECT id FROM spaces WHERE id = $2 AND board_id = $1 AND kind = 'todo' AND trashed_at IS NULL FOR UPDATE",
-        board,
-        space,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if todo.is_none() {
+    let Some(has) = lock_todo(&mut tx, board, space).await? else {
         return Ok(Added::NoSpace);
-    }
-    let n = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM work_item_cycles WHERE space_id = $1"#, space)
-        .fetch_one(&mut *tx)
-        .await?;
-    if n as usize >= CycleInput::MAX_PER_SPACE {
+    };
+    if has.cycles as usize >= CycleInput::MAX_PER_SPACE {
         return Ok(Added::Full);
     }
     let id = sqlx::query_scalar!(

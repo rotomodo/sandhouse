@@ -79,7 +79,7 @@ pub async fn create_capped(
                VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(days => $7::int))
                RETURNING id, name, prefix, access, created_at, last_used_at, expires_at, board_ids
            )
-           SELECT t.id AS "id!", t.name AS "name!", t.prefix AS "prefix!", t.access AS "access!",
+           SELECT t.id AS "id!", t.name AS "name!", t.prefix AS "prefix!", t.access AS "access!: TokenAccess",
                   t.created_at AS "created_at!", t.last_used_at AS "last_used_at?", t.expires_at AS "expires_at?",
                   t.board_ids AS "board_ids?",
                   (SELECT array_agg(b.name ORDER BY i.n) FROM unnest(t.board_ids) WITH ORDINALITY AS i (id, n)
@@ -104,7 +104,7 @@ struct TokenRow {
     id: Uuid,
     name: String,
     prefix: String,
-    access: String,
+    access: TokenAccess,
     created_at: DateTime<Utc>,
     last_used_at: Option<DateTime<Utc>>,
     expires_at: Option<DateTime<Utc>>,
@@ -120,7 +120,7 @@ impl From<TokenRow> for ApiToken {
             id: row.id,
             name: row.name,
             prefix: row.prefix,
-            access: TokenAccess::from_slug(&row.access).unwrap_or_default(),
+            access: row.access,
             boards: row.board_ids.map(|ids| {
                 ids.into_iter()
                     .enumerate()
@@ -139,8 +139,8 @@ impl From<TokenRow> for ApiToken {
 pub async fn list(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<ApiToken>> {
     let rows = sqlx::query_as!(
         TokenRow,
-        r#"SELECT t.id, t.name, t.prefix, t.access, t.created_at, t.last_used_at, t.expires_at,
-                  t.board_ids,
+        r#"SELECT t.id, t.name, t.prefix, t.access AS "access: TokenAccess", t.created_at, t.last_used_at,
+                  t.expires_at, t.board_ids,
                   (SELECT array_agg(b.name ORDER BY i.n) FROM unnest(t.board_ids) WITH ORDINALITY AS i (id, n)
                    LEFT JOIN boards b ON b.id = i.id) AS "board_names: Vec<Option<String>>"
            FROM api_tokens t
@@ -191,7 +191,7 @@ impl Bearer {
 /// busy client doesn't write on every call).
 pub async fn authenticate(db: &PgPool, hash: &[u8]) -> sqlx::Result<Option<Bearer>> {
     let row = sqlx::query!(
-        r#"SELECT t.id, t.user_id, t.access, t.board_ids, t.last_used_at, u.email_verified
+        r#"SELECT t.id, t.user_id, t.access AS "access: TokenAccess", t.board_ids, t.last_used_at, u.email_verified
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.token_hash = $1 AND t.revoked_at IS NULL
              AND (t.expires_at IS NULL OR t.expires_at > now())
@@ -217,7 +217,7 @@ pub async fn authenticate(db: &PgPool, hash: &[u8]) -> sqlx::Result<Option<Beare
     Ok(Some(Bearer {
         token_id: Some(row.id),
         user_id: row.user_id,
-        access: TokenAccess::from_slug(&row.access).unwrap_or_default(),
+        access: row.access,
         boards: row.board_ids,
         verified: row.email_verified,
     }))

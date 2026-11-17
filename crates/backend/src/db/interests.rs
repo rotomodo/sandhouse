@@ -31,11 +31,11 @@ pub async fn kinds(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<PostKind>> {
 /// How they said they'd use SandHouse; `None` before they've answered, or
 /// for accounts from before the question.
 pub async fn intent(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Intent>> {
-    let intent = sqlx::query_scalar!("SELECT intent FROM user_interests WHERE user_id = $1", user)
-        .fetch_optional(db)
-        .await?
-        .flatten();
-    Ok(intent.as_deref().and_then(Intent::from_slug))
+    let intent =
+        sqlx::query_scalar!(r#"SELECT intent AS "intent: Intent" FROM user_interests WHERE user_id = $1"#, user)
+            .fetch_optional(db)
+            .await?;
+    Ok(intent.flatten())
 }
 
 /// Changes how they said they'd use SandHouse (Settings), marking
@@ -66,10 +66,9 @@ pub async fn start_onboarding(db: &PgPool, user: Uuid, input: &StartInput) -> sq
     )
     .fetch_one(&mut *tx)
     .await;
-    let updated = match updated {
-        // Dropping the transaction rolls it back.
-        Err(sqlx::Error::Database(err)) if err.constraint() == Some("users_username_key") => return Ok(None),
-        other => other?,
+    // Dropping the transaction rolls it back.
+    let Some(updated) = super::unless_taken(updated, "users_username_key")? else {
+        return Ok(None);
     };
     sqlx::query!(
         "INSERT INTO user_interests (user_id, intent) VALUES ($1, $2)

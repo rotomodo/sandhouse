@@ -15,25 +15,20 @@
 //! still be opened, put back or deleted for good.
 
 use chrono::{DateTime, Utc};
-use serde_json::Value;
 use sqlx::{
     PgConnection, PgExecutor, PgPool, Postgres, Transaction,
     types::{Json, Uuid},
 };
 
 use super::{
-    Affects, decode,
+    Affects,
     space_docs::{self, Changed, Open},
 };
 use models::{
     latex::{Build, BuildResult, LATEX, LatexDoc, LatexDocSummary, LatexFile, LatexProject, LatexRef, ProjectText},
-    space_doc::{self, Kind, object_uuid},
+    space_doc::{Kind, object_uuid},
     user::PublicUser,
 };
-
-fn project(value: Value) -> sqlx::Result<LatexProject> {
-    serde_json::from_value(value).map_err(decode)
-}
 
 /// The documents in a LaTeX space, but those in the trash, in their order.
 /// Empty if the space isn't one of the board's.
@@ -107,14 +102,7 @@ pub async fn uploads(db: &PgPool, doc: Uuid) -> sqlx::Result<Vec<Upload>> {
 /// Document `id`'s project as it reads now, if it's a LaTeX document on
 /// `board`, with the rest of what `space_docs::read` says.
 async fn read_project(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(LatexProject, space_docs::Read)>> {
-    let Some(mut read) = space_docs::read(db, board, id).await? else {
-        return Ok(None);
-    };
-    if read.kind.name() != LATEX.name() {
-        return Ok(None);
-    }
-    let project = project(read.value.take())?;
-    Ok(Some((project, read)))
+    space_docs::read_as(db, board, id, &LATEX).await
 }
 
 /// A document with its files and last compile, in the trash or not
@@ -262,35 +250,11 @@ async fn lock(
     board: Uuid,
     doc: Uuid,
 ) -> sqlx::Result<Option<(Open, LatexProject)>> {
-    let Some(open) = space_docs::open(tx, board, doc).await? else {
+    let Some(open) = space_docs::open_live(tx, board, doc, &LATEX).await? else {
         return Ok(None);
     };
-    if !open.live || open.kind.name() != LATEX.name() {
-        return Ok(None);
-    }
-    let project = project(space_doc::read(&open.doc))?;
+    let project = open.value_as()?;
     Ok(Some((open, project)))
-}
-
-/// Makes `open`'s document hold `project`, as a change by `by` merged like
-/// everyone's edits. `Err` with why if the document's rules refuse it.
-async fn put(
-    tx: &mut Transaction<'_, Postgres>,
-    open: &mut Open,
-    project: &LatexProject,
-    by: Uuid,
-) -> sqlx::Result<Result<(), String>> {
-    let value = serde_json::to_value(project).map_err(decode)?;
-    let changed = space_docs::change_open(tx, open, by, |current| {
-        *current = value;
-        Ok(())
-    })
-    .await?;
-    Ok(match changed {
-        Changed::Done(()) => Ok(()),
-        Changed::Refused(why) => Err(why),
-        Changed::Gone => Err("that document is gone".into()),
-    })
 }
 
 /// The uploaded file at `path` in `doc`, if there's one.
@@ -333,8 +297,8 @@ pub async fn write(
                     id
                 }
             };
-            if let Err(why) = put(&mut tx, &mut open, &project, by).await? {
-                return Ok(Changed::Refused(why));
+            if let Some(failed) = space_docs::replace(&mut tx, &mut open, by, &project).await?.failed() {
+                return Ok(failed);
             }
             sqlx::query!("DELETE FROM latex_uploads WHERE doc_id = $1 AND path = $2", doc, path)
                 .execute(&mut *tx)
@@ -347,8 +311,8 @@ pub async fn write(
                     return Ok(Changed::Refused(main_file(path)));
                 }
                 project.files.remove(at);
-                if let Err(why) = put(&mut tx, &mut open, &project, by).await? {
-                    return Ok(Changed::Refused(why));
+                if let Some(failed) = space_docs::replace(&mut tx, &mut open, by, &project).await?.failed() {
+                    return Ok(failed);
                 }
             }
             let id = sqlx::query_scalar!(
@@ -388,8 +352,8 @@ pub async fn rename(db: &PgPool, board: Uuid, doc: Uuid, from: &str, to: &str, b
         if project.main == from {
             project.main = to.to_owned();
         }
-        if let Err(why) = put(&mut tx, &mut open, &project, by).await? {
-            return Ok(Changed::Refused(why));
+        if let Some(failed) = space_docs::replace(&mut tx, &mut open, by, &project).await?.failed() {
+            return Ok(failed);
         }
     } else {
         let moved = sqlx::query!(
@@ -422,8 +386,8 @@ pub async fn remove(db: &PgPool, board: Uuid, doc: Uuid, path: &str, by: Uuid) -
             return Ok(Changed::Refused(main_file(path)));
         }
         project.files.remove(at);
-        if let Err(why) = put(&mut tx, &mut open, &project, by).await? {
-            return Ok(Changed::Refused(why));
+        if let Some(failed) = space_docs::replace(&mut tx, &mut open, by, &project).await?.failed() {
+            return Ok(failed);
         }
     } else {
         let removed =

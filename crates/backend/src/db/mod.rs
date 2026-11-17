@@ -71,6 +71,21 @@ pub(crate) fn decode(err: impl Into<sqlx::error::BoxDynError>) -> sqlx::Error {
     sqlx::Error::Decode(err.into())
 }
 
+/// Whether `err` is a write that broke unique constraint (or index)
+/// `constraint`: the name or address someone else has already.
+pub(crate) fn taken(err: &sqlx::Error, constraint: &str) -> bool {
+    err.as_database_error().and_then(|err| err.constraint()) == Some(constraint)
+}
+
+/// `result`, but `Ok(None)` if it failed for breaking unique constraint
+/// `constraint` (`taken`).
+pub(crate) fn unless_taken<T>(result: sqlx::Result<T>, constraint: &str) -> sqlx::Result<Option<T>> {
+    match result {
+        Err(err) if taken(&err, constraint) => Ok(None),
+        other => other.map(Some),
+    }
+}
+
 /// `text` with LIKE's wildcards taken literally.
 pub(crate) fn like_escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")

@@ -191,11 +191,7 @@ pub async fn set_username(db: impl PgExecutor<'_>, id: Uuid, username: &str) -> 
     let result = sqlx::query_as!(User, "UPDATE users SET username = $2 WHERE id = $1 RETURNING *", id, username,)
         .fetch_one(db)
         .await;
-
-    match result {
-        Err(sqlx::Error::Database(err)) if err.constraint() == Some("users_username_key") => Ok(None),
-        other => other.map(Some),
-    }
+    super::unless_taken(result, "users_username_key")
 }
 
 /// Replaces the bio and links, and lists the links' sites in `link_sites`
@@ -276,11 +272,7 @@ pub async fn set_email(db: &PgPool, id: Uuid, email: &str) -> sqlx::Result<Optio
     )
     .fetch_one(db)
     .await;
-
-    match result {
-        Err(sqlx::Error::Database(err)) if err.constraint() == Some("users_email_key") => Ok(None),
-        other => other.map(Some),
-    }
+    super::unless_taken(result, "users_email_key")
 }
 
 pub async fn set_avatar_url(db: &PgPool, id: Uuid, url: Option<&str>) -> sqlx::Result<User> {

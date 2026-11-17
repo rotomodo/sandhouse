@@ -14,12 +14,18 @@
 //! before reaching into it (`sight`, through `actions::Actor::within`).
 
 use chrono::{DateTime, Utc};
-use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
+use sqlx::{Acquire, PgConnection, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::{Affects, boards::lock_board};
 use models::{
+    diagram::DIAGRAM,
+    latex::LATEX,
     order::insert_before,
+    page::PAGE,
+    slides::PRESENTATION,
     space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility},
+    space_doc::Kind,
+    study::DECK,
     user::PublicUser,
 };
 
@@ -46,6 +52,53 @@ macro_rules! space {
     }};
 }
 
+/// The kind of document a space of `kind` counts (`Space::count`), if it
+/// counts documents: a todo board counts open work items and an app space
+/// its app.
+fn counted(kind: SpaceKind) -> Option<&'static dyn Kind> {
+    match kind {
+        SpaceKind::Pages | SpaceKind::Wiki => Some(&PAGE),
+        SpaceKind::Study => Some(&DECK),
+        SpaceKind::Diagram => Some(&DIAGRAM),
+        SpaceKind::Slides => Some(&PRESENTATION),
+        SpaceKind::Latex => Some(&LATEX),
+        SpaceKind::Todo | SpaceKind::App => None,
+    }
+}
+
+/// What a todo board has, of what it may only have so many of.
+pub(super) struct TodoHas {
+    pub labels: i64,
+    pub cycles: i64,
+}
+
+/// Locks todo board `space` on `board` (out of the trash) in `tx`, so
+/// two adding to it at once take turns and can't both take its last
+/// place, and counts what it has once it's held. `None` if there's no
+/// such todo board.
+pub(super) async fn lock_todo(tx: &mut PgConnection, board: Uuid, space: Uuid) -> sqlx::Result<Option<TodoHas>> {
+    let todo = sqlx::query_scalar!(
+        "SELECT id FROM spaces WHERE id = $2 AND board_id = $1 AND kind = 'todo' AND trashed_at IS NULL FOR UPDATE",
+        board,
+        space,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if todo.is_none() {
+        return Ok(None);
+    }
+    // A statement of its own, so it sees what whoever held it before added.
+    let has = sqlx::query_as!(
+        TodoHas,
+        r#"SELECT (SELECT count(*) FROM work_item_labels WHERE space_id = $1) AS "labels!",
+                  (SELECT count(*) FROM work_item_cycles WHERE space_id = $1) AS "cycles!""#,
+        space,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Some(has))
+}
+
 /// The ids of the spaces `list` gives, and nothing else of them: what a
 /// sync needs to know which documents `viewer` sees.
 pub async fn visible_ids(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Uuid>> {
@@ -63,6 +116,9 @@ pub async fn visible_ids(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result
 /// ones and members-only ones they're on), but those in the trash, in their order, each with how much is in
 /// it.
 pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Space>> {
+    // `counted`, as two arrays SQL pairs up.
+    let (spaces, docs): (Vec<SpaceKind>, Vec<&str>) =
+        SpaceKind::ALL.iter().filter_map(|&space| Some((space, counted(space)?.name()))).unzip();
     let rows = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public,
                   s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
@@ -72,23 +128,19 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
                       WHEN 'todo' THEN (SELECT count(*) FROM work_items w
                                         WHERE w.space_id = s.id AND w.trashed_at IS NULL
                                           AND w.state NOT IN ('done', 'cancelled'))
-                      WHEN 'study' THEN (SELECT count(*) FROM space_docs d
-                                         WHERE d.space_id = s.id AND d.kind = 'deck' AND d.trashed_at IS NULL)
-                      WHEN 'diagram' THEN (SELECT count(*) FROM space_docs d
-                                           WHERE d.space_id = s.id AND d.kind = 'diagram' AND d.trashed_at IS NULL)
-                      WHEN 'slides' THEN (SELECT count(*) FROM space_docs d
-                                          WHERE d.space_id = s.id AND d.kind = 'slides' AND d.trashed_at IS NULL)
                       WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)
-                      WHEN 'latex' THEN (SELECT count(*) FROM space_docs d
-                                         WHERE d.space_id = s.id AND d.kind = 'latex' AND d.trashed_at IS NULL)
                       ELSE (SELECT count(*) FROM space_docs d
-                            WHERE d.space_id = s.id AND d.kind = 'page' AND d.trashed_at IS NULL)
+                            WHERE d.space_id = s.id AND d.trashed_at IS NULL
+                              AND d.kind = (SELECT c.doc FROM unnest($3::space_kind[], $4::text[]) AS c (space, doc)
+                                            WHERE c.space = s.kind))
                   END AS "count!"
            FROM spaces s
            WHERE s.board_id = $1 AND s.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $2)
            ORDER BY s.position, s.created_at, s.id"#,
         board,
         viewer,
+        &spaces as &[SpaceKind],
+        &docs as &[&str],
     )
     .fetch_all(db)
     .await?;
@@ -163,10 +215,11 @@ pub async fn set_home(db: impl PgExecutor<'_>, board: Uuid, id: Uuid, page: Opti
          WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'wiki' AND s.trashed_at IS NULL
            AND ($3::uuid IS NULL
                 OR EXISTS (SELECT 1 FROM space_docs p
-                           WHERE p.id = $3 AND p.space_id = s.id AND p.kind = 'page' AND p.trashed_at IS NULL))",
+                           WHERE p.id = $3 AND p.space_id = s.id AND p.kind = $4 AND p.trashed_at IS NULL))",
         board,
         id,
         page,
+        PAGE.name(),
     )
     .one(db)
     .await
@@ -213,15 +266,17 @@ pub async fn set_visibility(
         Visibility::Board => (None, false, false),
         Visibility::Public => (None, false, true),
     };
+    let publishable: Vec<SpaceKind> = SpaceKind::ALL.into_iter().filter(|kind| kind.can_be_public()).collect();
     let updated = sqlx::query!(
         "UPDATE spaces SET private_to = $3, members_only = $4, is_public = $5
          WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL
-           AND (NOT $5 OR kind IN ('wiki', 'diagram', 'slides', 'study'))",
+           AND (NOT $5 OR kind = ANY($6))",
         board,
         id,
         private_to,
         members_only,
         public,
+        &publishable as &[SpaceKind],
     )
     .any(&mut *tx)
     .await?;
