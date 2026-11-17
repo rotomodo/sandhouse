@@ -2,8 +2,6 @@
 //! Apple signs, saying who signed in. Apart from the network side
 //! (`auth::apple`), so it's tested without Apple.
 
-use std::fmt;
-
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::{Deserialize, Deserializer};
 use sha2::{Digest, Sha256};
@@ -21,23 +19,14 @@ pub struct AppleIdentity {
     pub email: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
+    #[error(transparent)]
     Token(jsonwebtoken::errors::Error),
     /// Not the nonce the app asked for: a token meant for another sign-in.
+    #[error("nonce doesn't match")]
     Nonce,
 }
-
-impl fmt::Display for IdentityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Token(err) => write!(f, "{err}"),
-            Self::Nonce => write!(f, "nonce doesn't match"),
-        }
-    }
-}
-
-impl std::error::Error for IdentityError {}
 
 #[derive(Deserialize)]
 struct Claims {

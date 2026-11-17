@@ -48,42 +48,18 @@ struct Config {
     secret: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum VoiceError {
     /// `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` aren't set.
+    #[error("voice isn't set up on this server")]
     NotSetUp,
-    Token(jsonwebtoken::errors::Error),
-    Http(reqwest::Error),
+    #[error("signing a voice token: {0}")]
+    Token(#[from] jsonwebtoken::errors::Error),
+    #[error("calling LiveKit: {0}")]
+    Http(#[from] reqwest::Error),
     /// LiveKit answered, but not with what was asked for.
-    Refused {
-        status: u16,
-        body: String,
-    },
-}
-
-impl std::fmt::Display for VoiceError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            VoiceError::NotSetUp => f.write_str("voice isn't set up on this server"),
-            VoiceError::Token(err) => write!(f, "signing a voice token: {err}"),
-            VoiceError::Http(err) => write!(f, "calling LiveKit: {err}"),
-            VoiceError::Refused { status, body } => write!(f, "LiveKit said {status}: {body}"),
-        }
-    }
-}
-
-impl std::error::Error for VoiceError {}
-
-impl From<jsonwebtoken::errors::Error> for VoiceError {
-    fn from(err: jsonwebtoken::errors::Error) -> Self {
-        VoiceError::Token(err)
-    }
-}
-
-impl From<reqwest::Error> for VoiceError {
-    fn from(err: reqwest::Error) -> Self {
-        VoiceError::Http(err)
-    }
+    #[error("LiveKit said {status}: {body}")]
+    Refused { status: u16, body: String },
 }
 
 /// The permissions in a LiveKit token (its `video` claim).

@@ -83,24 +83,13 @@ pub struct R2 {
 
 /// An object couldn't be stored, read or deleted. Logged where it's
 /// turned into an answer, as an internal error.
-#[derive(Debug)]
-pub struct StoreError(anyhow::Error);
-
-impl std::fmt::Display for StoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
-    }
-}
+#[derive(Debug, thiserror::Error)]
+#[error("{0:#}")]
+pub struct StoreError(#[from] anyhow::Error);
 
 impl From<sqlx::Error> for StoreError {
     fn from(err: sqlx::Error) -> Self {
         Self(err.into())
-    }
-}
-
-impl From<anyhow::Error> for StoreError {
-    fn from(err: anyhow::Error) -> Self {
-        Self(err)
     }
 }
 

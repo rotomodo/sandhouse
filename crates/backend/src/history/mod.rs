@@ -40,43 +40,22 @@ pub use restore::restore;
 /// How long `recent` snapshots are kept.
 pub const RECENT_DAYS: i64 = 14;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
-    Db(sqlx::Error),
-    Store(StoreError),
+    #[error("database: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("file store: {0}")]
+    Store(#[from] StoreError),
     /// A snapshot that can't be read: missing, or not what it should be.
+    #[error("broken snapshot: {0}")]
     Broken(String),
+    /// Packing or unpacking one failed (zstd, JSON, a task that died): a
+    /// broken snapshot too, with what broke kept as the source.
+    #[error("broken snapshot: {0}")]
+    Unreadable(#[from] std::io::Error),
     /// No such snapshot of the board's, or one too old to see.
+    #[error("no such snapshot")]
     NotFound,
-}
-
-impl std::fmt::Display for HistoryError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            HistoryError::Db(err) => write!(f, "database: {err}"),
-            HistoryError::Store(err) => write!(f, "file store: {err}"),
-            HistoryError::Broken(why) => write!(f, "broken snapshot: {why}"),
-            HistoryError::NotFound => write!(f, "no such snapshot"),
-        }
-    }
-}
-
-impl From<sqlx::Error> for HistoryError {
-    fn from(err: sqlx::Error) -> Self {
-        HistoryError::Db(err)
-    }
-}
-
-impl From<StoreError> for HistoryError {
-    fn from(err: StoreError) -> Self {
-        HistoryError::Store(err)
-    }
-}
-
-impl From<std::io::Error> for HistoryError {
-    fn from(err: std::io::Error) -> Self {
-        HistoryError::Broken(err.to_string())
-    }
 }
 
 /// Runs `work` (packing or unpacking rows: zstd, JSON, hashes, up to
