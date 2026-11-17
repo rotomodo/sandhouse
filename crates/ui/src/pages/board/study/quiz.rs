@@ -121,7 +121,7 @@ fn QuizRun(deck: Deck, #[props(default)] quiz: Option<Quiz>) -> Element {
 
     let Some(questions) = questions() else {
         return rsx! {
-            PaneHeader { DeckCrumbs { deck: deck.clone(), here: Some(name.clone()), via: via.clone() } }
+            PaneHeader { DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some(name.clone()), via: via.clone() } }
             div { class: "bw-scroll",
                 EmptyState { icon: icon::DECK, title: "Not enough cards for a quick quiz",
                     action: rsx! { Link { class: "button button-ghost button-small", to: quizzes, "See the deck's quizzes" } },
@@ -335,7 +335,7 @@ fn QuizRun(deck: Deck, #[props(default)] quiz: Option<Quiz>) -> Element {
     rsx! {
         document::Title { "{name}: {deck.title} · {board_name} · SandHouse" }
         PaneHeader {
-            DeckCrumbs { deck: deck.clone(), here: Some(name.clone()), via }
+            DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some(name.clone()), via }
         }
         div { class: "bw-scroll", {body} }
     }

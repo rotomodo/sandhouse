@@ -247,7 +247,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
     rsx! {
         document::Title { "{label}: {deck.title} · {board_name} · SandHouse" }
         PaneHeader {
-            DeckCrumbs { deck: deck.clone(), here: Some(label.to_owned()) }
+            DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some(label.to_owned()) }
         }
         div { class: "bw-scroll",
             ErrorLine { error: error(), class: "form-error wk-list-error" }

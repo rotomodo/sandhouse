@@ -452,30 +452,32 @@ fn add_note(ctx: BoardCtx, space: Uuid, folder: Option<Uuid>, menu: Mutation) {
     }
 }
 
-/// A deck's crumbs: its space, then it (a link, unless `here`), then
-/// `via` (a page under it, linked), then `here`.
+/// A deck's crumbs: its space, then it (`title`; a link, unless `here`),
+/// then `via` (a page under it, linked), then `here`.
 #[component]
 fn DeckCrumbs(
-    deck: Deck,
+    space: Uuid,
+    deck: Uuid,
+    title: String,
     #[props(default)] here: Option<String>,
     #[props(default)] via: Option<(String, Route)>,
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     rsx! {
-        SpaceCrumb { space: deck.space_id }
+        SpaceCrumb { space }
         span { class: "wk-sep", "aria-hidden": "true", "›" }
         match here {
             None => rsx! {
                 span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
                     Icon { paths: icon::DECK, size: 16 }
-                    span { class: "wk-crumb-label", "{deck.title}" }
+                    span { class: "wk-crumb-label", "{title}" }
                 }
             },
             Some(here) => rsx! {
-                Link { class: "wk-crumb", to: Route::DeckPage { id: board, deck: deck.id },
+                Link { class: "wk-crumb", to: Route::DeckPage { id: board, deck },
                     Icon { paths: icon::DECK, size: 16 }
-                    span { class: "wk-crumb-label", "{deck.title}" }
+                    span { class: "wk-crumb-label", "{title}" }
                 }
                 if let Some((label, to)) = via {
                     span { class: "wk-sep", "aria-hidden": "true", "›" }

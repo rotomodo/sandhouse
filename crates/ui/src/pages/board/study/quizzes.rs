@@ -140,7 +140,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                     }
                 }
             },
-            DeckCrumbs { deck: deck.clone(), here: Some("Quizzes".to_owned()) }
+            DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some("Quizzes".to_owned()) }
         }
         div { class: "bw-scroll",
             div { class: "st-page st-quizzes",

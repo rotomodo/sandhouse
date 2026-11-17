@@ -51,7 +51,7 @@ fn ProgressView(deck: Deck, on_reload: EventHandler<()>) -> Element {
             actions: rsx! {
                 Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: deck.id }, "Back to the cards" }
             },
-            DeckCrumbs { deck: deck.clone(), here: Some("Progress".to_owned()) }
+            DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some("Progress".to_owned()) }
         }
         div { class: "bw-scroll",
             div { class: "st-page",
