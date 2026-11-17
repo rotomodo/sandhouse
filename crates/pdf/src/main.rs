@@ -18,6 +18,7 @@ mod render;
 
 use std::{env, sync::Arc};
 
+use anyhow::Context;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -47,7 +48,10 @@ fn main() -> anyhow::Result<()> {
         .init();
 
     let addr = env::var("PDF_ADDR").unwrap_or_else(|_| "0.0.0.0:8090".into());
-    let jobs = env::var("PDF_JOBS").ok().and_then(|jobs| jobs.parse().ok()).filter(|&jobs| jobs > 0).unwrap_or(2);
+    let jobs: usize = match env::var("PDF_JOBS") {
+        Ok(jobs) => jobs.parse().ok().filter(|&jobs| jobs > 0).context("PDF_JOBS should be a positive number")?,
+        Err(_) => 2,
+    };
     let service = Arc::new(Service { pictures: pictures::Fetcher::new()?, jobs: Arc::new(Semaphore::new(jobs)) });
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
