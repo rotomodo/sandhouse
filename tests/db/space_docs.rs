@@ -6,7 +6,7 @@
 
 use backend::db::{
     boards,
-    space_docs::{self, FOLD_AFTER, Place, Saved},
+    space_docs::{self, FOLD_AFTER, Place, Saved, WriteOpts},
     spaces,
 };
 use loro::{ExportMode, LoroDoc};
@@ -142,7 +142,7 @@ async fn a_whole_write_from_an_old_version_keeps_edits_made_since(pool: PgPool) 
     let mut written = cells();
     written["title"] = json!("Cell biology");
     written["cards"].as_array_mut().unwrap().push(json!({ "front": "Membrane?", "back": "Wall" }));
-    let saved = space_docs::write(&pool, f.board, f.deck, Some(&version), written, f.by).await.unwrap();
+    let saved = space_docs::write(&pool, f.board, f.deck, written, f.by, WriteOpts::at(Some(&version))).await.unwrap();
     assert!(matches!(saved, Saved::Kept { head: 2, .. }), "{saved:?}");
     let now = read(&pool, &f).await;
     assert_eq!(now["title"], "Cell biology");
@@ -156,10 +156,11 @@ async fn a_whole_write_from_an_old_version_keeps_edits_made_since(pool: PgPool) 
 async fn a_write_breaking_the_kinds_rules_is_refused(pool: PgPool) {
     let f = fixture(&pool).await;
     for bad in [json!({ "title": "" }), json!({ "title": "x", "extra": 1 }), json!("not a deck")] {
-        let saved = space_docs::write(&pool, f.board, f.deck, None, bad, f.by).await.unwrap();
+        let saved = space_docs::write(&pool, f.board, f.deck, bad, f.by, WriteOpts::at(None)).await.unwrap();
         assert!(matches!(saved, Saved::Refused(_)), "{saved:?}");
     }
-    let saved = space_docs::write(&pool, f.board, f.deck, Some("nonsense"), cells(), f.by).await.unwrap();
+    let saved =
+        space_docs::write(&pool, f.board, f.deck, cells(), f.by, WriteOpts::at(Some("nonsense"))).await.unwrap();
     assert!(matches!(saved, Saved::Refused(_)));
     assert_eq!(row(&pool, f.deck).await.2, 0);
 }
@@ -219,7 +220,10 @@ async fn nothing_lands_in_a_trashed_space_or_on_another_board(pool: PgPool) {
     assert!(space_docs::read(&pool, elsewhere, f.deck).await.unwrap().is_none());
     assert!(spaces::trash(&pool, f.board, f.space, f.by).await.unwrap());
     assert_eq!(crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Pushed::Gone);
-    assert_eq!(space_docs::write(&pool, f.board, f.deck, None, cells(), f.by).await.unwrap(), Saved::Gone);
+    assert_eq!(
+        space_docs::write(&pool, f.board, f.deck, cells(), f.by, WriteOpts::at(None)).await.unwrap(),
+        Saved::Gone
+    );
     assert!(!space_docs::read(&pool, f.board, f.deck).await.unwrap().unwrap().live);
 }
 

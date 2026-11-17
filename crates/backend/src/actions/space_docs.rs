@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
 use crate::db::{
     self,
-    space_docs::{Place, Read, Saved, Version},
+    space_docs::{Place, Read, Saved, Version, WriteOpts},
     spaces::Holder,
 };
 use models::{
@@ -95,7 +95,8 @@ pub async fn write(
     writable_kind(actor, board, doc).await?;
     super::latex::check_texts_clear(actor, doc, &value).await?;
     let may_remove = may_remove(actor, board, doc).await;
-    let saved = db::space_docs::write_as(&actor.state.db, board, doc, base, value, actor.user, may_remove).await?;
+    let opts = WriteOpts { base, may_remove, apart: false };
+    let saved = db::space_docs::write(&actor.state.db, board, doc, value, actor.user, opts).await?;
     Ok(self::saved(actor, saved)?.1)
 }
 
@@ -129,7 +130,8 @@ pub async fn restore_version(actor: &Actor<'_>, board: Uuid, doc: Uuid, version:
     let (_, value, _) = at_version(actor, board, doc, version).await?;
     super::latex::check_texts_clear(actor, doc, &value).await?;
     let may_remove = may_remove(actor, board, doc).await;
-    let saved = db::space_docs::write_apart(&actor.state.db, board, doc, value, actor.user, may_remove).await?;
+    let opts = WriteOpts { base: None, may_remove, apart: true };
+    let saved = db::space_docs::write(&actor.state.db, board, doc, value, actor.user, opts).await?;
     Ok(self::saved(actor, saved)?.1)
 }
 

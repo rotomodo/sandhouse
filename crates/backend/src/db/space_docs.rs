@@ -383,59 +383,40 @@ pub enum Saved {
     Removes,
 }
 
+/// How `write` takes a whole document.
+#[derive(Clone, Copy, Debug)]
+pub struct WriteOpts<'a> {
+    /// The version the writer read (`Read::version`): the edits are made
+    /// from it, so what others changed since stays. `None`: from the
+    /// document as it is now.
+    pub base: Option<&'a str>,
+    /// Whether the writer may take things out of the document (cards out
+    /// of a deck): the app's Delete permission. If not, a write that would
+    /// is `Saved::Removes`.
+    pub may_remove: bool,
+    /// Kept as a version of its own rather than run into the writer's
+    /// latest (`record_version`): putting an old version back.
+    pub apart: bool,
+}
+
+impl<'a> WriteOpts<'a> {
+    /// From `base`, by someone who may take things out: an assistant's
+    /// write, an import's.
+    pub fn at(base: Option<&'a str>) -> Self {
+        WriteOpts { base, may_remove: true, apart: false }
+    }
+}
+
 /// Makes document `id` on `board` hold `value`, a whole document written
-/// by `by` (an assistant, an import): checked by its kind's rules, then
-/// made into edits from `base` (the version the writer read), so what
-/// others changed since stays. Without a `base` the edits are made from
-/// the document as it is now.
+/// by `by` (an assistant, an import, an old version put back): checked by
+/// its kind's rules, then made into edits from `opts.base`.
 pub async fn write(
     db: &PgPool,
     board: Uuid,
     id: Uuid,
-    base: Option<&str>,
-    value: Value,
-    by: Uuid,
-) -> sqlx::Result<Saved> {
-    write_as(db, board, id, base, value, by, true).await
-}
-
-/// `write`, for someone who may (`may_remove`) or may not take things out
-/// of the document (cards out of a deck): the app's Delete permission.
-pub async fn write_as(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    base: Option<&str>,
-    value: Value,
-    by: Uuid,
-    may_remove: bool,
-) -> sqlx::Result<Saved> {
-    write_with(db, board, id, base, value, by, may_remove, false).await
-}
-
-/// `write_as` from the document as it is now, kept as a version of its
-/// own: putting an old version back (`at_version`).
-pub async fn write_apart(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    value: Value,
-    by: Uuid,
-    may_remove: bool,
-) -> sqlx::Result<Saved> {
-    write_with(db, board, id, None, value, by, may_remove, true).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn write_with(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    base: Option<&str>,
     mut value: Value,
     by: Uuid,
-    may_remove: bool,
-    apart: bool,
+    opts: WriteOpts<'_>,
 ) -> sqlx::Result<Saved> {
     let mut tx = db.begin().await?;
     let Some(mut open) = open(&mut tx, board, id).await? else {
@@ -449,7 +430,7 @@ async fn write_with(
     space_doc::fill_ids(shape, &mut value);
     let written = open.kind.parse(value).and_then(|value| {
         space_doc::check_value(shape, &value)?;
-        match base {
+        match opts.base {
             Some(base) => space_doc::write_at(&open.doc, &space_doc::parse_version(base)?, shape, &value),
             None => space_doc::write(&open.doc, shape, &value),
         }
@@ -457,10 +438,10 @@ async fn write_with(
     if let Err(err) = written {
         return Ok(Saved::Refused(err.0));
     }
-    if !may_remove && removes(&open, &before) {
+    if !opts.may_remove && removes(&open, &before) {
         return Ok(Saved::Removes);
     }
-    save_as(&mut tx, &mut open, by, apart).await?;
+    save_as(&mut tx, &mut open, by, opts.apart).await?;
     tx.commit().await?;
     Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc), value: space_doc::read(&open.doc) })
 }
