@@ -37,6 +37,18 @@ ErrorLine { error: restore.error() }
 - Forms that also say "Saved" (the account pages) use `FormStatus`,
   `StatusLine` and `SubmitButton`.
 
+## Icon buttons
+
+A button that's only an icon is an `IconButton { label, icon, class,
+onclick }`: `type="button"`, with `label` as its hover title and its
+`aria-label`, and `icon` (an `icon::` path list) at `size` (16 unless
+given). Anything else a button takes (`disabled`, `"aria-pressed"`,
+`"popovertarget"`) goes on it as written.
+
+```rust
+IconButton { class: "ch-tool", label: "Edit message", icon: icon::PENCIL, onclick: move |_| edit(id) }
+```
+
 ## Asking first
 
 `ConfirmAction` is a button (its children) that turns into the question
