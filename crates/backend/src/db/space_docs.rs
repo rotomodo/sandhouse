@@ -223,7 +223,7 @@ async fn extend_version(
     title: &str,
     by: Uuid,
 ) -> sqlx::Result<bool> {
-    Ok(sqlx::query!(
+    sqlx::query!(
         "UPDATE space_doc_versions v SET version = $2, title = $3, updated_at = clock_timestamp()
          WHERE v.id = (SELECT id FROM space_doc_versions WHERE doc_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)
            AND v.edited_by = $4 AND v.updated_at > now() - make_interval(mins => $5)",
@@ -233,10 +233,8 @@ async fn extend_version(
         by,
         VERSION_WINDOW_MINUTES,
     )
-    .execute(&mut **tx)
-    .await?
-    .rows_affected()
-        == 1)
+    .one(&mut **tx)
+    .await
 }
 
 /// `record_version`'s second half: a new version (dropping the oldest past
@@ -321,10 +319,8 @@ pub(crate) async fn save_as(
         apart,
         VERSION_WINDOW_MINUTES,
     )
-    .execute(&mut **tx)
-    .await?
-    .rows_affected()
-        == 1;
+    .one(&mut **tx)
+    .await?;
     open.opened_at = open.doc.oplog_vv();
     if kind.record() {
         mirror(tx, open.id, kind, &value).await?;

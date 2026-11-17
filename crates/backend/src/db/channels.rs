@@ -282,15 +282,14 @@ pub async fn add_to_chat(db: &PgPool, board: Uuid, channel: Uuid, members: &[Uui
 /// Names a chat `name` (already validated); empty goes back to who's in
 /// it. False if it isn't a chat on `board`.
 pub async fn rename_chat(db: &PgPool, board: Uuid, channel: Uuid, name: &str) -> sqlx::Result<bool> {
-    let renamed = sqlx::query!(
+    sqlx::query!(
         "UPDATE board_channels SET name = $3 WHERE board_id = $1 AND id = $2 AND is_chat",
         board,
         channel,
         name,
     )
-    .execute(db)
-    .await?;
-    Ok(renamed.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Takes `user` off a members-only channel or chat; a chat nobody's left
@@ -304,10 +303,8 @@ pub async fn leave(db: &PgPool, board: Uuid, channel: Uuid, user: Uuid) -> sqlx:
         channel,
         user,
     )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
+    .one(&mut *tx)
+    .await?;
     sqlx::query!(
         "DELETE FROM board_channels c
          WHERE c.id = $1 AND c.is_chat AND NOT EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id)",

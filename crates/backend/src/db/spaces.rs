@@ -223,9 +223,9 @@ pub async fn set_visibility(db: &PgPool, board: Uuid, id: Uuid, to: &Visibility,
         members_only,
         public,
     )
-    .execute(&mut *tx)
+    .any(&mut *tx)
     .await?;
-    if updated.rows_affected() == 0 {
+    if !updated {
         return Ok(false);
     }
     let members: &[Uuid] = match to {

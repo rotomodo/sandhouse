@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use models::user::{Profile, PublicUser, User};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
+
 // Every users column is safe to expose, so rows are read straight into the
 // shared User. `SELECT *` keeps the check two-way: a column without a field,
 // or a field without a column, fails to compile.
@@ -258,7 +260,7 @@ pub async fn set_avatar_url(db: &PgPool, id: Uuid, url: Option<&str>) -> sqlx::R
 pub async fn delete(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     super::direct::delete_all_of(&mut tx, id).await?;
-    let deleted = sqlx::query!("DELETE FROM users WHERE id = $1", id).execute(&mut *tx).await?.rows_affected();
+    let deleted = sqlx::query!("DELETE FROM users WHERE id = $1", id).any(&mut *tx).await?;
     tx.commit().await?;
-    Ok(deleted > 0)
+    Ok(deleted)
 }

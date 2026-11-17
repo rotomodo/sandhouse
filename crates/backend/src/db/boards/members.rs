@@ -184,19 +184,16 @@ pub async fn invite(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Res
             Invited::Joined
         }
         _ => {
-            let result = sqlx::query!(
+            let sent = sqlx::query!(
                 "INSERT INTO board_invites (board_id, user_id, invited_by) VALUES ($1, $2, $3)
                  ON CONFLICT DO NOTHING",
                 board,
                 user,
                 by,
             )
-            .execute(&mut *tx)
+            .one(&mut *tx)
             .await?;
-            match result.rows_affected() {
-                1 => Invited::Sent,
-                _ => Invited::AlreadyInvited,
-            }
+            if sent { Invited::Sent } else { Invited::AlreadyInvited }
         }
     };
     tx.commit().await?;
