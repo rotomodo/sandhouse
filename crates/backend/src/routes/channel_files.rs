@@ -1,6 +1,6 @@
 //! Serving files sent in channels (`models::channel::ChannelFile::url`),
 //! only to those who see the channel (`db::channel_files::find_for`).
-//! Uploading them is a server function (`api::channels::upload_channel_file`).
+//! Uploading them is a server function (`api::chats::upload_chat_file`).
 //!
 //! With R2, it's a redirect to a signed link (`files::FileStore::serve`),
 //! so the bytes come from R2, not through the app; from Postgres, the

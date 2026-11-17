@@ -25,10 +25,6 @@ async fn settings_default_until_changed_and_change_one_at_a_time(pool: PgPool) {
     account::set_work_items_layout(&pool, maya.id, WorkItemsLayout::List).await.unwrap();
     assert_eq!(account::appearance(&pool, maya.id).await.unwrap(), look);
     assert_eq!(account::work_items_layout(&pool, maya.id).await.unwrap(), WorkItemsLayout::List);
-
-    // An older app's light-or-dark alone keeps the rest.
-    account::set_color_scheme(&pool, maya.id, ColorScheme::Light).await.unwrap();
-    assert_eq!(account::appearance(&pool, maya.id).await.unwrap(), Appearance { scheme: ColorScheme::Light, ..look });
 }
 
 #[sqlx::test]

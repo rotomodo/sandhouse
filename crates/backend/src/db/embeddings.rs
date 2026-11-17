@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use pgvector::HalfVector;
 use sqlx::{PgPool, types::Uuid};
 
-use models::{discovery::PersonMatch, post::PostKind, user::PublicUser};
+use models::post::PostKind;
 
 // ---------------------------------------------------------------------------
 // For the worker
@@ -309,16 +309,6 @@ pub async fn check_board(db: &PgPool, board: Uuid, model: &str, version: DateTim
 // For discovery
 // ---------------------------------------------------------------------------
 
-pub async fn post_vector(db: &PgPool, model: &str, post: Uuid) -> sqlx::Result<Option<HalfVector>> {
-    sqlx::query_scalar!(
-        r#"SELECT embedding AS "embedding: HalfVector" FROM post_embeddings WHERE post_id = $1 AND model = $2"#,
-        post,
-        model,
-    )
-    .fetch_optional(db)
-    .await
-}
-
 pub async fn user_vector(db: &PgPool, model: &str, user: Uuid) -> sqlx::Result<Option<HalfVector>> {
     sqlx::query_scalar!(
         r#"SELECT embedding AS "embedding: HalfVector" FROM user_embeddings WHERE user_id = $1 AND model = $2"#,
@@ -384,41 +374,4 @@ pub async fn nearest_posts(
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|r| (r.id, r.distance)).collect())
-}
-
-/// People nearest to `query`, nearest first, leaving out `exclude`, anyone
-/// blocked by or blocking someone in `exclude` (callers put the viewer
-/// there), suspended accounts, and anyone without a username (there'd be
-/// nothing to call them).
-pub async fn nearest_people(
-    db: &PgPool,
-    model: &str,
-    query: &HalfVector,
-    exclude: &[Uuid],
-    limit: i64,
-) -> sqlx::Result<Vec<PersonMatch>> {
-    let rows = sqlx::query!(
-        r#"SELECT u.id, u.username, u.avatar_url, u.bio
-           FROM user_embeddings e JOIN users u ON u.id = e.user_id
-           WHERE e.model = $1
-             AND u.username IS NOT NULL
-             AND NOT (u.id = ANY($3))
-             AND u.suspended_at IS NULL
-             AND NOT EXISTS (
-                 SELECT 1 FROM user_blocks ub
-                 WHERE (ub.blocker_id = ANY($3) AND ub.blocked_id = u.id)
-                    OR (ub.blocker_id = u.id AND ub.blocked_id = ANY($3)))
-           ORDER BY e.embedding <=> $2
-           LIMIT $4"#,
-        model,
-        query as _,
-        exclude,
-        limit,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| PersonMatch { user: PublicUser::new(r.id, r.username, r.avatar_url), bio: r.bio })
-        .collect())
 }

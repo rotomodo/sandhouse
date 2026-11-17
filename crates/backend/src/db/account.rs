@@ -56,19 +56,6 @@ pub async fn set_appearance(db: &PgPool, user_id: Uuid, appearance: Appearance) 
     Ok(())
 }
 
-/// Light or dark alone, for apps from before `Appearance`.
-pub async fn set_color_scheme(db: &PgPool, user_id: Uuid, scheme: ColorScheme) -> sqlx::Result<()> {
-    sqlx::query!(
-        "INSERT INTO user_settings (user_id, theme) VALUES ($1, $2)
-         ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme",
-        user_id,
-        scheme as ColorScheme,
-    )
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
 /// How the user last laid out work items; the default for users who never
 /// switched.
 pub async fn work_items_layout(db: &PgPool, user_id: Uuid) -> sqlx::Result<WorkItemsLayout> {

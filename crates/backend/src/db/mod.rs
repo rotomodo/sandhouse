@@ -46,7 +46,6 @@ pub mod posts;
 pub mod push;
 pub mod rate_limits;
 pub mod reports;
-pub mod responses;
 pub mod sessions;
 pub mod sitemap;
 pub mod space_docs;
