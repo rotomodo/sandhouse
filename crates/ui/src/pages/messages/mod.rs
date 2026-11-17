@@ -230,7 +230,7 @@ fn InboxList(folder: Folder) -> Element {
             div { class: "dm-side-head",
                 h1 { "Messages" }
             }
-            ConversationList { list: inbox.list(), me: inbox.me, folder, shown_in: ShownIn::Page { open } }
+            ConversationList { list: (inbox.list)(), me: inbox.me, folder, shown_in: ShownIn::Page { open } }
         }
     }
 }
