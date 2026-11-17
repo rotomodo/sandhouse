@@ -245,23 +245,14 @@ pub(super) fn FolderMenu(
             label: format!("Rename, move and more: {}", folder.title),
             align_end: place == "card",
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-            DropdownAction { onclick: move |_| new_folder(ctx, space, Some(id), if place == "tree" { "tree" } else { "list" }, onerror),
-                Icon { paths: icon::FOLDER, size: 16 }
-                span { class: "dropdown-item-text", "New folder inside" }
-            }
-            DropdownAction { onclick: move |_| on_rename.call(()),
-                Icon { paths: icon::PENCIL, size: 16 }
-                span { class: "dropdown-item-text", "Rename" }
-            }
+            DropdownAction { onclick: move |_| new_folder(ctx, space, Some(id), if place == "tree" { "tree" } else { "list" }, onerror), icon: icon::FOLDER, label: "New folder inside" }
+            DropdownAction { onclick: move |_| on_rename.call(()), icon: icon::PENCIL, label: "Rename" }
             if move_to {
                 MoveTo { space, doc: id, parent: folder.parent_id, on_moved: |_| {} }
             }
             if can_delete {
                 DropdownSeparator {}
-                DropdownAction { danger: true, onclick: on_trash,
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Move to trash" }
-                }
+                DropdownAction { danger: true, onclick: on_trash, icon: icon::TRASH, label: "Move to trash" }
             }
         }
     }

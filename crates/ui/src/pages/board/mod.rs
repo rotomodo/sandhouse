@@ -127,7 +127,7 @@ use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
+        Footer, IconButton, InboxLinks, LoadError, Loading, Missing, TopBar,
         icon::{self, Icon},
         not_found, use_dialog_slot, use_waiting,
     },
@@ -462,14 +462,12 @@ fn FullScreenButton(full: Signal<bool>) -> Element {
     let on = full();
     let label = if on { "Exit full screen" } else { "Full screen" };
     rsx! {
-        button {
+        IconButton {
             class: "bw-full",
-            r#type: "button",
-            title: label,
-            "aria-label": label,
+            label,
+            icon: if on { icon::SHRINK } else { icon::EXPAND },
             "aria-pressed": on,
             onclick: move |_| full.toggle(),
-            Icon { paths: if on { icon::SHRINK } else { icon::EXPAND }, size: 16 }
         }
     }
 }
