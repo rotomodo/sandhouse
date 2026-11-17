@@ -526,8 +526,7 @@ fn Command(text: String) -> Element {
                 onclick: move |_| {
                     let text = to_copy.clone();
                     async move {
-                        let js = format!("await navigator.clipboard.writeText({text:?}); return true;");
-                        if document::eval(&js).join::<bool>().await.is_ok() {
+                        if crate::components::share::copy_text(&text).await {
                             copied.set(true);
                             crate::sleep(1500).await;
                             copied.set(false);

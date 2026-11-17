@@ -224,8 +224,7 @@ fn Created(made: CreatedToken, created: Signal<Option<CreatedToken>>) -> Element
                     onclick: move |_| {
                         let secret = secret.clone();
                         spawn(async move {
-                            let script = format!("await navigator.clipboard.writeText({secret:?}); return true;");
-                            copied.set(document::eval(&script).join::<bool>().await.is_ok());
+                            copied.set(crate::components::share::copy_text(&secret).await);
                         });
                     },
                     if copied() { "Copied" } else { "Copy" }

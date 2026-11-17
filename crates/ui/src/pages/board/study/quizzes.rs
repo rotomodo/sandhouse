@@ -292,12 +292,7 @@ fn AssistantWay(deck: String) -> Element {
     let copy = move |_| {
         let prompt = prompt.clone();
         spawn(async move {
-            let eval = document::eval(
-                "const text = await dioxus.recv();
-                 try { await navigator.clipboard.writeText(text); return true; } catch (err) { return false; }",
-            );
-            let ok = eval.send(prompt).is_ok() && eval.join::<bool>().await.unwrap_or(false);
-            copied.set(Some(ok));
+            copied.set(Some(crate::components::share::copy_text(&prompt).await));
         });
     };
     rsx! {

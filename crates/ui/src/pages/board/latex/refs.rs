@@ -11,6 +11,7 @@ use crate::{
     components::{
         ErrorLine, LoadError, Loading,
         icon::{self, Icon},
+        share::copy_text,
         use_mutation,
     },
     error_text,
@@ -196,8 +197,7 @@ fn RefRow(board: Uuid, space: Uuid, reference: LatexRef, can_edit: bool, on_remo
                 onclick: move |_| {
                     let cite = cite.clone();
                     spawn(async move {
-                        let ok = document::eval(&format!("await navigator.clipboard.writeText({cite:?}); return true;")).join::<bool>().await.is_ok();
-                        copied.set(ok);
+                        copied.set(copy_text(&cite).await);
                     });
                 },
                 Icon { paths: if copied() { icon::CHECK } else { icon::COPY }, size: 14 }
