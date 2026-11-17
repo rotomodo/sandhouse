@@ -13,6 +13,7 @@ use models::{
     channel::Channel,
     page::{PAGE, PageFile, PageSummary},
     space::{Space, Visibility},
+    sync::DocMeta,
     work_item::WorkItemState,
 };
 
@@ -160,6 +161,17 @@ impl BoardCtx {
     /// your role allows.
     pub fn can_in(self, space: Uuid, permission: Permission) -> bool {
         self.nav.read().spaces.iter().any(|found| found.id == space && found.private) || self.can(permission)
+    }
+
+    /// Whether you may change document `doc` (a diagram, a deck…): edit
+    /// it, rename it, move it. Not while it's in the trash, or its space is.
+    pub fn can_change(self, doc: &DocMeta) -> bool {
+        self.can_change_in(doc.space, doc.trashed_at.is_some())
+    }
+
+    /// `can_change`, for a document in `space` that's `trashed` or not.
+    pub fn can_change_in(self, space: Uuid, trashed: bool) -> bool {
+        self.can_in(space, Permission::Edit) && !trashed && self.space(space).is_some()
     }
 
     /// Your role here and what it allows (members always have one).

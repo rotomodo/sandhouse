@@ -13,18 +13,15 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader,
-    folders::{self, FolderBar, MoveTo},
+    doc_space::{DocMenu, NewButton, SpaceHead, create_doc, doc_menu_id, rename_doc, use_space_docs},
+    folders::FolderBar,
     pages_space::when_edited,
-    space::SpaceIcon,
-    space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation,
-        TitleField, ago,
+        EmptyState, ErrorLine, Loading, Mutation, TitleField, ago,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
@@ -33,7 +30,6 @@ use models::{
     board::Permission,
     latex::{CompileStatus, LATEX, LatexProject},
     space::Space,
-    space_doc::Kind,
     sync::DocMeta,
 };
 
@@ -55,22 +51,12 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
     let space_id = space.id;
     let adding = use_mutation();
     let can_edit = ctx.can_in(space_id, Permission::Edit);
-    let can_delete = ctx.can_in(space_id, Permission::Delete);
-    let board_name = ctx.board.read().name.clone();
     let mut library = use_signal(|| false);
 
     // As they are on this device; how each last compiled, from the server
     // when it can be reached.
     let docs = ctx.docs;
-    let listed = docs.listed(board);
-    let mut all: Vec<DocMeta> = docs
-        .metas(board)
-        .into_iter()
-        .filter(|meta| meta.space == space_id && meta.kind == LATEX.name() && meta.trashed_at.is_none())
-        .collect();
-    all.sort_by_key(|meta| meta.position);
-    let any = !all.is_empty();
-    all.retain(|meta| meta.parent == folder);
+    let found = use_space_docs(space_id, &LATEX, folder);
     let builds = use_resource(use_reactive!(|(board, space_id)| async move {
         api::latex::list_latex_docs(board, space_id).await.ok()
     }));
@@ -80,35 +66,26 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
 
     // Made at once as "Untitled document", from a small article, and
     // opened; it's renamed from its title there, or from its ⋯ here.
-    let add = move |_| {
-        let made = serde_json::to_value(LatexProject::starter(NEW_TITLE))
-            .map_err(|err| err.to_string())
-            .and_then(|value| docs.create(board, space_id, folder, &LATEX, &value));
-        match made {
+    let add = move |_: MouseEvent| {
+        let file = LatexProject::starter(NEW_TITLE);
+        match create_doc(docs, board, space_id, folder, &LATEX, &file) {
             Ok(doc) => {
                 navigator().push(Route::LatexDocPage { id: board, doc });
             }
             Err(err) => adding.fail(format!("Couldn't add a document: {err}")),
         }
     };
-    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
 
-    // Just the + in a phone's header (`wk-head-label`).
-    let new_button = rsx! {
-        button { class: "button button-primary button-small wk-head-button", r#type: "button",
-            title: "New document",
-            onclick: add,
-            Icon { paths: icon::PLUS, size: 14 }
-            span { class: "wk-head-label", "New document" }
-        }
-    };
-
-    let body = if !listed {
+    let body = if !found.listed {
         rsx! { Loading {} }
-    } else if !any && bare {
+    } else if found.empty {
         rsx! {
             EmptyState { icon: icon::LATEX, title: "No documents yet",
-                action: rsx! { if can_edit { {new_button.clone()} } },
+                action: rsx! {
+                    if can_edit {
+                        NewButton { label: "New document", compact: true, onclick: add }
+                    }
+                },
                 "Write papers, theses and reports in LaTeX together: everyone types in the same files at once, "
                 "and compiling shows the PDF beside them. References you add to the space's library can be cited in any of its documents."
             }
@@ -117,28 +94,26 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
         rsx! {
             FolderBar { space: space.clone(), folder, onerror: move |err| adding.fail(err) }
             ul { class: "lx-docs",
-                for doc in all {
-                    DocRow { key: "{doc.id}", built: built(doc.id), doc, can_edit, can_delete, errors: adding }
+                for doc in found.here {
+                    DocRow { key: "{doc.id}", built: built(doc.id), doc, can_edit, errors: adding }
                 }
             }
         }
     };
 
     rsx! {
-        document::Title { "{space.title} · {board_name} · SandHouse" }
-        PaneHeader {
+        SpaceHead { space: space.clone(), errors: adding,
             actions: rsx! {
-                SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
                 button { class: "button button-ghost button-small wk-head-button", r#type: "button",
                     title: "References",
                     onclick: move |_| library.set(true),
                     Icon { paths: icon::BOOK, size: 14 }
                     span { class: "wk-head-label", "References" }
                 }
-                if can_edit { {new_button} }
+                if can_edit {
+                    NewButton { label: "New document", compact: true, onclick: add }
+                }
             },
-            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
-            span { "{space.title}" }
         }
         div { class: "bw-scroll",
             div { class: "lx-space",
@@ -152,11 +127,11 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
     }
 }
 
-/// One document: a link to it, with a ⋯ (rename, copy link, move to the
-/// trash) on hovering or right-clicking it for those who can edit.
+/// One document: a link to it, with a ⋯ (`DocMenu`: rename, move, move to
+/// the trash) on hovering or right-clicking it for those who can edit.
 /// `built`: how it last compiled, if the server's said.
 #[component]
-fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete: bool, errors: Mutation) -> Element {
+fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, errors: Mutation) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let docs = ctx.docs;
@@ -175,12 +150,10 @@ fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete
 
     let rename = move |next: Option<String>| {
         renaming.set(false);
-        let Some(next) = next else { return };
-        if let Err(err) = docs.change::<LatexProject, _>(board, id, |project| project.title = next) {
-            errors.fail(format!("Couldn't rename it: {err}"));
+        if let Some(next) = next {
+            rename_doc(docs, board, id, next, errors);
         }
     };
-    let on_trash = move |_| docs.trash(board, id, true);
 
     let meta = rsx! {
         span { class: "lx-doc-meta",
@@ -194,7 +167,7 @@ fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete
             oncontextmenu: move |event| {
                 if can_edit && !renaming() {
                     event.prevent_default();
-                    open_menu(&format!("latex-row-{id}"));
+                    open_menu(&doc_menu_id("row", id));
                 }
             },
             if renaming() {
@@ -211,26 +184,16 @@ fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete
                 }
                 if can_edit {
                     span { class: "page-actions",
-                        Dropdown {
-                            id: format!("latex-row-{id}"),
-                            class: "page-action",
-                            label: format!("Rename and more: {title}"),
-                            align_end: true,
-                            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-                            DropdownNewTab { to: Route::LatexDocPage { id: board, doc: id } }
-                            DropdownSeparator {}
-                            DropdownAction { onclick: move |_| renaming.set(true),
-                                Icon { paths: icon::PENCIL, size: 16 }
-                                span { class: "dropdown-item-text", "Rename" }
-                            }
-                            MoveTo { space: doc.space, doc: id, parent: doc.parent, on_moved: |_| {} }
-                            if can_delete {
-                                DropdownSeparator {}
-                                DropdownAction { danger: true, onclick: on_trash,
-                                    Icon { paths: icon::TRASH, size: 16 }
-                                    span { class: "dropdown-item-text", "Move to trash" }
-                                }
-                            }
+                        DocMenu {
+                            doc: id,
+                            space: doc.space,
+                            parent: doc.parent,
+                            title: title.clone(),
+                            route: Route::LatexDocPage { id: board, doc: id },
+                            place: "row",
+                            menu: errors,
+                            on_rename: move |_| renaming.set(true),
+                            on_trashed: |_| {},
                         }
                     }
                 }

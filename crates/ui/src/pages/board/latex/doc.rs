@@ -21,7 +21,12 @@ use dioxus::{document::Eval, prelude::*};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::space_route, use_board};
+use super::super::{
+    PaneHeader,
+    doc_space::{DocMenu, DocPageMissing, DocTitle, DocTrashed, ErrorBanner, back_to_space, rename_doc},
+    page::SpaceCrumb,
+    use_board,
+};
 use super::refs::RefsDialog;
 use crate::components::editor::{
     shared_text::{Hooks, SharedText, use_shared_text},
@@ -30,8 +35,7 @@ use crate::components::editor::{
 use crate::{
     Route,
     components::{
-        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, Loading, NotHere, SaveStatusBadge,
-        TitleField, TrashedBanner, ago, download,
+        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, Loading, SaveStatusBadge, download,
         icon::{self, Icon},
         take_picked_files, use_mutation,
     },
@@ -588,8 +592,7 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     let show_pdf = use_signal(|| false);
 
     // Whether it can be changed: the editor's read only when not.
-    let editable = matches!(&found, Some(Ok((meta, _)))
-        if meta.trashed_at.is_none() && ctx.space(meta.space).is_some() && ctx.can_in(meta.space, Permission::Edit));
+    let editable = matches!(&found, Some(Ok((meta, _))) if ctx.can_change(meta));
     use_effect(use_reactive!(|editable| {
         let mut flag = work.can_edit;
         if *flag.peek() != editable {
@@ -599,23 +602,11 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     }));
 
     let (meta, project) = match found {
-        None => {
-            return rsx! {
-                PaneHeader { span { "LaTeX document" } }
-                div { class: "bw-scroll", Loading {} }
-            };
-        }
-        Some(Err(_)) => {
-            return rsx! {
-                PaneHeader { span { "LaTeX document" } }
-                div { class: "bw-scroll",
-                    NotHere { icon: icon::LATEX, noun: "document", back: Route::BoardPage { id },
-                        hint: "It may have been deleted, or moved somewhere you can't see."
-                    }
-                }
-            };
-        }
         Some(Ok(found)) => found,
+        missing => {
+            let gone = missing.is_some();
+            return rsx! { DocPageMissing { heading: "LaTeX document", noun: "document", icon: icon::LATEX, gone } };
+        }
     };
     let can_edit = editable;
     let can_delete = ctx.can_in(meta.space, Permission::Delete);
@@ -625,9 +616,9 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
 
     rsx! {
         document::Title { "{project.title} · {board_name} · SandHouse" }
-        DocHead { work, meta: meta.clone(), title: project.title.clone(), has_pdf: build.as_ref().is_some_and(|build| build.has_pdf), can_edit, can_delete }
+        DocHead { work, meta: meta.clone(), title: project.title.clone(), has_pdf: build.as_ref().is_some_and(|build| build.has_pdf), can_edit }
         if let Some(at) = meta.trashed_at {
-            DocTrashed { work, at, can_delete }
+            DocTrashed { board: id, doc, at, can_delete, noun: "document", delete_prompt: "Delete it and its files for good?" }
         }
         if let Some(err) = work.failed.read().clone() {
             div { class: "dg-banner dg-banner-error", role: "alert", span { "{err}" } }
@@ -717,7 +708,7 @@ fn ViewSwitch(pdf: Signal<bool>) -> Element {
 
 /// The header: where it is, its title, compiling, and its ⋯ menu.
 #[component]
-fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bool, can_delete: bool) -> Element {
+fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bool) -> Element {
     let ctx = use_board();
     let (board, doc_id, space) = (work.board, meta.id, meta.space);
     let menu = use_mutation();
@@ -725,13 +716,6 @@ fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bo
     let mut library = use_signal(|| false);
     let title_pdf = title.clone();
 
-    let on_trash = move |_| {
-        work.docs.trash(board, doc_id, true);
-        navigator().push(match ctx.space(space) {
-            Some(space) => space_route(&space),
-            None => Route::BoardPage { id: board },
-        });
-    };
     let saving = SaveLine { status: work.docs.status(board, doc_id), error: work.text.error.read().clone(), can_edit };
     let compiling = (work.compiling)();
     let download_pdf = move |_| {
@@ -760,64 +744,37 @@ fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bo
                         if compiling { "Compiling…" } else { "Compile" }
                     }
                 }
-                Dropdown {
-                    id: format!("latex-{doc_id}"),
-                    class: "page-action",
-                    label: format!("Rename, references and more: {title}"),
-                    align_end: true,
-                    trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-                    if can_edit {
-                        DropdownAction { onclick: move |_| renaming.set(true),
-                            Icon { paths: icon::PENCIL, size: 16 }
-                            span { class: "dropdown-item-text", "Rename" }
+                DocMenu {
+                    doc: doc_id,
+                    space,
+                    title: title.clone(),
+                    route: Route::LatexDocPage { id: board, doc: doc_id },
+                    place: "head",
+                    trashed: meta.trashed_at.is_some(),
+                    label: "Rename, references and more",
+                    extra: rsx! {
+                        DropdownAction { icon: icon::BOOK, label: "References", onclick: move |_| library.set(true) }
+                        if has_pdf {
+                            DropdownAction { icon: icon::DOWNLOAD, label: "Download PDF", onclick: download_pdf }
                         }
-                    }
-                    DropdownAction { onclick: move |_| library.set(true),
-                        Icon { paths: icon::BOOK, size: 16 }
-                        span { class: "dropdown-item-text", "References" }
-                    }
-                    if has_pdf {
-                        DropdownAction { onclick: download_pdf,
-                            Icon { paths: icon::DOWNLOAD, size: 16 }
-                            span { class: "dropdown-item-text", "Download PDF" }
-                        }
-                    }
-                    if can_delete && meta.trashed_at.is_none() {
-                        DropdownSeparator {}
-                        DropdownAction { danger: true, onclick: on_trash,
-                            Icon { paths: icon::TRASH, size: 16 }
-                            span { class: "dropdown-item-text", "Move to trash" }
-                        }
-                    }
+                    },
+                    menu,
+                    on_rename: move |_| renaming.set(true),
+                    on_trashed: move |_| back_to_space(ctx, space),
                 }
             },
             SpaceCrumb { space }
             span { class: "wk-crumb-sep", "/" }
-            if renaming() {
-                TitleField {
-                    title: title.clone(),
-                    label: "Document title",
-                    max: MAX_TITLE,
-                    on_done: move |next: Option<String>| {
-                        renaming.set(false);
-                        let Some(next) = next else { return };
-                        if let Err(err) = work.change(|project| project.title = next) {
-                            menu.fail(format!("Couldn't rename it: {err}"));
-                        }
-                    },
-                }
-            } else if can_edit {
-                button { class: "dg-title", r#type: "button", title: "Rename", onclick: move |_| renaming.set(true), "{title}" }
-            } else {
-                span { class: "dg-title", "{title}" }
+            DocTitle {
+                title: title.clone(),
+                label: "Document title",
+                max: MAX_TITLE,
+                can_edit,
+                renaming,
+                on_rename: move |next| rename_doc(work.docs, board, doc_id, next, menu),
             }
         }
-        if let Some(err) = menu.error() {
-            div { class: "dg-banner dg-banner-error", role: "alert",
-                span { "{err}" }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| menu.clear(), "Dismiss" }
-            }
-        }
+        ErrorBanner { mutation: menu }
         if library() {
             RefsDialog {
                 board,
@@ -829,30 +786,6 @@ fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bo
                 },
             }
         }
-    }
-}
-
-/// The shared trash banner, for a document trashed `at`: Restore, or
-/// Delete for good (then back to the board's trash).
-#[component]
-fn DocTrashed(work: Work, at: DateTime<Utc>, can_delete: bool) -> Element {
-    let action = use_mutation();
-    let (board, doc) = (work.board, work.doc);
-    rsx! {
-        TrashedBanner {
-            noun: "document",
-            when: when_edited(&ago(at)),
-            can_delete,
-            delete_prompt: "Delete it and its files for good?",
-            mutation: action,
-            on_restore: move |()| work.docs.trash(board, doc, false),
-            on_delete: move |()| {
-                action.run_as("delete it", work.docs.delete(board, doc), move |()| {
-                    navigator().replace(Route::Trash { id: board });
-                });
-            },
-        }
-        ErrorLine { error: action.error(), class: "form-error wk-list-error" }
     }
 }
 

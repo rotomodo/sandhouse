@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use super::{
     BoardCtx, PaneHeader,
+    doc_space::{create_doc, rename_doc, space_docs},
     folders::{self, FolderBar},
     new_page,
     page::SpaceCrumb,
@@ -295,9 +296,8 @@ fn DeckCard(deck: DeckEntry, menu: Mutation, copying: Signal<Option<Copying>>, o
     let count = plural(cards, "card");
     let rename = move |next: Option<String>| {
         renaming.set(false);
-        let Some(next) = next else { return };
-        if let Err(err) = docs.change::<DeckFile, _>(board, id, |file| file.title = next) {
-            menu.fail(format!("Couldn't rename it: {err}"));
+        if let Some(next) = next {
+            rename_doc(docs, board, id, next, menu);
         }
     };
     let about = rsx! {
@@ -401,10 +401,7 @@ fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> El
         }
         let board = ctx.id();
         let file = DeckFile { title, description, cards: Vec::new() };
-        let made = serde_json::to_value(file)
-            .map_err(|err| err.to_string())
-            .and_then(|value| docs.create(board, space, folder, &DECK, &value));
-        match made {
+        match create_doc(docs, board, space, folder, &DECK, &file) {
             Ok(deck) => {
                 navigator().push(Route::DeckPage { id: board, deck });
             }
@@ -541,10 +538,8 @@ struct SpaceEntries {
 }
 
 fn space_entries(docs: DeviceDocs, board: Uuid, space: Uuid) -> SpaceEntries {
-    let mut metas: Vec<DocMeta> =
-        docs.metas(board).into_iter().filter(|meta| meta.space == space && meta.trashed_at.is_none()).collect();
-    metas.sort_by_key(|meta| meta.position);
-    let (decks, rest): (Vec<DocMeta>, Vec<DocMeta>) = metas.into_iter().partition(|meta| meta.kind == DECK.name());
+    let (decks, rest): (Vec<DocMeta>, Vec<DocMeta>) =
+        space_docs(docs, board, space).into_iter().partition(|meta| meta.kind == DECK.name());
     let quizzes = rest
         .into_iter()
         .filter(|meta| meta.kind == models::study::QUIZ.name())

@@ -2,7 +2,7 @@
 //!
 //! - `/boards/<id>/s/<space>` (`SlidesSpace`, here): the space's
 //!   presentations, each as a card with its first slide, and the editor's
-//!   ⋯ menu (`PresentationMenu`) on hovering or right-clicking it.
+//!   ⋯ menu (`DocMenu`) on hovering or right-clicking it.
 //! - `/boards/<id>/presentations/<presentation>` (`PresentationPage`,
 //!   here): one, in the editor (`editor.rs`), which keeps it on the device
 //!   as it goes (`device_docs`) and takes in what others change at the
@@ -18,23 +18,24 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader,
-    folders::{self, FolderBar, MoveTo},
+    doc_space::{
+        DocCard, DocMenu, DocPageMissing, DocTitle, DocTrashed, ErrorBanner, NewButton, SpaceHead, back_to_space,
+        create_doc, rename_doc, use_space_docs,
+    },
+    folders::FolderBar,
     page::SpaceCrumb,
     pages_space::when_edited,
-    space::SpaceIcon,
-    space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation, NotHere,
-        SaveStatusBadge, TitleField, ago,
+        EmptyState, ErrorLine, Loading, Mutation, SaveStatusBadge, TitleField, ago,
         icon::{self, Icon},
         item_links::use_slides_links,
-        open_menu, use_mutation,
+        use_mutation,
     },
-    device_docs::{DeviceDocs, DocHere, SaveLine, use_device_doc, use_device_docs, use_doc_meta},
+    device_docs::{DocHere, SaveLine, use_device_doc, use_device_docs, use_doc_meta},
     keyed,
     shell::use_me,
     sleep,
@@ -81,6 +82,9 @@ fn use_live(board: Uuid) -> Signal<Vec<LiveSession>> {
     live
 }
 
+/// What a presentation's ⋯ says it holds.
+const MENU_LABEL: &str = "Rename, duplicate and more";
+
 /// `/boards/<id>/s/<space>` for a slide space: its presentations, in
 /// `folder` if one's open.
 #[component]
@@ -91,47 +95,29 @@ pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
     // Adding one; also what goes wrong in the ⋯ menus.
     let adding = use_mutation();
     let can_edit = ctx.can_in(space_id, Permission::Edit);
-    let board_name = ctx.board.read().name.clone();
     let live = use_live(board);
-
     // As they are on this device.
     let docs = use_device_docs();
-    let listed = docs.listed(board);
-    let mut presentations: Vec<DocMeta> = docs
-        .metas(board)
-        .into_iter()
-        .filter(|meta| meta.space == space_id && meta.kind == PRESENTATION.name() && meta.trashed_at.is_none())
-        .collect();
-    presentations.sort_by_key(|meta| meta.position);
-    let any = !presentations.is_empty();
-    presentations.retain(|meta| meta.parent == folder);
+    let presentations = use_space_docs(space_id, &PRESENTATION, folder);
 
-    let add = move || {
+    let add = move |_: MouseEvent| {
         let file = PresentationFile { title: "Untitled presentation".into(), doc: SlideDoc::starter() };
-        let made = serde_json::to_value(file)
-            .map_err(|err| err.to_string())
-            .and_then(|value| docs.create(board, space_id, folder, &PRESENTATION, &value));
-        match made {
+        match create_doc(docs, board, space_id, folder, &PRESENTATION, &file) {
             Ok(presentation) => {
                 navigator().push(Route::PresentationPage { id: board, presentation });
             }
             Err(err) => adding.fail(format!("Couldn't add a presentation: {err}")),
         }
     };
-    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
 
-    let body = if !listed {
+    let body = if !presentations.listed {
         rsx! { Loading {} }
-    } else if !any && bare {
+    } else if presentations.empty {
         rsx! {
             EmptyState { icon: icon::SLIDES, title: "No presentations yet",
                 action: rsx! {
                     if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button",
-                            onclick: move |_| add(),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "New presentation"
-                        }
+                        NewButton { label: "New presentation", onclick: add }
                     }
                 },
                 "Make slide decks together: pick a layout for each slide and write it in Markdown. "
@@ -142,7 +128,7 @@ pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
         rsx! {
             FolderBar { space: space.clone(), folder, onerror: move |err| adding.fail(err) }
             div { class: "sl-cards",
-                for presentation in presentations {
+                for presentation in presentations.here {
                     PresentationCard {
                         key: "{presentation.id}",
                         live: live.read().iter().find(|session| session.presentation == presentation.id).cloned(),
@@ -156,20 +142,12 @@ pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
     };
 
     rsx! {
-        document::Title { "{space.title} · {board_name} · SandHouse" }
-        PaneHeader {
+        SpaceHead { space: space.clone(), errors: adding,
             actions: rsx! {
-                SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button",
-                        onclick: move |_| add(),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New presentation"
-                    }
+                    NewButton { label: "New presentation", onclick: add }
                 }
             },
-            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
-            span { "{space.title}" }
         }
         div { class: "bw-scroll",
             ErrorLine { error: adding.error(), class: "feed-note feed-error" }
@@ -178,8 +156,8 @@ pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
     }
 }
 
-/// A presentation in the space's list, with its ⋯ (`PresentationMenu`) in
-/// the corner on hovering it, and on right-clicking it. Renaming it there
+/// A presentation in the space's list, with its ⋯ (`DocMenu`) in the
+/// corner on hovering it, and on right-clicking it. Renaming it there
 /// turns its title into a box to type in; trashing it reloads the list
 /// (`on_change`). What goes wrong goes to `errors`.
 #[component]
@@ -202,155 +180,66 @@ fn PresentationCard(
     let slides = if presentation.size == 1 { "1 slide".to_owned() } else { format!("{} slides", presentation.size) };
     let theme = file.as_ref().map(|file| file.doc.theme).unwrap_or_default();
     let first = file.and_then(|file| file.doc.slides.into_iter().next());
-    let inside = rsx! {
-        div { class: "sl-card-thumb",
-            match first {
-                Some(slide) => rsx! { SlideView { slide, theme } },
-                None => rsx! { div { class: "sl-card-empty", "No slides" } },
-            }
-            if let Some(live) = &live {
-                span { class: "sl-live-badge", title: "{live.presenter.display_name()} is presenting it",
-                    Icon { paths: icon::LIVE, size: 12 }
-                    "Live"
-                }
-            }
-        }
-        div { class: "sl-card-text",
-            if renaming() {
-                TitleField {
-                    title: title.clone(),
-                    label: "Presentation title",
-                    max: MAX_TITLE,
-                    class: "sl-title-input",
-                    on_done: move |next: Option<String>| {
-                        renaming.set(false);
-                        if let Some(next) = next {
-                            save_title(docs, board, id, next, errors);
-                        }
-                    },
-                }
-            } else {
-                span { class: "sl-card-title", "{title}" }
-            }
-            span { class: "sl-card-meta",
-                "{slides} · Edited {edited}"
-                if let Some(by) = by { " by {by}" }
-            }
-        }
-    };
     rsx! {
-        div {
-            class: "item-card",
-            oncontextmenu: move |event| {
-                event.prevent_default();
-                open_menu(&menu_id("card", id));
+        DocCard {
+            doc: id,
+            route: Route::PresentationPage { id: board, presentation: id },
+            class: "card sl-card",
+            renaming: renaming(),
+            inside: rsx! {
+                div { class: "sl-card-thumb",
+                    match first {
+                        Some(slide) => rsx! { SlideView { slide, theme } },
+                        None => rsx! { div { class: "sl-card-empty", "No slides" } },
+                    }
+                    if let Some(live) = &live {
+                        span { class: "sl-live-badge", title: "{live.presenter.display_name()} is presenting it",
+                            Icon { paths: icon::LIVE, size: 12 }
+                            "Live"
+                        }
+                    }
+                }
+                div { class: "sl-card-text",
+                    if renaming() {
+                        TitleField {
+                            title: title.clone(),
+                            label: "Presentation title",
+                            max: MAX_TITLE,
+                            class: "sl-title-input",
+                            on_done: move |next: Option<String>| {
+                                renaming.set(false);
+                                if let Some(next) = next {
+                                    rename_doc(docs, board, id, next, errors);
+                                }
+                            },
+                        }
+                    } else {
+                        span { class: "sl-card-title", "{title}" }
+                    }
+                    span { class: "sl-card-meta",
+                        "{slides} · Edited {edited}"
+                        if let Some(by) = by { " by {by}" }
+                    }
+                }
             },
-            if renaming() {
-                div { class: "card sl-card", {inside} }
-            } else {
-                Link { class: "card sl-card", to: Route::PresentationPage { id: board, presentation: id }, {inside} }
-            }
-            span { class: "page-actions item-card-actions",
-                PresentationMenu {
-                    board,
-                    presentation: id,
+            menu: rsx! {
+                DocMenu {
+                    doc: id,
                     space: presentation.space,
                     parent: presentation.parent,
-                    title,
+                    title: title.clone(),
+                    route: Route::PresentationPage { id: board, presentation: id },
                     place: "card",
+                    label: MENU_LABEL,
+                    on_duplicated: move |copy| {
+                        navigator().push(Route::PresentationPage { id: board, presentation: copy });
+                    },
                     menu: errors,
                     on_rename: move |_| renaming.set(true),
                     on_trashed: move |_| on_change.call(()),
                 }
-            }
+            },
         }
-    }
-}
-
-/// Which `PresentationMenu` is whose: `place` tells the editor's from a
-/// card's.
-fn menu_id(place: &str, presentation: Uuid) -> String {
-    format!("presentation-{place}-{presentation}")
-}
-
-/// A presentation's ⋯: rename, duplicate, copy link, move to the trash.
-/// The same in the editor's header and on its card in the space's list.
-/// Renaming is up to where it is (`on_rename`, then `TitleField`), as is
-/// what follows trashing or moving it (`on_trashed`); duplicating opens
-/// the copy. Calls run on `menu`, and fail into its error.
-#[component]
-fn PresentationMenu(
-    board: Uuid,
-    presentation: Uuid,
-    space: Uuid,
-    /// The folder it's in, for moving it from a card.
-    #[props(default)]
-    parent: Option<Uuid>,
-    title: String,
-    place: &'static str,
-    #[props(default)] trashed: bool,
-    menu: Mutation,
-    on_rename: EventHandler<()>,
-    on_trashed: EventHandler<()>,
-) -> Element {
-    let ctx = use_board();
-    let docs = use_device_docs();
-    let can_edit = ctx.can_in(space, Permission::Edit) && !trashed && ctx.space(space).is_some();
-    let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
-
-    let on_duplicate = move |_| {
-        menu.run_as("duplicate it", docs.duplicate(board, presentation, None), move |copy| {
-            navigator().push(Route::PresentationPage { id: board, presentation: copy });
-        });
-    };
-    let on_trash = move |_| {
-        docs.trash(board, presentation, true);
-        on_trashed.call(());
-    };
-
-    rsx! {
-        Dropdown {
-            id: menu_id(place, presentation),
-            class: "page-action",
-            label: format!("Rename, duplicate and more: {title}"),
-            align_end: true,
-            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-            // Not in its own header, where it's open already. Trashing
-            // brings its own line.
-            if place != "head" {
-                DropdownNewTab { to: Route::PresentationPage { id: board, presentation } }
-                if can_edit {
-                    DropdownSeparator {}
-                }
-            }
-            if can_edit {
-                DropdownAction { onclick: move |_| on_rename.call(()),
-                    Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Rename" }
-                }
-                DropdownAction { onclick: on_duplicate,
-                    Icon { paths: icon::COPY, size: 16 }
-                    span { class: "dropdown-item-text", "Duplicate" }
-                }
-            }
-            if can_edit && place == "card" {
-                MoveTo { space, doc: presentation, parent, on_moved: move |_| on_trashed.call(()) }
-            }
-            if can_delete {
-                DropdownSeparator {}
-                DropdownAction { danger: true, onclick: on_trash,
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Move to trash" }
-                }
-            }
-        }
-    }
-}
-
-/// Gives a presentation a new title, failing into `menu`'s error.
-fn save_title(docs: DeviceDocs, board: Uuid, presentation: Uuid, next: String, menu: Mutation) {
-    if let Err(err) = docs.change::<PresentationFile, _>(board, presentation, |file| file.title = next) {
-        menu.fail(format!("Couldn't rename it: {err}"));
     }
 }
 
@@ -363,8 +252,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let docs = use_device_docs();
     let here = use_doc_meta(id, presentation);
     let status = use_signal(SaveLine::default);
-    // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
-    // the banner.
+    // The ⋯ menu's duplicate, and the rest; they fail into the banner.
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
     let live = use_live(id);
@@ -374,27 +262,13 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     use_slides_links(id, presentation, false, doc.as_ref());
 
     let found = match here {
-        DocHere::Waiting => {
-            return rsx! {
-                PaneHeader { span { "Presentation" } }
-                div { class: "bw-scroll", Loading {} }
-            };
-        }
         DocHere::Here(found) if found.kind == PRESENTATION.name() => found,
-        DocHere::Here(_) | DocHere::Gone => {
-            return rsx! {
-                PaneHeader { span { "Presentation" } }
-                div { class: "bw-scroll",
-                    NotHere { icon: icon::SLIDES, noun: "presentation", back: Route::BoardPage { id },
-                        hint: "It may have been deleted, or moved somewhere you can't see."
-                    }
-                }
-            };
+        here => {
+            let gone = !matches!(here, DocHere::Waiting);
+            return rsx! { DocPageMissing { heading: "Presentation", noun: "presentation", icon: icon::SLIDES, gone } };
         }
     };
-    let trashed = found.trashed_at.is_some();
-    let space_live = ctx.space(found.space).is_some();
-    let can_edit = ctx.can_in(found.space, Permission::Edit) && !trashed && space_live;
+    let can_edit = ctx.can_change(&found);
     let can_delete = ctx.can_in(found.space, Permission::Delete);
     let title = found.title.clone();
     let presentation_id = presentation;
@@ -406,58 +280,42 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         .find(|session| session.presentation == presentation_id && Some(session.presenter.id) != me)
         .cloned();
 
-    let on_restore = move |_| docs.trash(id, presentation_id, false);
     rsx! {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
                 SaveStatusBadge { line: status(), class: "sl-status" }
-                PresentationMenu {
-                    board: id,
-                    presentation: presentation_id,
+                DocMenu {
+                    doc: presentation_id,
                     space: space_id,
                     title: title.clone(),
+                    route: Route::PresentationPage { id, presentation: presentation_id },
                     place: "head",
-                    trashed,
+                    trashed: found.trashed_at.is_some(),
+                    label: MENU_LABEL,
+                    on_duplicated: move |copy| {
+                        navigator().push(Route::PresentationPage { id, presentation: copy });
+                    },
                     menu,
                     on_rename: move |_| renaming.set(true),
-                    on_trashed: move |_| {
-                        let to = match ctx.space(space_id) {
-                            Some(space) => super::space::space_route(&space),
-                            None => Route::BoardPage { id },
-                        };
-                        navigator().push(to);
-                    },
+                    on_trashed: move |_| back_to_space(ctx, space_id),
                 }
             },
             SpaceCrumb { space: space_id }
             span { class: "wk-crumb-sep", "/" }
-            if renaming() {
-                TitleField {
-                    title: title.clone(),
-                    label: "Presentation title",
-                    max: MAX_TITLE,
-                    class: "sl-title-input",
-                    on_done: move |next: Option<String>| {
-                        renaming.set(false);
-                        if let Some(next) = next {
-                            save_title(docs, id, presentation_id, next, menu);
-                        }
-                    },
-                }
-            } else if can_edit {
-                button { class: "sl-title-button", r#type: "button", title: "Rename", onclick: move |_| renaming.set(true), "{title}" }
-            } else {
-                span { class: "sl-title-button", "{title}" }
+            DocTitle {
+                title: title.clone(),
+                label: "Presentation title",
+                max: MAX_TITLE,
+                can_edit,
+                renaming,
+                class: "sl-title-button",
+                input_class: "sl-title-input",
+                on_rename: move |next| rename_doc(docs, id, presentation_id, next, menu),
             }
         }
-        if trashed {
-            div { class: "sl-banner",
-                span { "This presentation is in the trash. Put it back to change it." }
-                if can_delete {
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: on_restore, "Put it back" }
-                }
-            }
+        if let Some(at) = found.trashed_at {
+            DocTrashed { board: id, doc: presentation_id, at, can_delete, noun: "presentation", delete_prompt: "Delete it and its slides for good?" }
         }
         if let Some(session) = presenting {
             div { class: "sl-banner sl-banner-live",
@@ -472,12 +330,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
                 }
             }
         }
-        if let Some(err) = menu.error() {
-            div { class: "sl-banner sl-banner-error", role: "alert",
-                span { "{err}" }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| menu.clear(), "Dismiss" }
-            }
-        }
+        ErrorBanner { mutation: menu, class: "sl-banner sl-banner-error" }
         // Keyed by whether it can be changed too, so the editor starts over
         // once it's out of the trash.
         {keyed(rsx! { SlidesEditor { key: "{presentation_id}-{can_edit}", board: id, presentation: presentation_id, can_edit, status_out: status } })}
