@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::text::Invalid;
 use crate::{
     space::SpaceKind,
     space_doc::{DocError, Field, Kind, Shape, parse_as},
@@ -26,10 +27,10 @@ pub struct FolderFile {
 }
 
 /// A trimmed name, or why it won't do.
-pub fn validate_title(title: &str) -> Result<(), String> {
+pub fn validate_title(title: &str) -> Result<(), Invalid> {
     match title.chars().count() {
         0 => Err("give the folder a name".into()),
-        n if n > MAX_TITLE => Err(format!("folder names are at most {MAX_TITLE} characters")),
+        n if n > MAX_TITLE => Err(Invalid(format!("folder names are at most {MAX_TITLE} characters"))),
         _ => Ok(()),
     }
 }

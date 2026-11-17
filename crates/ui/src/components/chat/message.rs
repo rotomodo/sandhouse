@@ -79,7 +79,7 @@ impl MessageList {
         if on {
             let room = self.list.peek().iter().find(|seen| seen.id == message).map(|seen| seen.check_reaction(&emoji));
             if let Some(Err(err)) = room {
-                return self.failed(err);
+                return self.failed(err.0);
             }
         }
         self.update(message, |found| found.set_reaction(&emoji, me, on));
@@ -133,7 +133,7 @@ impl MessageList {
             return;
         };
         if let Err(err) = ChannelMessage::validate(&body, before.files.len()) {
-            return self.failed(err);
+            return self.failed(err.0);
         }
         self.update(message, |found| {
             found.body = body.clone();

@@ -30,6 +30,8 @@ impl fmt::Display for BadChange {
     }
 }
 
+impl std::error::Error for BadChange {}
+
 /// Text as editors keep it: `\n` line ends only.
 pub fn normalize(text: &str) -> Cow<'_, str> {
     if text.contains('\r') { Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n")) } else { Cow::Borrowed(text) }

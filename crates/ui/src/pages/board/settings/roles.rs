@@ -286,7 +286,7 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
             if is_custom {
                 input.normalize();
                 if let Err(err) = input.validate() {
-                    saving.fail(capitalized(&err));
+                    saving.fail(capitalized(&err.0));
                     return;
                 }
             }

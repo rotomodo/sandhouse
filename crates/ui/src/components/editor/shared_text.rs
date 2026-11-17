@@ -201,7 +201,9 @@ impl SharedText {
         }
         let kind = of.kind();
         let typed = self.docs.edit(self.board, of.doc(), |doc| {
-            sync.write().as_mut().map(|sync| sync.typed(doc, rev, &changes, |text| kind.fits(text)))
+            sync.write()
+                .as_mut()
+                .map(|sync| sync.typed(doc, rev, &changes, |text| kind.fits(text).map_err(String::from)))
         });
         match typed.flatten() {
             Some(Ok(offer)) => {

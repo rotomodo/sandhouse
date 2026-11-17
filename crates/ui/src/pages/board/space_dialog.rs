@@ -172,7 +172,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                 name = default_title(kind());
             }
             if let Err(err) = Space::validate_title(&name) {
-                error.set(Some(capitalized(&err)));
+                error.set(Some(capitalized(&err.0)));
                 return;
             }
             // One call either way, so a failure leaves nothing half

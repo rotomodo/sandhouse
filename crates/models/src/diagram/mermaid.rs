@@ -12,10 +12,11 @@ use super::{
     DiagramDoc, Edge, End, Head, LineWidth, MAX_EDGES, MAX_SHAPES, MAX_TEXT, Routing, Shape, ShapeKind,
     layout::{Flow, arrange},
 };
+use crate::text::Invalid;
 
 /// A flowchart as a drawing, with its top left at the origin; or why it
 /// can't be one.
-pub fn from_mermaid(source: &str) -> Result<DiagramDoc, String> {
+pub fn from_mermaid(source: &str) -> Result<DiagramDoc, Invalid> {
     let mut lines = statements(source);
     let first = lines.next().ok_or("there's nothing to bring in")?;
     let mut words = first.split_whitespace();
@@ -121,7 +122,7 @@ struct Link {
 impl Chart {
     /// Takes in one statement: nodes, and links between them. Returns the
     /// Mermaid ids it named, for the subgraph it's in.
-    fn statement(&mut self, line: &str) -> Result<Vec<String>, String> {
+    fn statement(&mut self, line: &str) -> Result<Vec<String>, Invalid> {
         let mut rest = line.trim();
         let mut named = Vec::new();
         let mut previous: Vec<String> = Vec::new();

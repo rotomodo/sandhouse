@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{ActionError, ActionResult, Actor, Found, Need, Via, invalid};
+use super::{ActionError, ActionResult, Actor, Found, Need, Via};
 use crate::db;
 use models::{
     board::{Access, Permission},
@@ -24,7 +24,7 @@ pub async fn create(actor: &Actor<'_>, board: Uuid, input: MeetingInput) -> Acti
     actor.require_verified()?;
     actor.board(board, Need::Write(Permission::Meetings)).await?;
     let input = input.cleaned();
-    input.validate_new(Utc::now()).map_err(invalid)?;
+    input.validate_new(Utc::now())?;
     ensure_time_zone(actor, &input.time_zone).await?;
     db::meetings::create(&actor.state.db, board, actor.user, &input).await?.ok_or_else(not_a_voice_channel)
 }
@@ -33,7 +33,7 @@ pub async fn create(actor: &Actor<'_>, board: Uuid, input: MeetingInput) -> Acti
 pub async fn update(actor: &Actor<'_>, board: Uuid, meeting: Uuid, input: MeetingInput) -> ActionResult<()> {
     actor.board(board, Need::Write(Permission::Meetings)).await?;
     let input = input.cleaned();
-    input.validate().map_err(invalid)?;
+    input.validate()?;
     ensure_time_zone(actor, &input.time_zone).await?;
     find(actor, board, meeting).await?;
     db::meetings::update(&actor.state.db, board, meeting, &input).await?.ok_or_else(not_a_voice_channel)

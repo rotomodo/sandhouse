@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
+use crate::text::Invalid;
 
 /// Limits on what one compile may send, checked by the service (and worth
 /// checking before sending).
@@ -42,8 +43,8 @@ pub const MAX_REFS: usize = 5000;
 /// between folders, no `..`, no hidden or empty parts, and only letters,
 /// digits, spaces and `- _ . +` (no parentheses, which would confuse
 /// reading TeX's log). The LaTeX service checks the same.
-pub fn check_path(path: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("`{path}` can't be a file name: {why}"));
+pub fn check_path(path: &str) -> Result<(), Invalid> {
+    let bad = |why: &str| Err(Invalid(format!("`{path}` can't be a file name: {why}")));
     if path.is_empty() || path.len() > MAX_PATH {
         return bad(&format!("it should be 1 to {MAX_PATH} characters"));
     }
@@ -251,7 +252,7 @@ pub struct LatexDoc {
 }
 
 impl LatexDoc {
-    pub fn validate_title(title: &str) -> Result<(), String> {
+    pub fn validate_title(title: &str) -> Result<(), Invalid> {
         crate::space::check_title(title, MAX_TITLE)
     }
 
@@ -554,7 +555,7 @@ impl crate::space_doc::Kind for LatexKind {
             project.title = project.title.trim().to_owned();
             LatexDoc::validate_title(&project.title)?;
             if project.files.len() > MAX_FILES {
-                return Err(format!("a document has at most {MAX_FILES} files"));
+                return Err(Invalid(format!("a document has at most {MAX_FILES} files")));
             }
             let mut paths = std::collections::HashSet::new();
             let mut ids = std::collections::HashSet::new();
@@ -562,23 +563,23 @@ impl crate::space_doc::Kind for LatexKind {
                 file.path = clean_path(&file.path);
                 check_path(&file.path)?;
                 if !is_text_path(&file.path) {
-                    return Err(format!("`{}` isn't a text file: upload it instead", file.path));
+                    return Err(Invalid(format!("`{}` isn't a text file: upload it instead", file.path)));
                 }
                 if file.body.len() > MAX_TEXT_FILE {
-                    return Err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024));
+                    return Err(Invalid(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024)));
                 }
                 if !paths.insert(file.path.to_lowercase()) {
-                    return Err(format!("two files are called `{}`", file.path));
+                    return Err(Invalid(format!("two files are called `{}`", file.path)));
                 }
                 let name = if file.id.trim().is_empty() { format!("file {i} {}", file.path) } else { file.id.clone() };
                 file.id = object_uuid(name.trim()).to_string();
                 if !ids.insert(file.id.clone()) {
-                    return Err(format!("two files have the id {}", file.id));
+                    return Err(Invalid(format!("two files have the id {}", file.id)));
                 }
             }
             project.main = clean_path(&project.main);
             if !project.files.is_empty() && project.text(&project.main).is_none() {
-                return Err(format!("there's no file `{}` to compile", project.main));
+                return Err(Invalid(format!("there's no file `{}` to compile", project.main)));
             }
             Ok(())
         })

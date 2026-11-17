@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use super::space_doc::{Field, Shape as DocShape};
 use super::{item::ItemRef, merge, slug::slug_enum};
+use crate::text::Invalid;
 
 mod drawio;
 mod file;
@@ -766,12 +767,12 @@ impl DiagramDoc {
 
     /// Checks a diagram before it's saved. The browser and the server both
     /// run it.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.shapes.len() > MAX_SHAPES {
-            return Err(format!("a diagram holds at most {MAX_SHAPES} shapes"));
+            return Err(Invalid(format!("a diagram holds at most {MAX_SHAPES} shapes")));
         }
         if self.edges.len() > MAX_EDGES {
-            return Err(format!("a diagram holds at most {MAX_EDGES} arrows"));
+            return Err(Invalid(format!("a diagram holds at most {MAX_EDGES} arrows")));
         }
         let mut ids = HashSet::new();
         let coord = |v: f64| v.is_finite() && v.abs() <= MAX_COORD;
@@ -787,7 +788,7 @@ impl DiagramDoc {
                 return Err("a shape is turned too far".into());
             }
             if shape.text.chars().count() > MAX_TEXT {
-                return Err(format!("a shape's text is at most {MAX_TEXT} characters"));
+                return Err(Invalid(format!("a shape's text is at most {MAX_TEXT} characters")));
             }
             check_color(shape.fill.as_deref())?;
             check_color(shape.stroke.as_deref())?;
@@ -819,13 +820,13 @@ impl DiagramDoc {
                 return Err("an arrow is bent out of bounds".into());
             }
             if edge.points.len() > MAX_POINTS {
-                return Err(format!("an arrow bends at most {MAX_POINTS} times"));
+                return Err(Invalid(format!("an arrow bends at most {MAX_POINTS} times")));
             }
             if edge.points.iter().any(|(x, y)| !coord(*x) || !coord(*y)) {
                 return Err("an arrow is out of bounds".into());
             }
             if edge.label.chars().count() > MAX_TEXT {
-                return Err(format!("an arrow's label is at most {MAX_TEXT} characters"));
+                return Err(Invalid(format!("an arrow's label is at most {MAX_TEXT} characters")));
             }
             check_color(edge.stroke.as_deref())?;
         }
@@ -860,7 +861,7 @@ impl DiagramDoc {
 }
 
 /// `#rrggbb`, or none.
-fn check_color(color: Option<&str>) -> Result<(), String> {
+fn check_color(color: Option<&str>) -> Result<(), Invalid> {
     match color {
         None => Ok(()),
         Some(color) if is_color(color) => Ok(()),
@@ -873,7 +874,7 @@ pub fn is_color(color: &str) -> bool {
 }
 
 /// A shape's link: to something on SandHouse (`item:…`), or a web page.
-pub fn check_link(link: &str) -> Result<(), String> {
+pub fn check_link(link: &str) -> Result<(), Invalid> {
     if link.len() > MAX_ADDRESS {
         return Err("a link is too long".into());
     }
@@ -893,7 +894,7 @@ pub fn is_web_address(link: &str) -> bool {
 }
 
 /// A picture's address: one of the board's (`/api/…`), or a web address.
-fn check_picture(src: &str) -> Result<(), String> {
+fn check_picture(src: &str) -> Result<(), Invalid> {
     if src.len() > MAX_ADDRESS {
         return Err("a picture's address is too long".into());
     }
@@ -911,7 +912,7 @@ pub struct Cursor {
 
 impl Cursor {
     /// A pointer anywhere on the canvas.
-    pub fn validate(x: f64, y: f64) -> Result<(), String> {
+    pub fn validate(x: f64, y: f64) -> Result<(), Invalid> {
         if x.is_finite() && y.is_finite() && x.abs() <= MAX_COORD && y.abs() <= MAX_COORD {
             Ok(())
         } else {
@@ -926,7 +927,7 @@ pub const CURSOR_EVERY_MS: u32 = 200;
 pub const CURSOR_SECS: i64 = 30;
 
 /// A trimmed title, or why it won't do.
-pub fn validate_title(title: &str) -> Result<(), String> {
+pub fn validate_title(title: &str) -> Result<(), Invalid> {
     crate::space::check_title(title, MAX_TITLE)
 }
 

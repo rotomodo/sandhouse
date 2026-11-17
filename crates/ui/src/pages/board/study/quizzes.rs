@@ -417,11 +417,13 @@ fn ImportQuiz(deck: Deck, on_imported: EventHandler<()>, on_cancel: EventHandler
     let ready = match &parsed {
         Ok(quiz) => format!("“{}”: {} ready to import", quiz.title, plural(quiz.questions.len() as i64, "question")),
         Err(_) if pasted().trim().is_empty() => String::new(),
-        Err(err) => capitalized(err),
+        Err(err) => capitalized(&err.0),
     };
     let submit = move |event: FormEvent| {
         event.prevent_default();
-        let added = parse_quiz(&pasted(), IMPORTED_QUIZ_TITLE).and_then(|quiz| add_quiz(docs, board, &deck, quiz));
+        let added = parse_quiz(&pasted(), IMPORTED_QUIZ_TITLE)
+            .map_err(String::from)
+            .and_then(|quiz| add_quiz(docs, board, &deck, quiz));
         match added {
             Ok(_) => on_imported.call(()),
             Err(err) => importing.fail(capitalized(&err)),

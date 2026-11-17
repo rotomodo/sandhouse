@@ -12,7 +12,7 @@ use models::{
 use backend::{
     auth::session::{CurrentUser, MaybeUser},
     db,
-    error::{OrInternal, bad_request},
+    error::OrInternal,
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -23,7 +23,7 @@ use axum::Extension;
 #[post("/api/match-card", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_match_card(mut card: MatchProfile) -> Result<(), HttpError> {
     card.normalize();
-    card.validate().map_err(bad_request)?;
+    card.validate()?;
     db::match_profiles::save(&state.db, user.0.id, &card).await.or_internal()
 }
 
@@ -50,7 +50,7 @@ pub async fn my_match_filters() -> Result<(MatchFilters, bool), HttpError> {
 /// people" switch, without touching the rest of the profile.
 #[post("/api/match-filters", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_match_filters(filters: MatchFilters, open_to_partner: bool) -> Result<(), HttpError> {
-    filters.validate().map_err(bad_request)?;
+    filters.validate()?;
     db::match_profiles::save_filters(&state.db, user.0.id, &filters, open_to_partner).await.or_internal()
 }
 

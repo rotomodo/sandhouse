@@ -13,7 +13,7 @@ use axum_extra::extract::CookieJar;
 use backend::{
     auth::session::{self, CurrentUser, SESSION_COOKIE},
     db,
-    error::{OrInternal, bad_request},
+    error::OrInternal,
     push,
     state::AppState,
 };
@@ -31,7 +31,7 @@ const RECENT_MINUTES: i32 = 10;
 #[post("/api/push/devices", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
 pub async fn register_device(token: String, sandbox: bool) -> Result<(), HttpError> {
     let token = normalize_device_token(&token);
-    validate_device_token(&token).map_err(bad_request)?;
+    validate_device_token(&token)?;
     // CurrentUser already found this cookie's session, so it's there.
     let session = jar.get(SESSION_COOKIE).map(|c| session::hash_token(c.value())).unwrap_or_default();
     db::push::register_device(&state.db, &token, user.0.id, &session, sandbox).await.or_internal()

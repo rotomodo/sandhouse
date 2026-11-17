@@ -3,7 +3,7 @@
 
 use uuid::Uuid;
 
-use super::{ActionResult, Actor, Need, invalid};
+use super::{ActionResult, Actor, Need};
 use crate::db::{self, spaces::Holder};
 use models::diagram::Cursor;
 
@@ -11,7 +11,7 @@ use models::diagram::Cursor;
 /// there (`Topic::DiagramCursors`).
 pub async fn point(actor: &Actor<'_>, board: Uuid, diagram: Uuid, x: f64, y: f64) -> ActionResult<()> {
     actor.within(board, Holder::Diagram(diagram), Need::Read).await?;
-    Cursor::validate(x, y).map_err(invalid)?;
+    Cursor::validate(x, y)?;
     Ok(db::diagrams::point(&actor.state.db, diagram, actor.user, x, y).await?)
 }
 

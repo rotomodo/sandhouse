@@ -87,10 +87,10 @@ pub trait Kind: Sync {
 /// is what's saved.
 pub fn parse_as<T: Serialize + DeserializeOwned>(
     value: Value,
-    check: impl FnOnce(&mut T) -> Result<(), String>,
+    check: impl FnOnce(&mut T) -> Result<(), DocError>,
 ) -> Result<Value, DocError> {
     let mut typed: T = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-    check(&mut typed).map_err(DocError)?;
+    check(&mut typed)?;
     serde_json::to_value(&typed).map_err(|e| err(e.to_string()))
 }
 

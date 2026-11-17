@@ -10,6 +10,11 @@ publish = false
 # and never depends on the UI (the app passes in what it needs from the
 # router; see `state::Site`).
 
+[features]
+# Server functions' errors and uploads (src/server_fns.rs): `api` turns it
+# on, and the worker builds without it.
+dioxus = ["dep:dioxus", "models/dioxus"]
+
 [dependencies]
 models = { package = "ant-models", path = "../models", features = ["server"] }
 loro.workspace = true
@@ -23,8 +28,7 @@ cookie.workspace = true
 base64.workspace = true
 biblatex.workspace = true
 chrono.workspace = true
-# Only for server functions' errors and uploads (src/server_fns.rs): `api`
-# turns it on, and the worker builds without it.
+# Only with the `dioxus` feature.
 dioxus = { workspace = true, features = ["fullstack", "server"], optional = true }
 futures-util.workspace = true
 image.workspace = true

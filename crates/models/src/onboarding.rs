@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::Invalid;
 
 use super::{
     matching::MatchProfile,
@@ -63,7 +64,7 @@ impl StartInput {
         self.username = self.username.trim().to_owned();
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         match self.username() {
             Some(username) => User::validate_username(username),
             None => Ok(()),
@@ -77,15 +78,15 @@ impl StartInput {
 }
 
 /// The profile's last screen: a few lines about them, for their bio.
-pub fn validate_bio(bio: &str) -> Result<(), String> {
+pub fn validate_bio(bio: &str) -> Result<(), Invalid> {
     if bio.chars().count() > ProfileInput::MAX_BIO {
-        return Err(format!("your bio is too long (at most {} characters)", ProfileInput::MAX_BIO));
+        return Err(Invalid(format!("your bio is too long (at most {} characters)", ProfileInput::MAX_BIO)));
     }
     check_text(bio, "bio")
 }
 
 /// A bio as typed, trimmed, if `validate_bio` takes it.
-pub fn clean_bio(bio: &str) -> Result<&str, String> {
+pub fn clean_bio(bio: &str) -> Result<&str, Invalid> {
     let bio = bio.trim();
     validate_bio(bio)?;
     Ok(bio)

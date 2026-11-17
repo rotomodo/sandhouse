@@ -17,7 +17,7 @@ use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -70,7 +70,7 @@ pub async fn finish_quiz(
     total: i16,
 ) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
-    validate_score(quiz.is_some(), correct, total).map_err(bad_request)?;
+    validate_score(quiz.is_some(), correct, total)?;
     db::study::record_quiz(&state.db, board, deck, user.0.id, quiz, correct, total)
         .await
         .found_or("this deck or quiz has been moved to the trash or deleted")

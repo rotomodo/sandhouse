@@ -255,7 +255,7 @@ fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>
             expires_in_days: *expiry.peek(),
         };
         if let Err(err) = input.validate() {
-            make.fail(capitalized(&err));
+            make.fail(capitalized(&err.0));
             return;
         }
         make.clear();

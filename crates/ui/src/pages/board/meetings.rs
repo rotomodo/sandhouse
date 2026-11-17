@@ -558,7 +558,7 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
                 Some(_) => input.validate(),
             };
             let result = match checked {
-                Err(err) => Err(err),
+                Err(err) => Err(err.0),
                 Ok(()) => match editing {
                     None => api::meetings::create_meeting(board, input).await.map(|_| ()),
                     Some(meeting) => api::meetings::update_meeting(board, meeting, input).await,

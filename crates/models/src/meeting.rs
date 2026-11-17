@@ -15,6 +15,7 @@ use super::{
     slug::slug_enum,
     user::PublicUser,
 };
+use crate::text::Invalid;
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_NOTES: usize = 2000;
@@ -142,18 +143,18 @@ impl MeetingInput {
     }
 
     /// Checks a cleaned input; errors read as lowercase phrases.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.title.is_empty() {
             return Err("give the meeting a title".into());
         }
         if self.title.chars().count() > MAX_TITLE {
-            return Err(format!("keep the title to {MAX_TITLE} characters"));
+            return Err(Invalid(format!("keep the title to {MAX_TITLE} characters")));
         }
         if self.notes.chars().count() > MAX_NOTES {
-            return Err(format!("keep the notes to {MAX_NOTES} characters"));
+            return Err(Invalid(format!("keep the notes to {MAX_NOTES} characters")));
         }
         if !(MIN_DURATION..=MAX_DURATION).contains(&self.duration_minutes) {
-            return Err(format!("a meeting runs from {MIN_DURATION} minutes to {} hours", MAX_DURATION / 60));
+            return Err(Invalid(format!("a meeting runs from {MIN_DURATION} minutes to {} hours", MAX_DURATION / 60)));
         }
         let tz_ok = !self.time_zone.is_empty()
             && self.time_zone.len() <= 64
@@ -171,7 +172,7 @@ impl MeetingInput {
     }
 
     /// `validate`, and for a new meeting, that it isn't over already.
-    pub fn validate_new(&self, now: DateTime<Utc>) -> Result<(), String> {
+    pub fn validate_new(&self, now: DateTime<Utc>) -> Result<(), Invalid> {
         self.validate()?;
         if self.starts_at + Duration::minutes(self.duration_minutes.into()) <= now {
             return Err("that time has passed".into());

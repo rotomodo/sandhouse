@@ -19,7 +19,6 @@
 //! The same code runs in the browser, the apps and the server.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -110,17 +109,10 @@ impl Shape {
     }
 }
 
-/// Why a document, a write or an edit was refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DocError(pub String);
-
-impl fmt::Display for DocError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for DocError {}
+/// Why a document, a write or an edit was refused: the same as any other
+/// input that won't do, so a kind's checks answer with its `validate`'s
+/// errors as they are.
+pub use crate::text::Invalid as DocError;
 
 impl From<LoroError> for DocError {
     fn from(err: LoroError) -> Self {

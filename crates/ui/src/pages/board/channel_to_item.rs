@@ -72,7 +72,7 @@ fn ToWorkItemForm(channel: Channel, message: ChannelMessage) -> Element {
         };
         let input = WorkItemInput { title: title.peek().clone(), ..input.peek().clone() }.trimmed();
         if let Err(err) = input.validate() {
-            saving.fail(capitalized(&err));
+            saving.fail(capitalized(&err.0));
             return;
         }
         saving.run(api::work_items::create_work_item(board, space, input), move |item| made.set(Some(item.number)));

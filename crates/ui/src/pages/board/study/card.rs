@@ -187,7 +187,7 @@ pub(super) fn CardDialog(
         }
         let card = input();
         if let Err(err) = card.validate() {
-            saving.fail(capitalized(&err));
+            saving.fail(capitalized(&err.0));
             // To the side that's missing something.
             let front_empty = card.front.is_empty() && card.front_diagram.is_none();
             face.set(if front_empty { Face::Front } else { Face::Back });

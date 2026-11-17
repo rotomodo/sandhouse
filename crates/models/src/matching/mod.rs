@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::Invalid;
 
 use super::{onboarding::Intent, person::Person, slug::slug_enum};
 
@@ -82,12 +83,12 @@ impl MatchProfile {
     }
 
     /// The limits the database enforces.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.school.chars().count() > Self::MAX_TEXT || self.major.chars().count() > Self::MAX_TEXT {
-            return Err(format!("school and major are at most {} characters", Self::MAX_TEXT));
+            return Err(Invalid(format!("school and major are at most {} characters", Self::MAX_TEXT)));
         }
         if [&self.works_on, &self.good_at].iter().any(|answer| answer.chars().count() > Self::MAX_ANSWER) {
-            return Err(format!("keep each answer to {} characters", Self::MAX_ANSWER));
+            return Err(Invalid(format!("keep each answer to {} characters", Self::MAX_ANSWER)));
         }
         if self.grad_year.is_some_and(|year| !(1950..=2100).contains(&year)) {
             return Err("that graduation year doesn't look right".into());

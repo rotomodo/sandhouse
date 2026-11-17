@@ -29,7 +29,7 @@ pub async fn my_tokens() -> Result<Vec<ApiToken>, HttpError> {
 #[post("/api/account/tokens", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_token(mut input: NewToken) -> Result<CreatedToken, HttpError> {
     input.normalize();
-    input.validate().map_err(bad_request)?;
+    input.validate()?;
     let (random, _) = new_token();
     let secret = format!("{TOKEN_PREFIX}{random}");
     let prefix: String = secret.chars().take(SHOWN_PREFIX).collect();

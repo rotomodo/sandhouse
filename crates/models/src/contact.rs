@@ -1,6 +1,8 @@
 //! The footer's contact form (`ui::components::contact`), which emails
 //! support (`api::contact`).
 
+use crate::text::Invalid;
+
 /// Where contact messages go, and the address shown for writing to us
 /// directly.
 pub const SUPPORT_EMAIL: &str = "support@rotomodo.com";
@@ -16,20 +18,20 @@ pub const PER_PERSON_PER_HOUR: i64 = 5;
 pub const SIGNED_OUT_PER_HOUR: i64 = 30;
 
 /// The message, trimmed, or why it can't be sent.
-pub fn clean_message(message: &str) -> Result<String, String> {
+pub fn clean_message(message: &str) -> Result<String, Invalid> {
     let message = message.trim();
     if message.is_empty() {
         return Err("write a message first".into());
     }
     if message.chars().count() > MESSAGE_MAX {
-        return Err(format!("keep it under {MESSAGE_MAX} characters"));
+        return Err(Invalid(format!("keep it under {MESSAGE_MAX} characters")));
     }
     Ok(message.to_owned())
 }
 
 /// The reply address, trimmed, or why it won't do. Only a rough check: the
 /// server's mail library has the last word.
-pub fn clean_email(email: &str) -> Result<String, String> {
+pub fn clean_email(email: &str) -> Result<String, Invalid> {
     let email = email.trim();
     let shaped = email.len() <= 254
         && !email.chars().any(|c| c.is_whitespace() || c.is_control())

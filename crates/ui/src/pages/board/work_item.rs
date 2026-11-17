@@ -182,7 +182,7 @@ impl Editor {
         }
         let change = change.trimmed();
         if let Err(err) = change.validate() {
-            return status.set(SaveStatus::Failed(err));
+            return status.set(SaveStatus::Failed(err.0));
         }
         let before = item.peek().clone();
         let mut next = before.clone();

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::Invalid;
 use uuid::Uuid;
 
 use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
@@ -142,9 +143,9 @@ impl PostInput {
 
     /// The same limits the database enforces, plus only offered kinds,
     /// checked here so the browser can show them before a round trip.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if !self.kind.is_offered() {
-            return Err(format!("{} posts are turned off for now", self.kind.label().to_lowercase()));
+            return Err(Invalid(format!("{} posts are turned off for now", self.kind.label().to_lowercase())));
         }
         check_len(&self.title, Self::MAX_TITLE, "title")?;
         check_len(&self.body, Self::MAX_BODY, "description")?;
@@ -188,13 +189,13 @@ pub struct Comment {
 impl Comment {
     pub const MAX_BODY: usize = 2000;
 
-    pub fn validate_body(body: &str) -> Result<(), String> {
+    pub fn validate_body(body: &str) -> Result<(), Invalid> {
         check_len(body, Self::MAX_BODY, "comment")?;
         check_text(body, "comment")
     }
 
     /// A comment as typed, trimmed, if `validate_body` takes it.
-    pub fn clean_body(body: &str) -> Result<&str, String> {
+    pub fn clean_body(body: &str) -> Result<&str, Invalid> {
         let body = body.trim();
         Self::validate_body(body)?;
         Ok(body)
@@ -202,17 +203,17 @@ impl Comment {
 }
 
 /// Errors unless `text` is non-empty and at most `max` characters.
-pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), String> {
+pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), Invalid> {
     match text.chars().count() {
-        0 => Err(format!("{what} can't be empty")),
-        n if n > max => Err(format!("{what} is too long (at most {max} characters)")),
+        0 => Err(Invalid(format!("{what} can't be empty"))),
+        n if n > max => Err(Invalid(format!("{what} is too long (at most {max} characters)"))),
         _ => Ok(()),
     }
 }
 
 /// Image and attachment links must at least be https.
 // TODO: once uploads go through R2, accept only URLs on our CDN.
-pub(crate) fn check_url(url: &str) -> Result<(), String> {
+pub(crate) fn check_url(url: &str) -> Result<(), Invalid> {
     if url.starts_with("https://") && url.len() <= 2048 { Ok(()) } else { Err("links must start with https://".into()) }
 }
 

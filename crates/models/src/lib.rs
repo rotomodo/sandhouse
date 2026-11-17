@@ -44,6 +44,7 @@ pub mod space;
 pub mod space_doc;
 pub mod sync;
 pub mod study;
+pub mod text;
 pub mod text_changes;
 pub mod theme;
 pub mod token;
@@ -51,3 +52,5 @@ pub mod user;
 pub mod voice;
 pub mod wiki;
 pub mod work_item;
+
+pub use text::Invalid;

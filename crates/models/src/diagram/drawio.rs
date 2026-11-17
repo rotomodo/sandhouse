@@ -15,6 +15,7 @@ use super::{
     Align, DiagramDoc, Edge, End, Head, LineWidth, MAX_COORD, MAX_EDGES, MAX_SHAPES, MAX_TEXT, Pt, Routing, Shape,
     ShapeKind, Side, TextSize, VAlign, is_color,
 };
+use crate::text::Invalid;
 
 /// A cell of a draw.io page, as the browser reads it: a shape (`vertex`)
 /// or an arrow (`edge`), with its geometry relative to its parent.
@@ -150,7 +151,7 @@ fn coord(v: f64) -> f64 {
 }
 
 /// A draw.io page's cells as a drawing; or why not.
-pub fn from_drawio(cells: &[DrawioCell]) -> Result<DiagramDoc, String> {
+pub fn from_drawio(cells: &[DrawioCell]) -> Result<DiagramDoc, Invalid> {
     let by_id: HashMap<&str, &DrawioCell> = cells.iter().map(|cell| (cell.id.as_str(), cell)).collect();
     // Where a cell's parent puts it: shapes inside a container or group
     // are placed from its top left.

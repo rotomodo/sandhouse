@@ -161,7 +161,7 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResul
 pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkItemChange) -> ActionResult<WorkItem> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let change = change.trimmed();
-    change.validate().map_err(invalid)?;
+    change.validate()?;
     if let WorkItemChange::Assignee(Some(assignee)) = change {
         on_board(actor, board, assignee).await?;
     }
@@ -227,7 +227,7 @@ async fn checked_labels(
     labels: Vec<Uuid>,
 ) -> ActionResult<Vec<Uuid>> {
     let labels = Label::trimmed_ids(labels);
-    Label::validate_ids(&labels).map_err(invalid)?;
+    Label::validate_ids(&labels)?;
     if !labels.is_empty() {
         on_todo_board(actor, board, space, &labels).await?;
     }
@@ -239,7 +239,7 @@ async fn checked_labels(
 async fn checked(actor: &Actor<'_>, board: Uuid, thing: Holder, input: WorkItemInput) -> ActionResult<WorkItemInput> {
     actor.within(board, thing, Need::Write(Permission::Edit)).await?;
     let input = input.trimmed();
-    input.validate().map_err(invalid)?;
+    input.validate()?;
     if let Some(assignee) = input.assignee_id {
         on_board(actor, board, assignee).await?;
     }
@@ -281,7 +281,7 @@ pub async fn add_subitem(
 ) -> ActionResult<SubItem> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let title = title.trim().to_owned();
-    SubItem::validate_title(&title).map_err(invalid)?;
+    SubItem::validate_title(&title)?;
     let gone = ActionError::NotFound(actor.say(
         "no such work item or checklist, or it's in the trash",
         format!("no such checklist on work item #{number}, or it's in the trash"),
@@ -302,7 +302,7 @@ pub async fn add_subitems(
     titles: Vec<String>,
 ) -> ActionResult<Vec<SubItem>> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    let titles = SubItem::checked_titles(&titles).map_err(invalid)?;
+    let titles = SubItem::checked_titles(&titles)?;
     let checklist = checklist.as_deref().map(checklist_title).transpose()?;
     let gone = ActionError::NotFound(
         actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash")),
@@ -327,7 +327,7 @@ pub async fn change_subitem(
 ) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let change = change.trimmed();
-    change.validate().map_err(invalid)?;
+    change.validate()?;
     let changed = db::subitems::change(&actor.state.db, board, number, id, &change, actor.user).await?;
     outcome(changed, subitem_gone(actor, number), || full("this work item"))
 }
@@ -385,7 +385,7 @@ pub async fn delete_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uui
 /// Trims and checks a checklist's title.
 fn checklist_title(title: &str) -> ActionResult<String> {
     let title = title.trim().to_owned();
-    Checklist::validate_title(&title).map_err(invalid)?;
+    Checklist::validate_title(&title)?;
     Ok(title)
 }
 
@@ -417,7 +417,7 @@ fn comment_gone(actor: &Actor<'_>, number: i32) -> ActionError {
 /// Trims and checks a comment's text.
 fn comment_body(body: &str) -> ActionResult<String> {
     let body = body.trim().to_owned();
-    Comment::validate_body(&body).map_err(invalid)?;
+    Comment::validate_body(&body)?;
     Ok(body)
 }
 
@@ -514,7 +514,7 @@ async fn label_space(actor: &Actor<'_>, board: Uuid, id: Uuid) -> ActionResult<U
 pub async fn create_label(actor: &Actor<'_>, board: Uuid, space: Uuid, input: LabelInput) -> ActionResult<Vec<Label>> {
     actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
     let input = input.trimmed();
-    input.validate().map_err(invalid)?;
+    input.validate()?;
     let saved = db::labels::create(&actor.state.db, board, space, actor.user, &input).await?;
     let saved = match saved {
         Saved::Gone => {
@@ -532,7 +532,7 @@ pub async fn create_label(actor: &Actor<'_>, board: Uuid, space: Uuid, input: La
 pub async fn update_label(actor: &Actor<'_>, board: Uuid, id: Uuid, input: LabelInput) -> ActionResult<Vec<Label>> {
     let space = label_space(actor, board, id).await?;
     let input = input.trimmed();
-    input.validate().map_err(invalid)?;
+    input.validate()?;
     let saved = db::labels::update(&actor.state.db, board, id, &input).await?;
     label_saved(actor, board, space, saved, &input.name).await
 }
@@ -570,7 +570,7 @@ async fn cycle_space(actor: &Actor<'_>, board: Uuid, id: Uuid) -> ActionResult<U
 pub async fn create_cycle(actor: &Actor<'_>, board: Uuid, space: Uuid, input: CycleInput) -> ActionResult<Vec<Cycle>> {
     actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
     let input = input.trimmed();
-    input.validate().map_err(invalid)?;
+    input.validate()?;
     let db = &actor.state.db;
     match db::cycles::create(db, board, space, actor.user, &input).await? {
         Added::Added(_) => Ok(db::cycles::list(db, board, space).await?),
@@ -589,7 +589,7 @@ pub async fn create_cycle(actor: &Actor<'_>, board: Uuid, space: Uuid, input: Cy
 pub async fn update_cycle(actor: &Actor<'_>, board: Uuid, id: Uuid, input: CycleInput) -> ActionResult<Vec<Cycle>> {
     let space = cycle_space(actor, board, id).await?;
     let input = input.trimmed();
-    input.validate().map_err(invalid)?;
+    input.validate()?;
     let db = &actor.state.db;
     if !db::cycles::update(db, board, id, &input).await? {
         return Err(cycle_gone(actor));

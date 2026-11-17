@@ -142,7 +142,7 @@ fn QuizEditor(
         event.prevent_default();
         let input = QuizInput { title: title(), questions: questions() }.trimmed();
         if let Err(err) = input.validate() {
-            saving.fail(sentence(&err));
+            saving.fail(sentence(&err.0));
             return;
         }
         let saved = match existing {

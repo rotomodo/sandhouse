@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
+use crate::text::Invalid;
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -53,7 +54,7 @@ impl User {
     }
 
     /// A username as typed, trimmed, if `validate_username` takes it.
-    pub fn clean_username(name: &str) -> Result<String, String> {
+    pub fn clean_username(name: &str) -> Result<String, Invalid> {
         let name = name.trim();
         Self::validate_username(name)?;
         Ok(name.to_owned())
@@ -63,10 +64,10 @@ impl User {
     /// in a URL as-is, and can't impersonate each other with lookalike
     /// characters. Case is kept for display; uniqueness ignores it (see the
     /// `users_username_key` index).
-    pub fn validate_username(name: &str) -> Result<(), String> {
+    pub fn validate_username(name: &str) -> Result<(), Invalid> {
         let len = name.chars().count();
         if !(Self::MIN_USERNAME..=Self::MAX_USERNAME).contains(&len) {
-            return Err(format!("usernames are {} to {} characters", Self::MIN_USERNAME, Self::MAX_USERNAME,));
+            return Err(Invalid(format!("usernames are {} to {} characters", Self::MIN_USERNAME, Self::MAX_USERNAME,)));
         }
         if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
             return Err("usernames can only use letters, numbers, _ and -".into());
@@ -111,19 +112,19 @@ impl ProfileInput {
     }
 
     /// The same limits the database enforces, plus well-formed links.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.bio.chars().count() > Self::MAX_BIO {
-            return Err(format!("your bio is too long (at most {} characters)", Self::MAX_BIO));
+            return Err(Invalid(format!("your bio is too long (at most {} characters)", Self::MAX_BIO)));
         }
         if self.social_links.len() > Self::MAX_LINKS {
-            return Err(format!("at most {} links", Self::MAX_LINKS));
+            return Err(Invalid(format!("at most {} links", Self::MAX_LINKS)));
         }
         for link in &self.social_links {
             if link.chars().count() > Self::MAX_LINK {
-                return Err(format!("links are at most {} characters", Self::MAX_LINK));
+                return Err(Invalid(format!("links are at most {} characters", Self::MAX_LINK)));
             }
             if link_domain(link).is_none() {
-                return Err(format!("{link} doesn't look like a web address (they start with https://)"));
+                return Err(Invalid(format!("{link} doesn't look like a web address (they start with https://)")));
             }
         }
         check_text(&self.bio, "bio")

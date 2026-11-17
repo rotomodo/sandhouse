@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::Invalid;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MatchFilters {
     /// Only students with a confirmed .edu email.
@@ -18,7 +20,7 @@ impl MatchFilters {
     /// The time zone choices offered besides any, in hours.
     pub const GAPS: [i16; 4] = [0, 2, 4, 8];
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         if self.max_gap_hours.is_some_and(|gap| !(0..=24).contains(&gap)) {
             return Err("pick a time zone range from the list".into());
         }

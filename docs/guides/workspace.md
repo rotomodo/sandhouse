@@ -94,6 +94,12 @@ Dioxus's types goes in `server_fns` too. Without Dioxus, `backend` also has
 to name the dependency features it uses itself (axum's `multipart`,
 reqwest's `json`): Dioxus used to turn them on for it.
 
+`backend`'s `dioxus` also turns on `models`' own `dioxus` feature, for one
+impl: `From<Invalid> for HttpError`, so a server function answers a failed
+check (`validate` and friends answer in `models::Invalid`) as a 400 with
+`?`. It can't live in `backend` or `api`, which own neither type. Actions
+take it with `?` too (`From<Invalid> for ActionError`).
+
 Dependency versions, and the features every crate gets, are set once in
 the root `Cargo.toml`'s `[workspace.dependencies]`; a crate names what it
 uses with `dep.workspace = true`, adding `optional = true` or features of
