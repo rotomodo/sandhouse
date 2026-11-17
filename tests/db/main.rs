@@ -69,6 +69,7 @@ mod sync;
 mod threads;
 mod trash;
 mod users;
+mod webhooks;
 mod wiki;
 mod work_items;
 

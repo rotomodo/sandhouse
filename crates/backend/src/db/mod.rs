@@ -56,6 +56,7 @@ pub mod study;
 pub mod subitems;
 pub mod sync;
 pub mod users;
+pub mod webhooks;
 pub mod work_items;
 
 use sqlx::Postgres;

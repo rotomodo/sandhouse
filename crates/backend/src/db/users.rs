@@ -14,7 +14,7 @@ use super::Affects;
 // or a field without a column, fails to compile.
 
 pub async fn find_by_id(db: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<Option<User>> {
-    sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id).fetch_optional(db).await
+    sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1 AND NOT is_app", id).fetch_optional(db).await
 }
 
 /// Just the columns a `Profile` shows, so the email is never read into one.
@@ -47,7 +47,7 @@ pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Prof
             sqlx::query_as!(
                 ProfileRow,
                 "SELECT id, username, avatar_url, bio, social_links, created_at FROM users
-                 WHERE id = $1 AND suspended_at IS NULL AND NOT is_guest",
+                 WHERE id = $1 AND suspended_at IS NULL AND NOT is_guest AND NOT is_app",
                 id,
             )
             .fetch_optional(db)
@@ -58,7 +58,7 @@ pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Prof
             sqlx::query_as!(
                 ProfileRow,
                 "SELECT id, username, avatar_url, bio, social_links, created_at FROM users
-                 WHERE lower(username) = lower($1) AND suspended_at IS NULL",
+                 WHERE lower(username) = lower($1) AND suspended_at IS NULL AND NOT is_app",
                 handle,
             )
             .fetch_optional(db)
@@ -132,7 +132,7 @@ async fn link_identity(
     let created = sqlx::query_as!(
         User,
         "INSERT INTO users (email, email_verified) VALUES ($1, true)
-         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO NOTHING
+         ON CONFLICT ((lower(email))) WHERE email <> '' DO NOTHING
          RETURNING *",
         verified_email,
     )
@@ -323,7 +323,7 @@ pub async fn for_admin(
            FROM users u
            LEFT JOIN user_interests ui ON ui.user_id = u.id
            LEFT JOIN user_match_profiles m ON m.user_id = u.id
-           WHERE NOT u.is_guest
+           WHERE NOT u.is_guest AND NOT u.is_app
              AND ($1::timestamptz IS NULL OR u.created_at < $1)
              AND ($2::text IS NULL OR u.email ILIKE $2 OR u.username ILIKE $2)
            ORDER BY u.created_at DESC
@@ -360,10 +360,10 @@ pub async fn for_admin(
 pub async fn counts(db: &PgPool) -> sqlx::Result<UserCounts> {
     sqlx::query_as!(
         UserCounts,
-        r#"SELECT count(*) FILTER (WHERE NOT is_guest) AS "accounts!",
-                  count(*) FILTER (WHERE NOT is_guest AND email_verified) AS "verified!",
-                  count(*) FILTER (WHERE NOT is_guest AND created_at > now() - interval '7 days') AS "new_this_week!",
-                  count(*) FILTER (WHERE NOT is_guest AND created_at > now() - interval '30 days') AS "new_this_month!",
+        r#"SELECT count(*) FILTER (WHERE NOT is_guest AND NOT is_app) AS "accounts!",
+                  count(*) FILTER (WHERE NOT is_guest AND NOT is_app AND email_verified) AS "verified!",
+                  count(*) FILTER (WHERE NOT is_guest AND NOT is_app AND created_at > now() - interval '7 days') AS "new_this_week!",
+                  count(*) FILTER (WHERE NOT is_guest AND NOT is_app AND created_at > now() - interval '30 days') AS "new_this_month!",
                   count(*) FILTER (WHERE is_guest) AS "guests!"
            FROM users"#,
     )

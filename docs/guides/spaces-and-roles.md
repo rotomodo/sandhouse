@@ -329,6 +329,7 @@ Each comes from their **role**: one of the built-in roles
 | `board.settings`               | `Settings`   | who can find and join, posts about the board, MCP      |
 | `board.post`                   | `Post`       | post about the board on Discover                       |
 | `mcp.read` / `mcp.write`       | `McpRead` / `McpWrite` | use the board through MCP (see [MCP](mcp.md)) |
+| `integrations.manage`          | `Integrations` | make, change and delete webhooks (see [Webhooks](webhooks.md)) |
 
 Everyone on a board can read it, chat, talk in voice, study and answer
 meetings; those need no permission.

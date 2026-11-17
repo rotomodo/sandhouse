@@ -38,6 +38,7 @@ pub mod service;
 pub mod space_order;
 pub mod state;
 pub mod voice;
+pub mod webhooks;
 
 use std::{env, sync::Arc, time::Duration};
 

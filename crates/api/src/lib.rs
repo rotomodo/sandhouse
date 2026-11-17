@@ -51,6 +51,7 @@ pub mod sync;
 pub mod spaces;
 pub mod study;
 pub mod tokens;
+pub mod webhooks;
 pub mod work_items;
 
 use models::{app_version::AppVersions, health::Health, user::User};

@@ -23,6 +23,7 @@ pub mod pages;
 pub mod space_docs;
 pub mod spaces;
 pub mod sync;
+pub mod webhooks;
 pub mod work_items;
 
 use std::borrow::Cow;

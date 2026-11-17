@@ -198,6 +198,9 @@ pub struct ChannelMessage {
     /// Who pinned it, if they still have an account.
     #[serde(default)]
     pub pinned_by: Option<Uuid>,
+    /// Sent by an app through a webhook, not by a person.
+    #[serde(default)]
+    pub from_app: bool,
 }
 
 /// A thread: the message it's under, and its replies, oldest first.
@@ -600,6 +603,7 @@ mod tests {
             deleted: false,
             pinned_at: None,
             pinned_by: None,
+            from_app: false,
         }
     }
 
@@ -704,6 +708,7 @@ mod tests {
             deleted: false,
             pinned_at: None,
             pinned_by: None,
+            from_app: false,
         };
         message.set_reaction("👍", ana, true);
         message.set_reaction("👍", ana, true);

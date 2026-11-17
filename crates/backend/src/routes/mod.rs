@@ -5,7 +5,8 @@
 //! pictures, files sent in channels; avatars are `account`'s) and link
 //! icons, and the MCP endpoint (`backend::mcp`) and OAuth for its clients (`backend::oauth`), the logo mail apps show next to our
 //! emails (`/bimi.svg`), pages exported to PDF (`pdf`), and LaTeX
-//! documents' compiled PDFs and files (`latex`).
+//! documents' compiled PDFs and files (`latex`), and webhooks' addresses,
+//! which other apps post chat messages to (`webhooks`).
 //!
 //! `/`, `robots.txt` and the sitemap are the app's (src/site), since they
 //! need the UI's router to know its addresses.
@@ -27,6 +28,7 @@ pub mod latex;
 pub mod link_icons;
 pub mod pdf;
 pub mod uploads;
+pub mod webhooks;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -39,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .merge(link_icons::router())
         .merge(pdf::router())
         .merge(latex::router())
+        .merge(webhooks::router())
         .merge(crate::mcp::router())
         .merge(crate::oauth::router())
 }

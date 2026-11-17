@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_webhooks w USING board_channels c\n         WHERE c.id = w.channel_id AND c.board_id = $1 AND w.id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "abb021dc836c13979a2ccc1540915be5fb791ea3896c0fdfe2248855a9094793"
+}

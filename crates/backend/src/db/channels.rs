@@ -390,6 +390,7 @@ struct Row {
     user_id: Uuid,
     username: Option<String>,
     avatar_url: Option<String>,
+    is_app: bool,
 }
 
 /// `rows` as messages, with their files, reactions and replies, looked up
@@ -417,6 +418,7 @@ async fn complete(db: &PgPool, rows: Vec<Row>) -> sqlx::Result<Vec<ChannelMessag
             deleted: row.deleted_at.is_some(),
             pinned_at: row.pinned_at,
             pinned_by: row.pinned_by,
+            from_app: row.is_app,
         })
         .collect())
 }
@@ -448,7 +450,7 @@ async fn message_rows(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
                   m.pinned_at, m.pinned_by,
-                  u.id AS user_id, u.username, u.avatar_url
+                  u.id AS user_id, u.username, u.avatar_url, u.is_app
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND m.thread_id IS NULL
              AND (m.created_at, m.id)
@@ -541,7 +543,7 @@ async fn thread_rows(db: &PgPool, channel: Uuid, root: Uuid) -> sqlx::Result<Vec
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
                   m.pinned_at, m.pinned_by,
-                  u.id AS user_id, u.username, u.avatar_url
+                  u.id AS user_id, u.username, u.avatar_url, u.is_app
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND ((m.id = $2 AND m.thread_id IS NULL) OR m.thread_id = $2)
            ORDER BY (m.thread_id IS NOT NULL), m.created_at, m.id
@@ -562,7 +564,7 @@ async fn threads_of(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid
     }
     let rows = sqlx::query!(
         r#"SELECT t.thread_id AS "thread_id!", t.count AS "count!", t.last_at AS "last_at!",
-                  u.id AS user_id, u.username, u.avatar_url
+                  u.id AS user_id, u.username, u.avatar_url, u.is_app
            FROM (
                SELECT r.thread_id, r.author_id, max(r.created_at) AS authored_at,
                       (sum(count(*)) OVER (PARTITION BY r.thread_id))::bigint AS count,
@@ -626,6 +628,39 @@ pub async fn send_in(
     files: &[Uuid],
 ) -> sqlx::Result<Result<ChannelMessage, NotSent>> {
     let mut tx = db.begin().await?;
+    let written = match write(&mut tx, channel, thread, author, body, files).await? {
+        Ok(written) => written,
+        Err(not_sent) => return Ok(Err(not_sent)),
+    };
+    tx.commit().await?;
+    Ok(Ok(written.complete(db).await?))
+}
+
+/// A message `write` sent, to read whole (`complete`) once its transaction
+/// is committed.
+pub(super) struct Written(Row);
+
+impl Written {
+    pub(super) fn id(&self) -> Uuid {
+        self.0.id
+    }
+
+    /// The message, with its files, reactions and replies.
+    pub(super) async fn complete(self, db: &PgPool) -> sqlx::Result<ChannelMessage> {
+        complete(db, vec![self.0]).await?.pop().ok_or(sqlx::Error::RowNotFound)
+    }
+}
+
+/// `send_in`'s writes, in the caller's transaction: nothing is sent unless
+/// it commits, and on `NotSent` it should roll back.
+pub(super) async fn write(
+    tx: &mut sqlx::PgConnection,
+    channel: Uuid,
+    thread: Option<Uuid>,
+    author: Uuid,
+    body: &str,
+    files: &[Uuid],
+) -> sqlx::Result<Result<Written, NotSent>> {
     let id = sqlx::query_scalar!(
         "INSERT INTO channel_messages (channel_id, author_id, body, thread_id)
          SELECT $1, $2, $3, $4
@@ -643,23 +678,23 @@ pub async fn send_in(
         return Ok(Err(NotSent::Thread));
     };
     if !files.is_empty() {
-        let attached = super::channel_files::attach(&mut tx, channel, id, author, files).await?;
+        let attached = super::channel_files::attach(tx, channel, id, author, files).await?;
         if attached != files.len() as u64 {
             return Ok(Err(NotSent::Files));
         }
     }
     super::link_sites::add(&mut *tx, &ChannelMessage::link_domains(body)).await?;
-    mention(&mut tx, channel, id, author, body).await?;
+    mention(tx, channel, id, author, body).await?;
     // Sent: not typing any more.
     sqlx::query!("DELETE FROM channel_typing WHERE channel_id = $1 AND user_id = $2", channel, author)
         .execute(&mut *tx)
         .await?;
     if let Some(thread) = thread {
-        follow(&mut tx, channel, thread, id, author).await?;
-        mark_thread_read_in(&mut tx, thread, author).await?;
+        follow(tx, channel, thread, id, author).await?;
+        mark_thread_read_in(tx, thread, author).await?;
     } else {
         // Writing in the channel is reading it.
-        mark_read_in(&mut tx, channel, author).await?;
+        mark_read_in(tx, channel, author).await?;
     }
     // In a direct chat, writing is wanting it: a reply accepts a request,
     // and messaging someone again undoes declining theirs.
@@ -679,17 +714,14 @@ pub async fn send_in(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
                   m.pinned_at, m.pinned_by,
-                  u.id AS user_id, u.username, u.avatar_url
+                  u.id AS user_id, u.username, u.avatar_url, u.is_app
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.id = $1"#,
         id,
     )
     .fetch_one(&mut *tx)
     .await?;
-    tx.commit().await?;
-    // `complete` makes one message of each row.
-    let sent = complete(db, vec![row]).await?.pop().ok_or(sqlx::Error::RowNotFound)?;
-    Ok(Ok(sent))
+    Ok(Ok(Written(row)))
 }
 
 /// Tells those in `thread` (who started it, replied, or were mentioned in
@@ -872,7 +904,7 @@ pub async fn pinned(db: &PgPool, channel: Uuid) -> sqlx::Result<Vec<ChannelMessa
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
-                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url
+                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url, u.is_app
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL
            ORDER BY m.pinned_at DESC, m.id

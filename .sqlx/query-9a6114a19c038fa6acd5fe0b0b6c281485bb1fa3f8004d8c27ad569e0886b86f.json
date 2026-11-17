@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO users (email) VALUES ($1)\n         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO NOTHING\n         RETURNING *",
+  "query": "SELECT * FROM users WHERE id = $1 AND NOT is_app",
   "describe": {
     "columns": [
       {
@@ -62,11 +62,16 @@
         "ordinal": 11,
         "name": "is_guest",
         "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "is_app",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -81,8 +86,9 @@
       true,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "2211d7f8223c72cebe821e094021fc7549824d548d224e8c345d18e1f1087753"
+  "hash": "9a6114a19c038fa6acd5fe0b0b6c281485bb1fa3f8004d8c27ad569e0886b86f"
 }
