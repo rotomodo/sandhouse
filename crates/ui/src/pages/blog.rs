@@ -19,10 +19,10 @@ mod web {
 
     use crate::{
         Route, address,
-        cache::use_reloaded,
+        cache::{loaded, use_reloaded},
         components::{
-            BLOG_DESCRIPTION, BlogData, BlogPostData, Footer, LoadError, Loading, LoadingBoundary, Missing, PageMeta,
-            TopBar, markdown::WikiMarkdown,
+            BLOG_DESCRIPTION, BlogData, BlogPostData, Footer, LoadingBoundary, Missing, PageMeta, TopBar,
+            markdown::WikiMarkdown,
         },
     };
 
@@ -71,11 +71,9 @@ mod web {
     /// Every post, newest first.
     #[component]
     fn BlogList() -> Element {
-        let loaded = use_server_future(api::blog::blog_posts)?;
-        match &*loaded.read() {
-            None => rsx! { Loading {} },
-            Some(Err(err)) => rsx! { LoadError { what: "load the blog", err: err.to_string() } },
-            Some(Ok(posts)) => rsx! {
+        match loaded(use_server_future(api::blog::blog_posts)?, "load the blog") {
+            Err(shown) => shown,
+            Ok(posts) => rsx! {
                 BlogData { posts: posts.clone() }
                 ul { class: "blog-list",
                     for post in posts.iter() {
@@ -117,13 +115,9 @@ mod web {
     /// The post itself, once it's loaded.
     #[component]
     fn Article(slug: String) -> Element {
-        let Some(loaded) = use_reloaded(use_reactive!(|slug| api::blog::blog_post(slug)))? else {
-            return rsx! { Loading {} };
-        };
-        match &*loaded.read() {
-            None => rsx! { Loading {} },
-            Some(Err(err)) => rsx! { LoadError { what: "open this post", err: err.to_string() } },
-            Some(Ok(None)) => rsx! {
+        match loaded(use_reloaded(use_reactive!(|slug| api::blog::blog_post(slug)))?, "open this post") {
+            Err(shown) => shown,
+            Ok(None) => rsx! {
                 Missing { title: "Not found · SandHouse blog" }
                 div { class: "blog-missing",
                     h1 { "No such post" }
@@ -133,7 +127,7 @@ mod web {
                     }
                 }
             },
-            Some(Ok(Some(post))) => {
+            Ok(Some(post)) => {
                 let info = &post.info;
                 rsx! {
                     PageMeta {

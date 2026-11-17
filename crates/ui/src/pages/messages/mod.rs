@@ -37,10 +37,11 @@ use models::{
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cache, use_cached},
+    cache::{Key as CacheKey, loaded, use_cache, use_cached},
     components::{Avatar, LoadError, Loading, LoadingBoundary, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
     error_text,
     gateway::use_topic,
+    latest::{Latest, use_latest},
     shell::{use_me, use_my_boards},
 };
 
@@ -55,14 +56,19 @@ const LIST_POLL_MS: u32 = 10_000;
 pub(crate) struct InboxState {
     pub me: Uuid,
     pub list: Signal<Vec<ConversationSummary>>,
+    /// The refetches out, so only the newest one's answer is kept.
+    fetches: Latest,
 }
 
 impl InboxState {
     /// Refetches the list.
     pub fn refresh(self) {
         let mut list = self.list;
+        let this = self.fetches.start();
         spawn(async move {
-            if let Ok(fresh) = api::conversations::list_conversations().await {
+            if let Ok(fresh) = api::conversations::list_conversations().await
+                && self.fetches.is_latest(this)
+            {
                 list.set(fresh);
             }
         });
@@ -157,7 +163,8 @@ fn MessagesShell(
     stale: bool,
 ) -> Element {
     let list = use_signal(|| initial);
-    let inbox = use_context_provider(|| InboxState { me, list });
+    let fetches = use_latest();
+    let inbox = use_context_provider(|| InboxState { me, list, fetches });
     let news = use_topic(Topic::Inbox(me));
     use_future(move || async move {
         if stale {
@@ -218,53 +225,84 @@ fn InboxList(folder: Folder) -> Element {
         _ => None,
     };
 
-    let list = inbox.list.read();
-    let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();
-    let rows: Vec<ConversationSummary> = list.iter().filter(|row| row.folder == folder).cloned().collect();
-    drop(list);
-
     rsx! {
         aside { class: "dm-side", "aria-label": "Conversations",
             div { class: "dm-side-head",
                 h1 { "Messages" }
             }
-            if folder == Folder::Messages {
-                FriendsSection {}
+            ConversationList { list: (inbox.list)(), me: inbox.me, folder, shown_in: ShownIn::Page { open } }
+        }
+    }
+}
+
+/// Where a `ConversationList` is.
+#[derive(Clone, Copy, PartialEq)]
+enum ShownIn {
+    /// The Messages page's side: its tabs are pages (`/messages`,
+    /// `/messages/requests`), and `open` is the conversation beside it.
+    Page { open: Option<Uuid> },
+    /// The side panel: its tabs switch `folder` in place.
+    Panel { folder: Signal<Folder> },
+}
+
+/// Friends (in Messages), the Messages and Requests tabs, and the rows of
+/// `list` in `folder`.
+#[component]
+fn ConversationList(list: Vec<ConversationSummary>, me: Uuid, folder: Folder, shown_in: ShownIn) -> Element {
+    let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();
+    let rows: Vec<ConversationSummary> = list.into_iter().filter(|row| row.folder == folder).collect();
+    let (open, on_page) = match shown_in {
+        ShownIn::Page { open } => (open, true),
+        ShownIn::Panel { .. } => (None, false),
+    };
+    let empty = match (folder, on_page) {
+        (Folder::Requests, _) => "No message requests.",
+        (_, true) => "No conversations yet. Message someone from their profile.",
+        (_, false) => "No conversations yet.",
+    };
+    let tab = move |to: Folder| {
+        let class = if to == folder { "dm-tab dm-tab-active" } else { "dm-tab" };
+        let (label, count) = match to {
+            Folder::Messages => ("Messages", 0),
+            Folder::Requests => ("Requests", requests),
+        };
+        let face = rsx! {
+            "{label}"
+            if count > 0 {
+                span { class: "dm-count", "{count}" }
             }
-            nav { class: "dm-tabs", "aria-label": "Folders",
-                Link {
-                    class: if folder == Folder::Messages { "dm-tab dm-tab-active" } else { "dm-tab" },
-                    to: Route::Inbox {},
-                    "Messages"
-                }
-                Link {
-                    class: if folder == Folder::Requests { "dm-tab dm-tab-active" } else { "dm-tab" },
-                    to: Route::Requests {},
-                    "Requests"
-                    if requests > 0 {
-                        span { class: "dm-count", "{requests}" }
-                    }
-                }
+        };
+        match shown_in {
+            ShownIn::Page { .. } => {
+                let route = if to == Folder::Requests { Route::Requests {} } else { Route::Inbox {} };
+                rsx! { Link { class, to: route, {face} } }
             }
-            if folder == Folder::Requests {
-                p { class: "dm-side-note",
-                    "From people you're not friends with. Each can send one message until you accept or reply."
-                }
+            ShownIn::Panel { folder: mut picked } => rsx! {
+                button { class, r#type: "button", onclick: move |_| picked.set(to), {face} }
+            },
+        }
+    };
+
+    rsx! {
+        if folder == Folder::Messages {
+            FriendsSection {}
+        }
+        nav { class: "dm-tabs", "aria-label": "Folders",
+            {tab(Folder::Messages)}
+            {tab(Folder::Requests)}
+        }
+        if on_page && folder == Folder::Requests {
+            p { class: "dm-side-note",
+                "From people you're not friends with. Each can send one message until you accept or reply."
             }
-            if rows.is_empty() {
-                p { class: "dm-empty",
-                    if folder == Folder::Requests {
-                        "No message requests."
-                    } else {
-                        "No conversations yet. Message someone from their profile."
-                    }
-                }
-            } else {
-                ul { class: "dm-rows",
-                    for row in rows {
-                        li { key: "{row.id}",
-                            InboxRow { active: open == Some(row.id), me: inbox.me, summary: row }
-                        }
+        }
+        if rows.is_empty() {
+            p { class: "dm-empty", "{empty}" }
+        } else {
+            ul { class: "dm-rows",
+                for row in rows {
+                    li { key: "{row.id}",
+                        InboxRow { active: open == Some(row.id), me, summary: row }
                     }
                 }
             }
@@ -314,15 +352,16 @@ fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
 #[component]
 pub(crate) fn MessagesPanel() -> Element {
     let me = use_me().map(|user| user.id);
-    let mut loaded = use_resource(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) });
+    let mut conversations =
+        use_resource(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) });
     let news = use_topic(me.map(Topic::Inbox));
     use_future(move || async move {
         loop {
             news.changed(LIST_POLL_MS).await;
-            loaded.restart();
+            conversations.restart();
         }
     });
-    let mut folder = use_signal(|| Folder::Messages);
+    let folder = use_signal(|| Folder::Messages);
 
     let Some(me) = me else {
         return rsx! {
@@ -332,47 +371,14 @@ pub(crate) fn MessagesPanel() -> Element {
             }
         };
     };
-    let list = match &*loaded.read() {
-        None => return rsx! { Loading {} },
-        Some(Err(err)) => return rsx! { LoadError { what: "load your messages", err } },
-        Some(Ok(list)) => list.clone(),
+    let list = match loaded(conversations, "load your messages") {
+        Ok(list) => list,
+        Err(shown) => return shown,
     };
-    let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();
-    let rows: Vec<ConversationSummary> = list.into_iter().filter(|row| row.folder == folder()).collect();
 
     rsx! {
         div { class: "dm-panel",
-            if folder() == Folder::Messages {
-                FriendsSection {}
-            }
-            nav { class: "dm-tabs", "aria-label": "Folders",
-                button {
-                    class: if folder() == Folder::Messages { "dm-tab dm-tab-active" } else { "dm-tab" },
-                    r#type: "button",
-                    onclick: move |_| folder.set(Folder::Messages),
-                    "Messages"
-                }
-                button {
-                    class: if folder() == Folder::Requests { "dm-tab dm-tab-active" } else { "dm-tab" },
-                    r#type: "button",
-                    onclick: move |_| folder.set(Folder::Requests),
-                    "Requests"
-                    if requests > 0 {
-                        span { class: "dm-count", "{requests}" }
-                    }
-                }
-            }
-            if rows.is_empty() {
-                p { class: "dm-empty",
-                    if folder() == Folder::Requests { "No message requests." } else { "No conversations yet." }
-                }
-            } else {
-                ul { class: "dm-rows",
-                    for row in rows {
-                        li { key: "{row.id}", InboxRow { active: false, me, summary: row } }
-                    }
-                }
-            }
+            ConversationList { list, me, folder: folder(), shown_in: ShownIn::Panel { folder } }
         }
     }
 }

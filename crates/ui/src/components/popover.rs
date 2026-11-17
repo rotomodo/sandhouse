@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 
-use super::icon::{self, Icon};
+use super::{IconButton, icon};
 
 /// `id`'s popover dialog: `title` (as `{id}-title`) and a close button,
 /// then the children. `class` goes after `contact`.
@@ -21,14 +21,13 @@ pub fn PopoverDialog(
         div { id, class, role: "dialog", "aria-labelledby": "{id}-title", "popover": "auto",
             div { class: "contact-head",
                 h2 { id: "{id}-title", "{title}" }
-                button {
+                IconButton {
                     class: "contact-close",
-                    r#type: "button",
-                    title: "Close",
-                    "aria-label": "Close",
+                    label: "Close",
+                    icon: icon::CLOSE,
+                    size: 18,
                     "popovertarget": id,
                     "popovertargetaction": "hide",
-                    Icon { paths: icon::CLOSE, size: 18 }
                 }
             }
             {children}

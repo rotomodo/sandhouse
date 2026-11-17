@@ -23,7 +23,8 @@ use models::{
 };
 use crate::{
     Route,
-    components::{Brand, ErrorLine, LoadError, Loading, LoadingBoundary, Redirect, use_mutation},
+    cache::loaded,
+    components::{Brand, ErrorLine, LoadingBoundary, Redirect, use_hydrated, use_mutation},
     error_text,
     pages::{FeedQuery, FeedView},
 };
@@ -52,11 +53,10 @@ fn WelcomeLoader() -> Element {
         api::onboarding::onboarding_status().await.map_err(|err| error_text(&err))
     })?;
 
-    match &*status.read() {
-        None => rsx! { Loading {} },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
-        Some(Ok(Some(status))) => rsx! { Wizard { status: status.clone() } },
-        Some(Err(err)) => rsx! { LoadError { what: "load this page", err } },
+    match loaded(status, "load this page") {
+        Ok(None) => rsx! { Redirect { to: Route::sign_in() } },
+        Ok(Some(status)) => rsx! { Wizard { status } },
+        Err(shown) => shown,
     }
 }
 
@@ -126,8 +126,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
     let mut screen = use_signal(|| first);
     let mut done = use_signal(|| status.done && first != Screen::Start && status.card.is_ready());
     let save = use_mutation();
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
+    let hydrated = use_hydrated();
     // The time zone, for the time zone filter: from the browser, never
     // asked.
     let mut card = draft.card;

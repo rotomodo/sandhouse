@@ -11,7 +11,7 @@ use models::{
 };
 use crate::{
     Route, cache,
-    components::{DropdownField, DropdownItem, ErrorLine, use_mutation},
+    components::{DropdownField, DropdownItem, ErrorLine, FormStatus, StatusLine, SubmitButton, use_mutation},
     error_text,
 };
 
@@ -58,7 +58,7 @@ fn IntentForm(intent: Option<Intent>) -> Element {
                             save.run(api::matching::set_intent(value), move |_| picked.set(Some(value)));
                         }
                     },
-                    span { class: "dropdown-item-text", {value.label()} }
+                    label: value.label(),
                 }
             }
         }
@@ -71,8 +71,7 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
     let card = mine.card;
     let mut open = use_signal(|| card.open_to_partner);
     let mut draft = use_signal(|| filters);
-    let mut saved = use_signal(|| false);
-    let save = use_mutation();
+    let mut status = use_signal(|| FormStatus::Idle);
     let student = card.member == Some(Member::Student);
     let school = card.school.clone();
     let has_school = !school.is_empty();
@@ -81,11 +80,10 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
         evt.prevent_default();
         let filters = draft();
         if let Err(err) = filters.validate() {
-            save.fail(err);
+            status.set(FormStatus::Failed(err));
             return;
         }
-        saved.set(false);
-        save.run(api::matching::save_match_filters(filters, open()), move |_| saved.set(true));
+        FormStatus::run(status, api::matching::save_match_filters(filters, open()), |_| "Saved.");
     };
 
     let current = draft();
@@ -122,7 +120,7 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                 for gap in std::iter::once(None).chain(MatchFilters::GAPS.into_iter().map(Some)) {
                     DropdownItem { key: "{gap:?}", selected: current.max_gap_hours == gap,
                         onclick: move |_| draft.write().max_gap_hours = gap,
-                        span { class: "dropdown-item-text", {gap_text(gap)} }
+                        label: gap_text(gap),
                     }
                 }
             }
@@ -136,14 +134,9 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                 p { class: "form-hint", "Students with a confirmed .edu email get a Verified student badge." }
             }
 
-            ErrorLine { error: save.error() }
+            StatusLine { status }
             div { class: "match-settings-actions",
-                button { class: "button button-primary", r#type: "submit", disabled: save.busy(),
-                    if save.busy() { "Saving…" } else { "Save" }
-                }
-                if saved() {
-                    span { class: "form-hint", role: "status", "Saved." }
-                }
+                SubmitButton { status, disabled: false, label: "Save" }
             }
         }
     }

@@ -14,31 +14,28 @@ use models::{
     token::{ApiToken, CreatedToken, NewToken, TokenAccess, TokenBoard, expiry_label},
 };
 use crate::{
-    components::{ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, capitalized, use_mutation},
+    components::{
+        AccessFields, BoardsPick, ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, capitalized, use_mutation,
+    },
     error_text,
 };
 
 #[component]
 pub fn AccessTokens() -> Element {
+    // Loaded into a signal, which making and revoking change.
     let mut tokens = use_signal(Vec::<ApiToken>::new);
-    let mut boards = use_signal(Vec::<BoardSummary>::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut loaded = use_signal(|| false);
+    let listed = use_resource(move || async move {
+        tokens.set(api::tokens::my_tokens().await.map_err(|err| error_text(&err))?);
+        Ok::<_, String>(())
+    });
+    let boards = use_resource(|| async {
+        match api::boards::my_boards().await {
+            Ok(Some(mine)) => mine.boards.into_iter().filter(|board| board.membership.is_member()).collect(),
+            _ => Vec::<BoardSummary>::new(),
+        }
+    });
     // The token just made, shown once until dismissed.
     let created = use_signal(|| None::<CreatedToken>);
-
-    use_effect(move || {
-        spawn(async move {
-            match api::tokens::my_tokens().await {
-                Ok(list) => tokens.set(list),
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            if let Ok(Some(mine)) = api::boards::my_boards().await {
-                boards.set(mine.boards.into_iter().filter(|board| board.membership.is_member()).collect());
-            }
-            loaded.set(true);
-        });
-    });
 
     rsx! {
         header { class: "account-section-head",
@@ -51,21 +48,20 @@ pub fn AccessTokens() -> Element {
         if let Some(made) = created() {
             Created { made, created }
         }
-        NewTokenForm { boards, tokens, created }
+        NewTokenForm { boards: boards().unwrap_or_default(), tokens, created }
         section { class: "card", "aria-labelledby": "tokens-heading",
             h2 { id: "tokens-heading", "Your tokens" }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "Couldn't load your tokens: {err}" }
-            } else if !loaded() {
-                p { class: "form-hint", LoadingInline {} }
-            } else if tokens.read().is_empty() {
-                p { class: "form-hint", "None yet." }
-            } else {
-                ul { class: "token-list",
-                    for token in tokens() {
-                        TokenRow { key: "{token.id}", token, tokens }
+            match listed() {
+                None => rsx! { p { class: "form-hint", LoadingInline {} } },
+                Some(Err(err)) => rsx! { p { class: "form-error", role: "alert", "Couldn't load your tokens: {err}" } },
+                Some(Ok(())) if tokens.read().is_empty() => rsx! { p { class: "form-hint", "None yet." } },
+                Some(Ok(())) => rsx! {
+                    ul { class: "token-list",
+                        for token in tokens() {
+                            TokenRow { key: "{token.id}", token, tokens }
+                        }
                     }
-                }
+                },
             }
         }
     }
@@ -77,25 +73,12 @@ pub fn AccessTokens() -> Element {
 #[component]
 fn ThisComputer(tokens: Signal<Vec<ApiToken>>) -> Element {
     use crate::native::agents::Assistant;
-    let mut access = use_signal(|| TokenAccess::Write);
+    let access = use_signal(|| TokenAccess::Write);
     rsx! {
         section { class: "card", "aria-labelledby": "computer-heading",
             h2 { id: "computer-heading", "Assistants on this computer" }
             p { class: "form-hint", "Connect one to let it work in your boards through this app, as you. No token or sign-in to set up." }
-            fieldset { class: "token-fieldset",
-                legend { "What it can do" }
-                for option in TokenAccess::ALL {
-                    label { key: "{option.slug()}", class: "settings-check",
-                        input {
-                            r#type: "radio",
-                            name: "computer-access",
-                            checked: access() == option,
-                            onchange: move |_| access.set(option),
-                        }
-                        span { strong { "{option.label()}" } " {option.description()}" }
-                    }
-                }
-            }
+            AccessFields { access }
             ul { class: "token-list",
                 for assistant in Assistant::ALL {
                     AssistantRow { key: "{assistant.slug()}", assistant, access: access(), tokens }
@@ -236,13 +219,17 @@ fn Created(made: CreatedToken, created: Signal<Option<CreatedToken>>) -> Element
 }
 
 #[component]
-fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>, created: Signal<Option<CreatedToken>>) -> Element {
+fn NewTokenForm(
+    boards: Vec<BoardSummary>,
+    tokens: Signal<Vec<ApiToken>>,
+    created: Signal<Option<CreatedToken>>,
+) -> Element {
     let mut tokens = tokens;
     let mut created = created;
     let mut name = use_signal(String::new);
-    let mut access = use_signal(|| TokenAccess::Read);
-    let mut all_boards = use_signal(|| true);
-    let mut picked = use_signal(Vec::<Uuid>::new);
+    let access = use_signal(|| TokenAccess::Read);
+    let all_boards = use_signal(|| true);
+    let picked = use_signal(Vec::<Uuid>::new);
     let mut expiry = use_signal(|| Some(90_i64));
     let make = use_mutation();
 
@@ -281,54 +268,7 @@ fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>
                     value: "{name}",
                     oninput: move |event| name.set(event.value()),
                 }
-                fieldset { class: "token-fieldset",
-                    legend { "What it can do" }
-                    for option in TokenAccess::ALL {
-                        label { key: "{option.slug()}", class: "settings-check",
-                            input {
-                                r#type: "radio",
-                                name: "token-access",
-                                checked: access() == option,
-                                onchange: move |_| access.set(option),
-                            }
-                            span { strong { "{option.label()}" } " {option.description()}" }
-                        }
-                    }
-                }
-                fieldset { class: "token-fieldset",
-                    legend { "Boards" }
-                    label { class: "settings-check",
-                        input { r#type: "radio", name: "token-boards", checked: all_boards(), onchange: move |_| all_boards.set(true) }
-                        span { strong { "All your boards" } " Including ones you join later." }
-                    }
-                    label { class: "settings-check",
-                        input { r#type: "radio", name: "token-boards", checked: !all_boards(), onchange: move |_| all_boards.set(false) }
-                        span { strong { "Only these" } }
-                    }
-                    if !all_boards() {
-                        div { class: "token-boards",
-                            if boards.read().is_empty() {
-                                p { class: "form-hint", "You aren't on any boards yet." }
-                            }
-                            for board in boards() {
-                                label { key: "{board.id}", class: "settings-check",
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: picked.read().contains(&board.id),
-                                        onchange: move |event: FormEvent| {
-                                            let mut picked = picked.write();
-                                            picked.retain(|id| *id != board.id);
-                                            if event.checked() {
-                                                picked.push(board.id);
-                                            }
-                                        },
-                                    }
-                                    span { "{board.name}" }
-                                }
-                            }
-                        }
-                    }
-                }
+                AccessFields { access, boards: BoardsPick { boards, all: all_boards, picked, always_listed: false } }
                 label { r#for: "token-expiry", "Expires" }
                 select {
                     id: "token-expiry",
@@ -405,35 +345,29 @@ fn RevocableRow(name: String, badge: &'static str, action: &'static str, on_revo
 /// Apps that connected by signing in here, to see and disconnect.
 #[component]
 fn ConnectedApps() -> Element {
+    // Loaded into a signal, which disconnecting changes.
     let mut apps = use_signal(Vec::<ConnectedApp>::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut loaded = use_signal(|| false);
-
-    use_effect(move || {
-        spawn(async move {
-            match api::oauth::connected_apps().await {
-                Ok(list) => apps.set(list),
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            loaded.set(true);
-        });
+    let listed = use_resource(move || async move {
+        apps.set(api::oauth::connected_apps().await.map_err(|err| error_text(&err))?);
+        Ok::<_, String>(())
     });
 
     rsx! {
         section { class: "card", "aria-labelledby": "apps-heading",
             h2 { id: "apps-heading", "Connected apps" }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "Couldn't load your apps: {err}" }
-            } else if !loaded() {
-                p { class: "form-hint", LoadingInline {} }
-            } else if apps.read().is_empty() {
-                p { class: "form-hint", "None yet. Apps you connect by signing in show here." }
-            } else {
-                ul { class: "token-list",
-                    for app in apps() {
-                        AppRow { key: "{app.id}", app, apps }
+            match listed() {
+                None => rsx! { p { class: "form-hint", LoadingInline {} } },
+                Some(Err(err)) => rsx! { p { class: "form-error", role: "alert", "Couldn't load your apps: {err}" } },
+                Some(Ok(())) if apps.read().is_empty() => rsx! {
+                    p { class: "form-hint", "None yet. Apps you connect by signing in show here." }
+                },
+                Some(Ok(())) => rsx! {
+                    ul { class: "token-list",
+                        for app in apps() {
+                            AppRow { key: "{app.id}", app, apps }
+                        }
                     }
-                }
+                },
             }
         }
     }

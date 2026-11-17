@@ -12,9 +12,9 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    DropdownAction,
-    download::download,
-    icon::{self, Icon},
+    DropdownAction, IconButton,
+    download::{download, unsafe_in_names},
+    icon,
 };
 
 /// A board's page, or a wiki page on its board.
@@ -44,15 +44,13 @@ pub fn PdfButton(
     let busy = use_signal(|| false);
     let label = if busy() { "Exporting…" } else { "Export to PDF" };
     rsx! {
-        button {
+        IconButton {
             class,
-            r#type: "button",
-            title: label,
-            "aria-label": label,
+            label,
+            icon: icon::DOWNLOAD,
             "aria-busy": busy(),
             disabled: busy(),
             onclick: move |_| export(href.clone(), title.clone(), before, onerror, busy),
-            Icon { paths: icon::DOWNLOAD, size: 16 }
         }
     }
 }
@@ -97,17 +95,7 @@ fn export(href: String, title: String, before: Option<Before>, onerror: EventHan
 
 /// `<title>.pdf`, without what file names can't hold.
 fn file_name(title: &str) -> String {
-    let name: String =
-        title
-            .chars()
-            .map(|c| {
-                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                    ' '
-                } else {
-                    c
-                }
-            })
-            .collect();
+    let name: String = title.chars().map(|c| if unsafe_in_names(c) { ' ' } else { c }).collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() { "Untitled.pdf".into() } else { format!("{name}.pdf") }
 }

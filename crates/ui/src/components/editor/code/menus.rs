@@ -8,17 +8,22 @@
 //! paragraphs around the cursor; in a table, the cell's text. Offsets both
 //! ways are UTF-16 units, as JS counts them.
 
+use dioxus::{document::Eval, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use models::item::LinkTarget;
 
-use crate::components::emoji;
+use crate::{
+    components::{emoji, item_links::LinkSource},
+    sleep,
+};
 
 use super::super::{
     commands::{self, Action, Applied, Command},
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
-    templates::TemplateChoice,
+    templates::{TemplateChoice, TemplateSource},
 };
+use super::{LINK_SEARCH_MS, MAX_LINK_SEARCH, ToJs};
 
 /// The formatting a right-click on selected text offers.
 const FORMATS: &[Format] = &[
@@ -394,6 +399,103 @@ fn edit(text: &str, start: usize, end: usize, insert: String, select: (usize, us
         }),
         insert,
     }
+}
+
+/// What an editor's menus can offer, and what they keep between showing a
+/// menu and its pick: the link picker's latest finds (`targets`) and the
+/// search they're for (`searching`). `error` says why a template couldn't
+/// be used.
+#[derive(Clone, Copy)]
+pub(super) struct Menus {
+    pub(super) offers: Offers,
+    pub(super) links: Option<LinkSource>,
+    pub(super) templates: Option<TemplateSource>,
+    pub(super) targets: Signal<Vec<LinkTarget>>,
+    pub(super) searching: Signal<u64>,
+    pub(super) error: Signal<Option<String>>,
+}
+
+/// Answers the editor's ask (`seq`) for a `kind` menu at `place`: at once,
+/// or, for the link picker, once typing pauses and the search is in (only
+/// the latest search answers). Nothing, for a menu it doesn't offer.
+pub(super) fn menu_for(menus: Menus, eval: Eval, seq: u64, kind: Kind, place: Place) {
+    let Menus { offers, links, templates, mut targets, mut searching, .. } = menus;
+    let menu = match kind {
+        Kind::Slash => command_menu(&place, offers),
+        Kind::Emoji => emoji_menu(place.query()),
+        Kind::Format => format_menu(place.cell),
+        Kind::Template => match templates {
+            Some(templates) => template_menu(&templates.find(place.query())),
+            None => return,
+        },
+        Kind::Link | Kind::Embed => {
+            let embed = kind == Kind::Embed;
+            let query = place.query().trim().to_owned();
+            searching.set(seq);
+            let Some(links) = links else {
+                return;
+            };
+            if query.chars().count() > MAX_LINK_SEARCH {
+                let _ = eval.send(ToJs::Menu { seq, menu: link_menu(&[], embed, false) });
+                return;
+            }
+            spawn(async move {
+                sleep(LINK_SEARCH_MS).await;
+                if *searching.peek() != seq {
+                    return;
+                }
+                let found = links.find(query).await;
+                if *searching.peek() == seq {
+                    let menu = link_menu(&found, embed, true);
+                    targets.set(found);
+                    let _ = eval.send(ToJs::Menu { seq, menu });
+                }
+            });
+            return;
+        }
+    };
+    let _ = eval.send(ToJs::Menu { seq, menu });
+}
+
+/// Answers a pick (`seq`) of the `index`th item in the `kind` menu at
+/// `place` with what it does, or `None` for nothing: at once, or for a
+/// template once its text is in.
+pub(super) fn edit_for(menus: Menus, eval: Eval, seq: u64, kind: Kind, index: usize, place: Place) {
+    let Menus { offers, links, templates, targets, mut error, .. } = menus;
+    let edit = match kind {
+        Kind::Slash => commands_at(&place, offers).get(index).map(|c| command_edit(&place, c)),
+        Kind::Emoji if place.query().ends_with(':') => shortcode_edit(&place),
+        Kind::Emoji => emoji::find(place.query(), emoji::MENU_LIMIT).get(index).map(|found| emoji_edit(&place, found)),
+        Kind::Format => formats(place.cell).get(index).map(|f| format_edit_at(&place, *f)),
+        Kind::Template => {
+            let choice = templates.and_then(|t| t.find(place.query()).get(index).cloned());
+            let (Some(templates), Some(choice)) = (templates, choice) else {
+                let _ = eval.send(ToJs::Edit { seq, edit: None });
+                return;
+            };
+            spawn(async move {
+                let edit = match templates.text(choice.id).await {
+                    Ok(body) => Some(template_edit(&place, &body)),
+                    Err(err) => {
+                        error.set(Some(format!("Couldn't use that template: {err}")));
+                        None
+                    }
+                };
+                let _ = eval.send(ToJs::Edit { seq, edit });
+            });
+            return;
+        }
+        Kind::Link | Kind::Embed => {
+            let target = targets.peek().get(index).cloned();
+            target.map(|target| {
+                if let Some(links) = links {
+                    links.picked(&target);
+                }
+                link_edit(&place, &target, kind == Kind::Embed)
+            })
+        }
+    };
+    let _ = eval.send(ToJs::Edit { seq, edit });
 }
 
 #[cfg(test)]

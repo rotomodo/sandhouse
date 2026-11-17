@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use dioxus::{document::Eval, html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
-use self::menus::{Edit, Kind, Menu, Offers, Place};
+use self::menus::{Edit, Kind, Menu, Menus, Offers, Place};
 use super::{
     PLACEHOLDER,
     format::Format,
@@ -40,7 +40,6 @@ use super::{
 };
 use crate::{
     components::{
-        emoji,
         item_links::LinkSource,
         markdown::{ItemLinks, to_html, to_wiki_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
@@ -236,10 +235,16 @@ pub(super) fn CodeEditor(
     let pictures = try_use_context::<PictureTarget>();
     let templates = try_use_context::<TemplateSource>();
     let offers = Offers { links: links.is_some(), pictures: pictures.is_some(), templates: templates.is_some() };
-    let mut targets = use_signal(Vec::<LinkTarget>::new);
-    let mut searching = use_signal(|| 0u64);
     let mut uploading = use_signal(|| false);
     let mut picture_error = use_signal(|| None::<String>);
+    let lists = Menus {
+        offers,
+        links,
+        templates,
+        targets: use_signal(Vec::<LinkTarget>::new),
+        searching: use_signal(|| 0u64),
+        error: picture_error,
+    };
     // Bumped to empty the file box after each pick.
     let mut picks = use_signal(|| 0u32);
 
@@ -312,89 +317,9 @@ pub(super) fn CodeEditor(
                                 shared.took(seq);
                             }
                         }
-                        FromJs::Menu { seq, kind, place } => {
-                            let menu = match kind {
-                                Kind::Slash => menus::command_menu(&place, offers),
-                                Kind::Emoji => menus::emoji_menu(place.query()),
-                                Kind::Format => menus::format_menu(place.cell),
-                                Kind::Template => match templates {
-                                    Some(templates) => menus::template_menu(&templates.find(place.query())),
-                                    None => continue,
-                                },
-                                Kind::Link | Kind::Embed => {
-                                    // Looked for once typing pauses; only
-                                    // the latest search answers.
-                                    let embed = kind == Kind::Embed;
-                                    let query = place.query().trim().to_owned();
-                                    searching.set(seq);
-                                    let Some(links) = links else {
-                                        continue;
-                                    };
-                                    if query.chars().count() > MAX_LINK_SEARCH {
-                                        let _ =
-                                            eval.send(ToJs::Menu { seq, menu: menus::link_menu(&[], embed, false) });
-                                        continue;
-                                    }
-                                    spawn(async move {
-                                        sleep(LINK_SEARCH_MS).await;
-                                        if *searching.peek() != seq {
-                                            return;
-                                        }
-                                        let found = links.find(query).await;
-                                        if *searching.peek() == seq {
-                                            let menu = menus::link_menu(&found, embed, true);
-                                            targets.set(found);
-                                            let _ = eval.send(ToJs::Menu { seq, menu });
-                                        }
-                                    });
-                                    continue;
-                                }
-                            };
-                            let _ = eval.send(ToJs::Menu { seq, menu });
-                        }
+                        FromJs::Menu { seq, kind, place } => menus::menu_for(lists, eval, seq, kind, place),
                         FromJs::Pick { seq, kind, index, place } => {
-                            let edit = match kind {
-                                Kind::Slash => menus::commands_at(&place, offers)
-                                    .get(index)
-                                    .map(|c| menus::command_edit(&place, c)),
-                                Kind::Emoji if place.query().ends_with(':') => menus::shortcode_edit(&place),
-                                Kind::Emoji => emoji::find(place.query(), emoji::MENU_LIMIT)
-                                    .get(index)
-                                    .map(|found| menus::emoji_edit(&place, found)),
-                                Kind::Format => {
-                                    menus::formats(place.cell).get(index).map(|f| menus::format_edit_at(&place, *f))
-                                }
-                                // Its text is fetched first: the edit's
-                                // sent once it's here.
-                                Kind::Template => {
-                                    let choice = templates.and_then(|t| t.find(place.query()).get(index).cloned());
-                                    let (Some(templates), Some(choice)) = (templates, choice) else {
-                                        let _ = eval.send(ToJs::Edit { seq, edit: None });
-                                        continue;
-                                    };
-                                    spawn(async move {
-                                        let edit = match templates.text(choice.id).await {
-                                            Ok(body) => Some(menus::template_edit(&place, &body)),
-                                            Err(err) => {
-                                                picture_error.set(Some(format!("Couldn't use that template: {err}")));
-                                                None
-                                            }
-                                        };
-                                        let _ = eval.send(ToJs::Edit { seq, edit });
-                                    });
-                                    continue;
-                                }
-                                Kind::Link | Kind::Embed => {
-                                    let target = targets.peek().get(index).cloned();
-                                    target.map(|target| {
-                                        if let Some(links) = links {
-                                            links.picked(&target);
-                                        }
-                                        menus::link_edit(&place, &target, kind == Kind::Embed)
-                                    })
-                                }
-                            };
-                            let _ = eval.send(ToJs::Edit { seq, edit });
+                            menus::edit_for(lists, eval, seq, kind, index, place)
                         }
                         FromJs::Shortcut { seq, letter, place } => {
                             let edit = Format::from_shortcut(&letter.to_lowercase())

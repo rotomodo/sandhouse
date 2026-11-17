@@ -17,7 +17,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        BoardTile,
+        BoardTile, IconButton,
         icon::{self, Icon},
     },
     shell::use_my_boards,
@@ -427,11 +427,11 @@ fn Strip(me: Uuid) -> Element {
                         onmouseleave: move |_| tip.set(None),
                         TabFace { path: tab.path.clone(), title: tab.title.clone() }
                         if many {
-                            button {
+                            IconButton {
                                 class: "tab-close",
-                                r#type: "button",
-                                title: "Close tab",
-                                "aria-label": "Close tab",
+                                label: "Close tab",
+                                icon: icon::CLOSE,
+                                size: 14,
                                 onclick: {
                                     let history = history.clone();
                                     move |event: MouseEvent| {
@@ -441,7 +441,6 @@ fn Strip(me: Uuid) -> Element {
                                         version += 1;
                                     }
                                 },
-                                Icon { paths: icon::CLOSE, size: 14 }
                             }
                         }
                     }
@@ -530,8 +529,7 @@ fn tab_class(open: bool, arriving: bool, dragged: bool) -> String {
 fn name_tab(history: &TabbedHistory, title: &str) -> bool {
     let Some(name) = name(title) else { return false };
     history.change(false, |tabs| {
-        let active = tabs.active;
-        let tab = tabs.get_mut(active).expect("the open tab is one of the tabs");
+        let tab = tabs.open_tab_mut();
         if tab.title == name {
             return false;
         }
@@ -553,7 +551,7 @@ fn name(title: &str) -> Option<String> {
 /// Opens tab `id`, keeping where the one you're leaving was scrolled and
 /// putting back where `id`'s was.
 async fn switch_to(history: Rc<TabbedHistory>, id: u64) {
-    let from = history.tabs().active;
+    let from = history.active();
     if from == id {
         return;
     }
@@ -572,7 +570,7 @@ async fn switch_to(history: Rc<TabbedHistory>, id: u64) {
 
 /// Closes tab `id`; if it was open, the last one open before it opens.
 fn close(history: &Rc<TabbedHistory>, id: u64) {
-    let was_open = history.tabs().active == id;
+    let was_open = history.active() == id;
     if history.change(false, |tabs| tabs.close(id)) && was_open {
         history.refresh();
         restore_scroll(history);

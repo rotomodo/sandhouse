@@ -23,6 +23,7 @@ use std::{
 use dioxus::fullstack::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 
 use super::server_url;
+use crate::components::download::unsafe_in_names;
 
 const UNREACHABLE: &str = "Couldn't reach the server. Check your connection and try again";
 
@@ -108,16 +109,10 @@ async fn fetch(href: &str, name: &str) -> Result<(String, Option<String>, Vec<u8
     let content_type = response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).map(str::to_owned);
     let body = response.bytes().await.map_err(|_| UNREACHABLE.to_owned())?;
     if !status.is_success() {
-        return Err(error_in(&body).unwrap_or_else(|| format!("Couldn't download it ({})", status.as_u16())));
+        let said = super::error_message(&String::from_utf8_lossy(&body));
+        return Err(said.unwrap_or_else(|| format!("Couldn't download it ({})", status.as_u16())));
     }
     Ok((named.unwrap_or_else(|| name.to_owned()), content_type, body.to_vec()))
-}
-
-/// The server's `{"error": "…"}`, if that's what it sent.
-fn error_in(body: &[u8]) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let message = value.get("error")?.as_str()?.trim();
-    (!message.is_empty()).then(|| message.to_owned())
 }
 
 /// Writes the file, off the UI thread, then shows it.
@@ -203,10 +198,7 @@ const MAX_NAME: usize = 200;
 /// not hidden, not one of Windows' device names, and not empty.
 fn safe_name(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name: String = name
-        .chars()
-        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
-        .collect();
+    let name: String = name.chars().map(|c| if unsafe_in_names(c) { '_' } else { c }).collect();
     let mut name = name.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned();
     if name.chars().count() > MAX_NAME {
         let ext = name.rfind('.').map(|dot| name[dot..].to_owned()).filter(|ext| ext.chars().count() <= 16);
@@ -423,12 +415,5 @@ mod tests {
         assert_eq!(file_name_in("attachment; filename=\"x.pdf\"; filename*=utf-8''%ZZ").as_deref(), Some("x.pdf"));
         assert_eq!(file_name_in("attachment"), None);
         assert_eq!(file_name_in("attachment; filename=\"\""), None);
-    }
-
-    #[test]
-    fn reads_the_servers_error() {
-        assert_eq!(error_in(br#"{"error":"not found"}"#).as_deref(), Some("not found"));
-        assert_eq!(error_in(b"<html>Bad gateway</html>"), None);
-        assert_eq!(error_in(br#"{"error":" "}"#), None);
     }
 }

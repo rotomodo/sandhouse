@@ -7,7 +7,12 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::safety::{ReportTarget, ReportView};
-use crate::{Route, components::{ErrorLine, Footer, LoadError, Loading, TopBar, ago, use_mutation}, error_text};
+use crate::{
+    Route,
+    cache::loaded,
+    components::{ErrorLine, Footer, TopBar, ago, use_mutation},
+    error_text,
+};
 
 #[component]
 pub fn Admin() -> Element {
@@ -18,17 +23,16 @@ pub fn Admin() -> Element {
         suspended.restart();
     };
 
-    let body = match &*reports.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load reports", err } },
-        Some(Ok(None)) => rsx! { p { class: "feed-note", "This page is for SandHouse admins." } },
-        Some(Ok(Some(list))) => rsx! {
+    let body = match loaded(reports, "load reports") {
+        Err(shown) => shown,
+        Ok(None) => rsx! { p { class: "feed-note", "This page is for SandHouse admins." } },
+        Ok(Some(list)) => rsx! {
             section { "aria-labelledby": "reports-heading",
                 h2 { id: "reports-heading", "Open reports ({list.len()})" }
                 if list.is_empty() {
                     p { class: "form-hint", "Nothing to review." }
                 }
-                for report in list.clone() {
+                for report in list {
                     ReportCard { key: "{report.id}", report, on_done: refresh }
                 }
             }

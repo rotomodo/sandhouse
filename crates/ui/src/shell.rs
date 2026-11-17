@@ -53,6 +53,7 @@ use crate::{
     },
     gateway::provide_gateway,
     history::{RouteTrail, Trail},
+    latest::{Latest, use_latest},
     pages::provide_feed_memory,
     panels::{PanelHost, provide_panels},
     swipes::use_swipes,
@@ -69,6 +70,8 @@ use models::{
 #[derive(Clone, Copy)]
 pub(crate) struct MyBoardsState {
     pub boards: Signal<Option<MyBoards>>,
+    /// The fetches out, so only the newest one's answer is kept.
+    fetches: Latest,
 }
 
 impl MyBoardsState {
@@ -81,7 +84,10 @@ impl MyBoardsState {
     /// `refresh`, for callers that wait on it.
     pub async fn fetch(self) {
         let mut boards = self.boards;
-        if let Ok(fresh) = api::boards::my_boards().await {
+        let this = self.fetches.start();
+        if let Ok(fresh) = api::boards::my_boards().await
+            && self.fetches.is_latest(this)
+        {
             boards.set(fresh);
         }
     }
@@ -142,9 +148,10 @@ impl MyBoardsState {
         (route.is_place() && route.board_id() == Some(id)).then_some(route)
     }
 
-    /// Where Messages' and the inbox's back arrow goes on phones when Back
-    /// would leave the app (`components::ScreenBar`): what's open in your
-    /// last board, or Discover if you aren't on one.
+    /// Where `/` goes inside the app, and Messages' and the inbox's back
+    /// arrow on phones when Back would leave the app
+    /// (`components::ScreenBar`): what's open in your last board, or
+    /// Discover if you aren't on one.
     pub fn main_screen(self) -> Route {
         let on_a_board = self.boards.read().as_ref().is_some_and(|mine| mine.last_visited.is_some());
         if on_a_board { self.target() } else { Route::discover() }
@@ -257,7 +264,8 @@ pub fn Shell() -> Element {
     let cache = use_cache();
     let (initial, initial_me, counts) = loaded.result.and_then(Result::ok).unwrap_or_default();
     let boards = use_signal(|| initial);
-    let my_boards = use_context_provider(|| MyBoardsState { boards });
+    let fetches = use_latest();
+    let my_boards = use_context_provider(|| MyBoardsState { boards, fetches });
     let mut me = use_signal(|| initial_me);
     use_context_provider(|| Me(me));
     // Checked again on a new page (at most every `ME_EVERY_MS`), in the
@@ -485,8 +493,5 @@ fn RailBoards(open: Option<Uuid>) -> Element {
 /// renders (see the app's `site::home`); this covers in-app links to it.
 #[component]
 pub fn Home() -> Element {
-    let state = use_my_boards();
-    let on_a_board = state.boards.peek().as_ref().is_some_and(|mine| mine.last_visited.is_some());
-    let to = if on_a_board { state.target() } else { Route::discover() };
-    rsx! { Redirect { to } }
+    rsx! { Redirect { to: use_my_boards().main_screen() } }
 }

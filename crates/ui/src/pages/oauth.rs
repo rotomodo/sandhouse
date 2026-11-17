@@ -14,7 +14,7 @@ use models::{board::BoardSummary, oauth::ConsentRequest, token::TokenAccess};
 use crate::{
     Route,
     cache::use_reloaded,
-    components::{Brand, LoadingInline},
+    components::{AccessFields, BoardsPick, Brand, LoadingInline},
     error_text,
 };
 
@@ -55,7 +55,9 @@ pub fn OAuthConsent(id: Uuid) -> Element {
 
 #[component]
 fn ConsentForm(request: ConsentRequest, boards: Vec<BoardSummary>) -> Element {
-    let start = if request.wants_write { TokenAccess::Write } else { TokenAccess::Read };
+    let access = use_signal(|| if request.wants_write { TokenAccess::Write } else { TokenAccess::Read });
+    let all = use_signal(|| true);
+    let picked = use_signal(Vec::new);
 
     rsx! {
         h1 { class: "auth-title", "Let {request.client_name} use SandHouse?" }
@@ -81,39 +83,9 @@ fn ConsentForm(request: ConsentRequest, boards: Vec<BoardSummary>) -> Element {
         }
         form { class: "form oauth-form", method: "post", action: "/api/oauth/consent",
             input { r#type: "hidden", name: "request", value: "{request.id}" }
-            fieldset { class: "token-fieldset",
-                legend { "What it can do" }
-                for option in TokenAccess::ALL {
-                    label { key: "{option.slug()}", class: "settings-check",
-                        input { r#type: "radio", name: "access", value: option.slug(), checked: option == start }
-                        span { strong { "{option.label()}" } " {option.description()}" }
-                    }
-                }
-            }
-            fieldset { class: "token-fieldset",
-                legend { "Boards" }
-                label { class: "settings-check",
-                    input { r#type: "radio", name: "boards", value: "all", checked: true }
-                    span { strong { "All your boards" } " Including ones you join later." }
-                }
-                label { class: "settings-check",
-                    input { r#type: "radio", name: "boards", value: "some" }
-                    span { strong { "Only these:" } }
-                }
-                // Always shown, so it works without the wasm; the server
-                // ignores them unless "Only these" is picked.
-                div { class: "token-boards",
-                    if boards.is_empty() {
-                        p { class: "form-hint", "You aren't on any boards yet." }
-                    }
-                    for board in boards {
-                        label { key: "{board.id}", class: "settings-check",
-                            input { r#type: "checkbox", name: "board", value: "{board.id}" }
-                            span { "{board.name}" }
-                        }
-                    }
-                }
-            }
+            // The boards are always listed, so the form works without the
+            // wasm; the server ignores them unless "Only these" is picked.
+            AccessFields { access, boards: BoardsPick { boards, all, picked, always_listed: true } }
             div { class: "oauth-actions",
                 button { class: "button button-primary", r#type: "submit", name: "decision", value: "approve", "Allow" }
                 button { class: "button button-ghost", r#type: "submit", name: "decision", value: "deny", "Don't allow" }

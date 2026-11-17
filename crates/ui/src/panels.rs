@@ -14,7 +14,10 @@ use uuid::Uuid;
 
 use crate::{
     Route,
-    components::icon::{self, Icon},
+    components::{
+        IconButton,
+        icon::{self, Icon},
+    },
     gateway::use_topic,
     pages::{InboxFeedView, MessagesPanel},
 };
@@ -155,14 +158,7 @@ pub(crate) fn PanelHost() -> Element {
                 Link { class: "side-panel-page", to: page, title: page_label, "aria-label": page_label,
                     Icon { paths: icon::LINK_OUT, size: 16 }
                 }
-                button {
-                    class: "side-panel-close",
-                    r#type: "button",
-                    title: "Close",
-                    "aria-label": "Close",
-                    onclick: move |_| panels.close(),
-                    Icon { paths: icon::CLOSE, size: 16 }
-                }
+                IconButton { class: "side-panel-close", label: "Close", icon: icon::CLOSE, onclick: move |_| panels.close() }
             }
             div { class: "side-panel-body",
                 match panel {

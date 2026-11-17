@@ -94,8 +94,9 @@ impl BrowserSignIn {
         self.waiting.set(true);
         let task = spawn(async move {
             let provider = self.provider;
-            match wait_for_browser(provider).await {
-                Ok(Answer::Code { code, verifier }) => {
+            let (verifier, challenge, state) = secrets();
+            match wait_for_browser(provider, &challenge, &state).await {
+                Ok(Answer::Code(code)) => {
                     // Back from the browser. Wayland may not let the app take
                     // the focus; then the compositor flags it instead.
                     #[cfg(feature = "desktop")]
@@ -130,8 +131,8 @@ fn show(error: AuthError) {
 
 /// What the browser came back with.
 enum Answer {
-    /// Signed in: trade `code` with `verifier`.
-    Code { code: String, verifier: String },
+    /// Signed in: trade the code with the sign-in's verifier.
+    Code(String),
     /// Signed in to an account that can't (suspended).
     Refused(AuthError),
     /// Turned down on Google's or Apple's page.
@@ -151,29 +152,22 @@ fn secrets() -> (String, String, String) {
 /// Opens the sign-in in the system's sheet, and reads what it came back to
 /// (`backend::auth::app_sign_in::APP_CALLBACK`).
 #[cfg(target_os = "ios")]
-async fn wait_for_browser(provider: Provider) -> io::Result<Answer> {
-    let (verifier, challenge, state) = secrets();
+async fn wait_for_browser(provider: Provider, challenge: &str, state: &str) -> io::Result<Answer> {
     let url = format!("{}{}?state={state}&challenge={challenge}", server_url(), provider.path());
     // Closed before the end: cancelled.
     let Some(back) = super::web_auth::sign_in(&url).await? else {
         return Ok(Answer::Cancelled);
     };
     let back = url::Url::parse(&back).map_err(io::Error::other)?;
-    match from_url(&back, &state) {
-        Some(Reply::Code(code)) => Ok(Answer::Code { code, verifier }),
-        Some(Reply::Refused(error)) => Ok(Answer::Refused(error)),
-        Some(Reply::Cancelled) => Ok(Answer::Cancelled),
-        None => Err(io::Error::other("the sign-in came back with something else")),
-    }
+    from_url(&back, state).ok_or_else(|| io::Error::other("the sign-in came back with something else"))
 }
 
 /// Opens the browser at the server's sign-in for apps, and waits for it to
 /// come back to our port.
 #[cfg(feature = "desktop")]
-async fn wait_for_browser(provider: Provider) -> io::Result<Answer> {
+async fn wait_for_browser(provider: Provider, challenge: &str, state: &str) -> io::Result<Answer> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
-    let (verifier, challenge, state) = secrets();
     let url = format!("{}{}?port={port}&state={state}&challenge={challenge}", server_url(), provider.path());
     webbrowser::open(&url)?;
 
@@ -181,31 +175,20 @@ async fn wait_for_browser(provider: Provider) -> io::Result<Answer> {
         loop {
             let (stream, _) = listener.accept().await?;
             // One that's slow, broken or not ours: on to the next.
-            if let Ok(Ok(Some(answer))) = tokio::time::timeout(READ, reply(stream, &state)).await {
+            if let Ok(Ok(Some(answer))) = tokio::time::timeout(READ, reply(stream, state)).await {
                 return io::Result::Ok(answer);
             }
         }
     };
-    let answer = tokio::time::timeout(WAIT, answer)
+    tokio::time::timeout(WAIT, answer)
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the browser didn't come back"))??;
-    Ok(match answer {
-        Reply::Code(code) => Answer::Code { code, verifier },
-        Reply::Refused(error) => Answer::Refused(error),
-        Reply::Cancelled => Answer::Cancelled,
-    })
-}
-
-enum Reply {
-    Code(String),
-    Refused(AuthError),
-    Cancelled,
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the browser didn't come back"))?
 }
 
 #[cfg(feature = "desktop")]
 /// Reads one request and answers it with a page for the browser tab: the
 /// server's redirect, if it carries our `state`.
-async fn reply(mut stream: TcpStream, state: &str) -> io::Result<Option<Reply>> {
+async fn reply(mut stream: TcpStream, state: &str) -> io::Result<Option<Answer>> {
     let mut request = Vec::new();
     let mut buf = [0u8; 1024];
     while !request.windows(4).any(|w| w == b"\r\n\r\n") && request.len() < MAX_REQUEST {
@@ -217,9 +200,9 @@ async fn reply(mut stream: TcpStream, state: &str) -> io::Result<Option<Reply>> 
     }
     let answer = parse(&String::from_utf8_lossy(&request), state);
     let (status, title, text) = match &answer {
-        Some(Reply::Code(_)) => ("200 OK", "Signed in", "You can close this tab and go back to SandHouse."),
-        Some(Reply::Refused(_)) => ("200 OK", "Not signed in", "Go back to SandHouse to see why."),
-        Some(Reply::Cancelled) => ("200 OK", "Sign-in cancelled", "Go back to SandHouse to try again."),
+        Some(Answer::Code(_)) => ("200 OK", "Signed in", "You can close this tab and go back to SandHouse."),
+        Some(Answer::Refused(_)) => ("200 OK", "Not signed in", "Go back to SandHouse to see why."),
+        Some(Answer::Cancelled) => ("200 OK", "Sign-in cancelled", "Go back to SandHouse to try again."),
         None => ("400 Bad Request", "Not this sign-in", "Start again from SandHouse."),
     };
     let body = page(title, text);
@@ -237,7 +220,7 @@ async fn reply(mut stream: TcpStream, state: &str) -> io::Result<Option<Reply>> 
 /// The answer in a request's first line, `GET /?state=…&code=… HTTP/1.1`, if
 /// it's for this sign-in.
 #[cfg(feature = "desktop")]
-fn parse(request: &str, state: &str) -> Option<Reply> {
+fn parse(request: &str, state: &str) -> Option<Answer> {
     let mut first = request.lines().next()?.split(' ');
     let (method, target) = (first.next()?, first.next()?);
     let url = url::Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
@@ -249,16 +232,16 @@ fn parse(request: &str, state: &str) -> Option<Reply> {
 
 /// The answer in where the sign-in came back to (`?state=…&code=…`), if
 /// it's for this sign-in.
-fn from_url(url: &url::Url, state: &str) -> Option<Reply> {
+fn from_url(url: &url::Url, state: &str) -> Option<Answer> {
     let get = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
     if get("state").as_deref() != Some(state) {
         return None;
     }
     Some(match (get("code"), get("error")) {
-        (Some(code), _) => Reply::Code(code),
+        (Some(code), _) => Answer::Code(code),
         (None, Some(error)) => match AuthError::from_slug(&error) {
-            Some(error) => Reply::Refused(error),
-            None => Reply::Cancelled,
+            Some(error) => Answer::Refused(error),
+            None => Answer::Cancelled,
         },
         (None, None) => return None,
     })
@@ -285,11 +268,11 @@ mod tests {
     fn parsed(target: &str) -> Option<&'static str> {
         let request = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
         parse(&request, STATE).map(|reply| match reply {
-            Reply::Code(code) if code == "a+b/c=" => "code",
-            Reply::Code(_) => "other code",
-            Reply::Refused(AuthError::Suspended) => "suspended",
-            Reply::Refused(_) => "refused",
-            Reply::Cancelled => "cancelled",
+            Answer::Code(code) if code == "a+b/c=" => "code",
+            Answer::Code(_) => "other code",
+            Answer::Refused(AuthError::Suspended) => "suspended",
+            Answer::Refused(_) => "refused",
+            Answer::Cancelled => "cancelled",
         })
     }
 

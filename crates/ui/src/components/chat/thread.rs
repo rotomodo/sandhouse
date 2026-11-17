@@ -17,10 +17,7 @@ use super::{
     starts_run, toggle, use_chat,
 };
 use crate::{
-    components::{
-        LoadError, Loading,
-        icon::{self, Icon},
-    },
+    components::{IconButton, LoadError, Loading, icon},
     error_text,
     gateway::use_topic,
 };
@@ -165,14 +162,7 @@ pub(super) fn ThreadPane(
             div { class: "ch-thread-head",
                 h2 { class: "ch-thread-title", "Thread" }
                 span { class: "ch-thread-place", "{name}" }
-                button {
-                    class: "ch-thread-close",
-                    r#type: "button",
-                    title: "Close thread",
-                    "aria-label": "Close thread",
-                    onclick: close,
-                    Icon { paths: icon::CLOSE, size: 18 }
-                }
+                IconButton { class: "ch-thread-close", label: "Close thread", icon: icon::CLOSE, size: 18, onclick: close }
             }
             div { class: "ch-thread-scroll", role: "log", "aria-label": "Replies",
                 div { class: "ch-list", {body} }

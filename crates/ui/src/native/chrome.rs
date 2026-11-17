@@ -22,7 +22,7 @@ use dioxus::desktop::{
 use dioxus::prelude::*;
 use gtk::prelude::GtkSettingsExt;
 
-use crate::components::icon::Icon;
+use crate::components::IconButton;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Button {
@@ -146,13 +146,11 @@ fn WindowButton(button: Button, maximized: bool) -> Element {
         }
     };
     rsx! {
-        button {
+        IconButton {
             class: if button == Button::Close { "window-button window-button-close" } else { "window-button" },
-            r#type: "button",
-            title: label,
-            "aria-label": label,
+            label,
+            icon: paths,
             onclick,
-            Icon { paths, size: 16 }
         }
     }
 }

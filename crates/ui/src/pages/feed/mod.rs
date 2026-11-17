@@ -29,12 +29,14 @@ pub use query::{FeedQuery, FeedView};
 
 use crate::{
     Route, address,
+    cache::loaded,
     components::{
-        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, LoadingBoundary, PageMeta, PostCard,
-        SearchBox, StructuredData, TopBar, WebsiteLink,
+        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, LoadingBoundary, PageMeta, PostCard, SearchBox,
+        StructuredData, TopBar, WebsiteLink,
         icon::{self, Icon},
+        use_mutation,
     },
-    history, keyed,
+    error_text, history, keyed,
     pages::NewPostButton,
     shell::use_me,
 };
@@ -168,14 +170,12 @@ fn KindFilter(query: FeedQuery) -> Element {
                 span { class: "kind-filter-text", "{current}" }
                 Icon { paths: icon::CHEVRON_DOWN, size: 16 }
             },
-            DropdownLink { to: Route::Feed { query: query.with_kind(None) }, selected: query.kind.is_none(),
-                span { class: "dropdown-item-text", "All kinds" }
-            }
+            DropdownLink { to: Route::Feed { query: query.with_kind(None) }, selected: query.kind.is_none(), label: "All kinds" }
             DropdownSeparator {}
             for kind in PostKind::OFFERED {
                 DropdownLink { key: "{kind.slug()}", to: Route::Feed { query: query.with_kind(Some(kind)) },
                     selected: query.kind == Some(kind),
-                    span { class: "dropdown-item-text", "{kind.label()}" }
+                    label: kind.label(),
                 }
             }
         }
@@ -233,10 +233,9 @@ fn FreshPosts(query: FeedQuery) -> Element {
     let just_posted = use_hook(|| memory.just_posted());
     use_effect(move || memory.shown_just_posted());
 
-    let (mut first, ranked) = match &*first.read() {
-        None => return rsx! { Loading {} },
-        Some(Err(err)) => return rsx! { LoadError { what: "load posts", err } },
-        Some(Ok(page)) => page.clone(),
+    let (mut first, ranked) = match loaded(first, "load posts") {
+        Ok(page) => page,
+        Err(shown) => return shown,
     };
     if let Some(post) = just_posted.filter(|_| !query.is_filtered()) {
         first.retain(|other| other.id != post.id);
@@ -279,8 +278,7 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
     // one fetched. `None` until "Show more" has fetched one.
     let mut cursor = use_signal(|| initial.cursor);
     let mut exhausted = use_signal(|| initial.exhausted);
-    let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let fetching = use_mutation();
 
     {
         let (query, first) = (query.clone(), first.clone());
@@ -324,20 +322,12 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
             let query = query.clone();
             let mut shown: HashSet<Uuid> = first_ids.iter().copied().collect();
             shown.extend(more.read().iter().map(|post| post.id));
-            loading.set(true);
-            spawn(async move {
+            let call = async move {
                 let mut before = cursor().or(first_cursor);
                 // Pages can be all posts already shown at the top; keep going
                 // until something's new or the feed runs out.
                 loop {
-                    let page = match fetch_page(query.clone(), before).await {
-                        Ok(page) => page,
-                        Err(err) => {
-                            error.set(Some(err));
-                            break;
-                        }
-                    };
-                    error.set(None);
+                    let page = fetch_page(query.clone(), before).await?;
                     let done = (page.len() as i64) < PAGE_SIZE;
                     if done {
                         exhausted.set(true);
@@ -353,10 +343,10 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
                     let shown_before = shown.len();
                     report_shown(fresh.iter().map(|post| post.id), Surface::Feed, shown_before);
                     more.write().extend(fresh);
-                    break;
+                    return Ok::<_, String>(());
                 }
-                loading.set(false);
-            });
+            };
+            fetching.run(call, |()| {});
         }
     };
 
@@ -374,15 +364,15 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
                 PostCard { key: "{post.id}", post: post.clone(), surface: Surface::Feed, position: first_len + i }
             }
         }
-        if let Some(err) = error() {
+        if let Some(err) = fetching.error() {
             LoadError { what: "load more", err }
         }
         if has_more {
             button {
                 class: "button button-ghost feed-more",
-                disabled: loading(),
+                disabled: fetching.busy(),
                 onclick: show_more,
-                if loading() { "Loading…" } else { "Show more" }
+                if fetching.busy() { "Loading…" } else { "Show more" }
             }
         }
     }
@@ -393,13 +383,12 @@ async fn fetch_first(query: FeedQuery) -> Result<(Vec<Post>, bool), String> {
     if query.is_filtered() {
         return fetch_page(query, None).await.map(|posts| (posts, false));
     }
-    let page = api::posts::recommended_posts().await.map_err(|err| err.to_string())?;
+    let page = api::posts::recommended_posts().await.map_err(|err| error_text(&err))?;
     Ok((page.posts, page.ranked))
 }
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {
-    let text = Some(query.text.trim().to_owned()).filter(|t| !t.is_empty());
-    api::posts::list_posts(query.kind, text, None, before).await.map_err(|err| err.to_string())
+    api::posts::list_posts(query.kind, query.search(), None, before).await.map_err(|err| error_text(&err))
 }
 
 /// Reports the first page as shown. Effects only run in the browser, once

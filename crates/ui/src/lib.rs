@@ -8,6 +8,7 @@ mod device_docs;
 mod gateway;
 mod history;
 mod haptics;
+mod latest;
 mod local_time;
 #[cfg(feature = "native")]
 pub mod native;

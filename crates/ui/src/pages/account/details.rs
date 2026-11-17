@@ -9,10 +9,7 @@ use models::{
     auth::{EMAIL_MAX_CHARS, PASSWORD_MIN_CHARS},
     user::User,
 };
-use crate::{
-    components::{FormStatus, PasswordField, PostForm, StatusLine, SubmitButton},
-    error_text,
-};
+use crate::components::{FormStatus, PasswordField, PostForm, StatusLine, SubmitButton};
 
 #[component]
 pub fn AccountInfo(notice: String) -> Element {
@@ -249,25 +246,25 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
 
     let email = user.read().email.clone();
     let matches = confirm_email.read().trim().eq_ignore_ascii_case(&email);
-    let deleting = status() == FormStatus::Saving;
+    // Still deleting once it's done: the page is on its way out.
+    let deleting = matches!(status(), FormStatus::Saving | FormStatus::Saved(_));
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         let confirm = confirm_email.read().trim().to_owned();
         let password = has_password().then(|| current_password.read().clone());
-        status.set(FormStatus::Saving);
-        spawn(async move {
-            match api::account::delete_account(confirm, password).await {
-                // A full load rather than a route change, so nothing on the
-                // page still thinks someone's signed in.
-                Ok(()) => {
-                    document::eval("window.location.replace('/')");
-                }
-                Err(err) => {
-                    current_password.set(String::new());
-                    status.set(FormStatus::Failed(error_text(&err)));
-                }
+        let call = async move {
+            let deleted = api::account::delete_account(confirm, password).await;
+            if deleted.is_err() {
+                current_password.set(String::new());
             }
+            deleted
+        };
+        // A full load rather than a route change, so nothing on the page
+        // still thinks someone's signed in.
+        FormStatus::run(status, call, |()| {
+            document::eval("window.location.replace('/')");
+            "Deleted."
         });
     };
 

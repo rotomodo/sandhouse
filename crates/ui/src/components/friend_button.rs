@@ -30,37 +30,28 @@ pub fn FriendButton(
         return rsx! {};
     };
 
-    let act = move |to: Action| {
-        let call = async move {
-            match to {
-                Action::Add => api::friends::add_friend(user_id).await,
-                Action::Accept => api::friends::accept_friend(user_id).await,
-                Action::Remove => api::friends::remove_friend(user_id).await,
-            }
-        };
-        action.run(call, move |status| changed.set(Some(status)));
-    };
+    let act = move |to: FriendAction| action.run(to.send(user_id), move |status| changed.set(Some(status)));
     let busy = action.busy();
 
     rsx! {
         match status {
             Friendship::None => rsx! {
                 button { class: "button button-ghost button-small", r#type: "button", disabled: busy,
-                    onclick: move |_| act(Action::Add), "Add friend"
+                    onclick: move |_| act(FriendAction::Add), "Add friend"
                 }
             },
             Friendship::Requested => rsx! {
                 button { class: "button button-ghost button-small", r#type: "button", disabled: busy,
                     title: "You asked to be friends. Click to take it back.",
-                    onclick: move |_| act(Action::Remove), "Cancel friend request"
+                    onclick: move |_| act(FriendAction::Remove), "Cancel friend request"
                 }
             },
             Friendship::Incoming => rsx! {
                 button { class: "button button-primary button-small", r#type: "button", disabled: busy,
-                    onclick: move |_| act(Action::Accept), "Accept friend request"
+                    onclick: move |_| act(FriendAction::Accept), "Accept friend request"
                 }
                 button { class: "button button-ghost button-small", r#type: "button", disabled: busy,
-                    onclick: move |_| act(Action::Remove), "Decline"
+                    onclick: move |_| act(FriendAction::Remove), "Decline"
                 }
             },
             Friendship::Friends => rsx! {
@@ -71,9 +62,33 @@ pub fn FriendButton(
     }
 }
 
+/// What a friend button or menu item asks the server for.
 #[derive(Clone, Copy)]
-enum Action {
+pub(crate) enum FriendAction {
     Add,
     Accept,
     Remove,
+}
+
+impl FriendAction {
+    /// The one step forward from `status`, and what its button says:
+    /// asking, accepting, or taking a request back. `None` once you're
+    /// friends (unfriending is on the friends page).
+    pub(crate) fn next(status: Friendship) -> Option<(Self, &'static str)> {
+        match status {
+            Friendship::None => Some((Self::Add, "Add friend")),
+            Friendship::Incoming => Some((Self::Accept, "Accept friend request")),
+            Friendship::Requested => Some((Self::Remove, "Cancel friend request")),
+            Friendship::Friends => None,
+        }
+    }
+
+    /// Asks for it, with `user`; the answer is where you stand now.
+    pub(crate) async fn send(self, user: Uuid) -> Result<Friendship, HttpError> {
+        match self {
+            Self::Add => api::friends::add_friend(user).await,
+            Self::Accept => api::friends::accept_friend(user).await,
+            Self::Remove => api::friends::remove_friend(user).await,
+        }
+    }
 }

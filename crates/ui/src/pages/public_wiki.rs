@@ -19,14 +19,14 @@ use crate::{
     Route, address,
     cache::use_reloaded,
     components::{
-        DESCRIPTION_CHARS, EmptyState, ErrorLine, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, Missing,
-        PageIcon, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        DESCRIPTION_CHARS, EmptyState, ErrorLine, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, PageIcon,
+        PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
         not_found, public_wiki_page_pdf, toc_headings,
     },
-    pages::public_items::{PublicSpaceIndex, space_phrase},
+    pages::public_items::{Gone, Head, PublicSpaceIndex, place_of, updated},
 };
 use models::{
     item::{ItemKind, ItemRef},
@@ -91,13 +91,7 @@ fn ReaderLoader(space: Uuid, page: Option<Uuid>) -> Element {
         Some(Ok((wiki, view))) => {
             rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } }
         }
-        Some(Err((true, _))) => rsx! {
-            Missing { title: "Not found · SandHouse" }
-            EmptyState { icon: icon::WIKI, title: "This wiki isn't here",
-                action: rsx! { Link { class: "button button-ghost button-small", to: Route::Home {}, "Go to SandHouse" } },
-                "It may not be public any more, or the page may have been moved or deleted."
-            }
-        },
+        Some(Err((true, _))) => rsx! { Gone { what: "wiki", icon: icon::WIKI } },
         Some(Err((false, err))) => rsx! { LoadError { what: "open this wiki", err } },
     }
 }
@@ -108,20 +102,7 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
     let title = wiki.space.title.clone();
     let mut error = use_signal(|| None::<String>);
     rsx! {
-        header { class: "wr-public-head",
-            span { class: "wr-public-icon",
-                match wiki.space.emoji.clone() {
-                    Some(emoji) => rsx! { span { class: "space-emoji", "aria-hidden": "true", "{emoji}" } },
-                    None => rsx! { Icon { paths: icon::space_kind(wiki.space.kind), size: 20 } },
-                }
-            }
-            div { class: "wr-public-name",
-                Link { class: "wr-public-title", to: Route::PublicWiki { space }, "{title}" }
-                span { class: "wr-public-board",
-                    "{space_phrase(wiki.space.kind)} on "
-                    Link { to: Route::BoardPage { id: wiki.space.board_id }, "{wiki.board_name}" }
-                }
-            }
+        Head { place: place_of(&wiki), title: None::<String>, kind: None::<ItemKind>, linked: true,
             if let Some(view) = &view {
                 PdfButton {
                     class: "wk-icon-button wr-public-pdf",
@@ -139,14 +120,14 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
                 // The page's own address, also when it's open at the wiki's
                 // (its home page).
                 let path = address(&Route::PublicWikiPage { space, page: view.page.id });
-                // A date, not "3h ago": the same on the server as in the
-                // browser, and it's what readers outside the board want.
-                let updated = format!("Last updated {}", view.page.updated_at.format("%B %-d, %Y"));
+                // A date, not "3h ago": it's what readers outside the board
+                // want.
+                let byline = updated(view.page.updated_at);
                 let home = wiki.space.kind == SpaceKind::Wiki
                     && wiki::home(&wiki.pages, wiki.space.home_page).is_some_and(|home| home.id == view.page.id);
                 rsx! {
                     PageMeta { title: "{page_title} · {title}", description, path, kind: "article" }
-                    WikiReading { view, at: ReadAt::Public(space), byline: updated, home }
+                    WikiReading { view, at: ReadAt::Public(space), byline, home }
                 }
             }
             None => rsx! {
