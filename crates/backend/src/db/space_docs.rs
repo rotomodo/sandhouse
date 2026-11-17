@@ -72,7 +72,7 @@ pub struct Open {
 }
 
 /// Its snapshot with the edits after `folded` taken in.
-pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i64) -> sqlx::Result<LoroDoc> {
+async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i64) -> sqlx::Result<LoroDoc> {
     let edits =
         sqlx::query_scalar!("SELECT edit FROM space_doc_edits WHERE doc_id = $1 AND seq > $2 ORDER BY seq", id, folded)
             .fetch_all(&mut *conn)
@@ -81,7 +81,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i6
 }
 
 /// A snapshot with `edits` (those after it, in order) taken in.
-pub(super) fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
+pub(crate) fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
     let doc = space_doc::load(snapshot).map_err(decode)?;
     if !edits.is_empty() {
         doc.import_batch(edits).map_err(decode)?;
