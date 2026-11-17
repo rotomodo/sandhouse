@@ -129,5 +129,6 @@ pub(crate) async fn returned_to() -> Option<f64> {
 
 /// Scrolls the window to `y`, once the page has laid out.
 pub(crate) fn scroll_to(y: f64) {
-    document::eval(&format!("requestAnimationFrame(() => window.scrollTo(0, {y}));"));
+    let _ =
+        document::eval("const y = await dioxus.recv(); requestAnimationFrame(() => window.scrollTo(0, y));").send(y);
 }

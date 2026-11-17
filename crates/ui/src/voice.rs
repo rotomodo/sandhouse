@@ -666,7 +666,7 @@ fn sync(state: Signals, engine: document::Eval) {
 /// Puts the screen `id` is sharing into its `<video>` (`vc-screen-<id>`),
 /// for the channel's page once it's drawn one.
 pub(crate) fn attach_screen(id: Uuid) {
-    document::eval(&format!("{}\nm.attach({:?});", import_engine(), id.to_string()));
+    let _ = document::eval(&format!("{}\nm.attach(await dioxus.recv());", import_engine())).send(id.to_string());
 }
 
 /// Whether this browser can share its screen (phones mostly can't).

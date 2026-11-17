@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 
-use super::{Ed, View, focus_canvas};
+use super::{Ed, View, capture_in, focus_canvas};
 use crate::pages::board::diagram::canvas::fill_of;
 use models::diagram::{Rect, ShapeKind};
 
@@ -53,7 +53,7 @@ pub(super) fn Minimap(ed: Ed) -> Element {
                 event.prevent_default();
                 event.stop_propagation();
                 held.set(Some(area));
-                document::eval(&format!("document.getElementById('{id}')?.setPointerCapture({})", event.pointer_id()));
+                capture_in(&id, event.pointer_id());
                 let at = event.element_coordinates();
                 go((at.x, at.y), area);
             },

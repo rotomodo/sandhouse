@@ -290,8 +290,11 @@ fn AppFrame(space_id: Uuid, source: String) -> Element {
         let frame_id = bridge_id.clone();
         let me = me.clone();
         async move {
-            let script = format!("const FRAME = {frame_id:?};\n{PAGE_JS}");
-            let mut eval = document::eval(&script);
+            let mut eval = document::eval(PAGE_JS);
+            // The frame's id comes first (app.js).
+            if eval.send(frame_id).is_err() {
+                return;
+            }
             let out = eval;
             let board = ctx.id();
             let who = Who {

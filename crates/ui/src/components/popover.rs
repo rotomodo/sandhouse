@@ -38,10 +38,10 @@ pub fn PopoverDialog(
 
 /// Opens popover `id` from code (a button can use `popovertarget`).
 pub fn show(id: &str) {
-    document::eval(&format!("document.getElementById({id:?})?.showPopover()"));
+    let _ = document::eval("document.getElementById(await dioxus.recv())?.showPopover()").send(id);
 }
 
 /// Closes popover `id`.
 pub fn hide(id: &str) {
-    document::eval(&format!("document.getElementById({id:?})?.hidePopover()"));
+    let _ = document::eval("document.getElementById(await dioxus.recv())?.hidePopover()").send(id);
 }

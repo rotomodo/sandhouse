@@ -353,11 +353,15 @@ fn use_window_sync(show: Show, on: bool) {
         if !on {
             return;
         }
-        let mut eval = document::eval(&format!(
-            "const channel = new BroadcastChannel('sl-{presentation}');
+        // The channel's name comes first, then the slides to post.
+        let mut eval = document::eval(
+            "const channel = new BroadcastChannel('sl-' + await dioxus.recv());
              channel.onmessage = (event) => dioxus.send(event.data);
-             while (true) channel.postMessage(await dioxus.recv());"
-        ));
+             while (true) channel.postMessage(await dioxus.recv());",
+        );
+        if eval.send(presentation.to_string()).is_err() {
+            return;
+        }
         channel.set(Some(eval));
         spawn(async move {
             while let Ok(id) = eval.recv::<String>().await {
@@ -422,7 +426,10 @@ fn Controls(
                 button { class: "sl-control", r#type: "button", title: "Your notes, the next slide and a timer, in another window",
                     onclick: move |event| {
                         event.stop_propagation();
-                        open_presenter(presenter.clone(), show.presentation);
+                        let opening = open_presenter(&presenter, show.presentation);
+                        spawn(async move {
+                            opening.await;
+                        });
                     },
                     Icon { paths: icon::NOTES, size: 18 }
                     span { class: "sl-control-label", "Presenter view" }
@@ -449,18 +456,29 @@ fn Controls(
     }
 }
 
-/// The presenter view in a window of its own, named for the presentation
-/// so a second click brings it back rather than opening another. The
-/// desktop app makes the window itself (`native::window::open_window`):
-/// its web views don't open any.
-fn open_presenter(presenter: Route, presentation: Uuid) {
+/// Opens `presenter` (the presenter view) in a window of its own, named for
+/// the presentation so a second click brings it back rather than opening
+/// another. The desktop app makes the window itself
+/// (`native::window::open_window`): its web views don't open any.
+///
+/// Call it in the click, so the browser lets the window open: it's asked
+/// for straight away, and the answer (false if the browser blocked it)
+/// comes after.
+pub(super) fn open_presenter(presenter: &Route, presentation: Uuid) -> impl Future<Output = bool> + use<> {
     let name = format!("sl-presenter-{presentation}");
     #[cfg(feature = "desktop")]
-    crate::native::window::open_window(name, presenter, 1200.0, 760.0);
+    {
+        crate::native::window::open_window(name, presenter.clone(), 1200.0, 760.0);
+        std::future::ready(true)
+    }
     #[cfg(not(feature = "desktop"))]
     {
-        let path = presenter.to_string();
-        document::eval(&format!("window.open({path:?}, {name:?}, 'popup,width=1200,height=760');"));
+        let eval = document::eval(
+            "const [path, name] = await dioxus.recv();
+             return !!window.open(path, name, 'popup,width=1200,height=760');",
+        );
+        let sent = eval.send((presenter.to_string(), name)).is_ok();
+        async move { sent && eval.join::<bool>().await.unwrap_or(false) }
     }
 }
 
