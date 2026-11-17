@@ -23,6 +23,8 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
+use crate::components::{LoadError, Loading};
+
 /// How many things are kept in memory; the least recently used go first.
 const MAX_ENTRIES: usize = 100;
 /// How long after a change it's written to disk, in milliseconds, so a
@@ -317,6 +319,32 @@ where
         // Still waiting for the first: the boundary's fallback is up.
         Err(err) if !*shown.peek() => Err(err),
         Err(_) => Ok(None),
+    }
+}
+
+/// What a loader's resource (from `use_server_future`, `use_reloaded` or
+/// `use_resource`) loaded, or what to show in its place: `Loading` while
+/// it's out (or `use_reloaded` gave `None`), `LoadError` ("Couldn't
+/// {what}: …") if it failed. One `match` instead of the three arms:
+///
+/// ```ignore
+/// let posts = match loaded(use_reloaded(..)?, "load posts") {
+///     Ok(posts) => posts,
+///     Err(shown) => return shown,
+/// };
+/// ```
+pub(crate) fn loaded<T, E>(resource: impl Into<Option<Resource<Result<T, E>>>>, what: &str) -> Result<T, Element>
+where
+    T: Clone + 'static,
+    E: std::fmt::Display + 'static,
+{
+    let Some(resource) = resource.into() else {
+        return Err(rsx! { Loading {} });
+    };
+    match &*resource.read() {
+        None => Err(rsx! { Loading {} }),
+        Some(Err(err)) => Err(rsx! { LoadError { what, err: err.to_string() } }),
+        Some(Ok(value)) => Ok(value.clone()),
     }
 }
 

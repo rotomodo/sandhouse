@@ -107,6 +107,12 @@ like a second top bar after switching boards. `use_cached` does the same.
 Something small that loads on a page (a status pill, a count) uses
 `use_resource` instead, so the page never waits on it.
 
+- `cache::loaded(resource, "load posts")` is the three arms in one: the
+  value (cloned) once it's in, or `Err` with what to show instead
+  (`Loading` while it's out, `LoadError` if it failed). It takes a
+  `Resource` (`use_server_future`, `use_resource`) or `use_reloaded`'s
+  `Option<Resource>`, so no second `None` arm:
+  `let posts = match loaded(use_reloaded(..)?, "load posts") { Ok(posts) => posts, Err(shown) => return shown };`
 - `Loading {}`, `LoadError { what: "load the meetings", err }`. `Loading`
   is one of the avatar insects, picked at random on the client, walking in
   place on sliding sand over "Loading…" (`size` for other than 56px). In a
