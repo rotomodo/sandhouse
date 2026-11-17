@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use super::space_doc::{Field, Shape as DocShape};
 use super::{item::ItemRef, merge, slug::slug_enum};
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most};
 
 mod drawio;
 mod file;
@@ -787,9 +787,7 @@ impl DiagramDoc {
             if !shape.rotation.is_finite() || shape.rotation.abs() > 360.0 {
                 return Err("a shape is turned too far".into());
             }
-            if shape.text.chars().count() > MAX_TEXT {
-                return Err(Invalid(format!("a shape's text is at most {MAX_TEXT} characters")));
-            }
+            at_most(&shape.text, MAX_TEXT, "a shape's text is")?;
             check_color(shape.fill.as_deref())?;
             check_color(shape.stroke.as_deref())?;
             if let Some(link) = &shape.link {
@@ -825,9 +823,7 @@ impl DiagramDoc {
             if edge.points.iter().any(|(x, y)| !coord(*x) || !coord(*y)) {
                 return Err("an arrow is out of bounds".into());
             }
-            if edge.label.chars().count() > MAX_TEXT {
-                return Err(Invalid(format!("an arrow's label is at most {MAX_TEXT} characters")));
-            }
+            at_most(&edge.label, MAX_TEXT, "an arrow's label is")?;
             check_color(edge.stroke.as_deref())?;
         }
         Ok(())

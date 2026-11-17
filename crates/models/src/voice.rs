@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most};
 
 /// The most people in one voice channel.
 pub const MAX_IN_CALL: usize = 25;
@@ -43,9 +43,7 @@ impl VoiceDevice {
     /// Trims the label, and checks it's short and on one line.
     pub fn validate(mut self) -> Result<Self, Invalid> {
         let label = self.label.trim();
-        if label.chars().count() > Self::MAX_LABEL {
-            return Err(Invalid(format!("a device's name is at most {} characters", Self::MAX_LABEL)));
-        }
+        at_most(label, Self::MAX_LABEL, "a device's name is")?;
         if label.chars().any(char::is_control) {
             return Err("a device's name is one line of text".into());
         }

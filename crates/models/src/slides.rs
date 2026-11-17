@@ -22,7 +22,7 @@ use super::{
     space_doc::{DocError, Field, Kind, Shape as DocShape, err, object_uuid, render_as},
     user::PublicUser,
 };
-use crate::text::Invalid;
+use crate::text::{Invalid, fits};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SLIDES: usize = 300;
@@ -210,11 +210,11 @@ impl SlideDoc {
             if !ids.insert(slide.id) {
                 return Err(Invalid(format!("slide {n} has the same id as another")));
             }
-            if slide.title.chars().count() > MAX_SLIDE_TITLE {
+            if !fits(&slide.title, MAX_SLIDE_TITLE) {
                 return Err(Invalid(format!("slide {n}'s title is over {MAX_SLIDE_TITLE} characters")));
             }
             for (part, text) in [("text", &slide.body), ("right column", &slide.aside), ("notes", &slide.notes)] {
-                if text.chars().count() > MAX_TEXT {
+                if !fits(text, MAX_TEXT) {
                     return Err(Invalid(format!("slide {n}'s {part} is over {MAX_TEXT} characters")));
                 }
             }

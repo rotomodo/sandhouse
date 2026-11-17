@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 use uuid::Uuid;
 
 use super::{
@@ -138,9 +138,7 @@ pub const MAX_DESCRIPTION: usize = 500;
 
 /// Checks a board's description, already trimmed.
 pub fn validate_description(description: &str) -> Result<(), Invalid> {
-    if description.chars().count() > MAX_DESCRIPTION {
-        return Err(Invalid(format!("descriptions are at most {MAX_DESCRIPTION} characters")));
-    }
+    at_most(description, MAX_DESCRIPTION, "descriptions are")?;
     check_text(description, "description")
 }
 
@@ -425,12 +423,8 @@ pub const MAX_NAME: usize = 120;
 /// Checks a new board's name, already trimmed. The browser and the server
 /// both run it.
 pub fn validate_name(name: &str) -> Result<(), Invalid> {
-    if name.is_empty() {
-        return Err("give the board a name".into());
-    }
-    if name.chars().count() > MAX_NAME {
-        return Err(Invalid(format!("names are at most {MAX_NAME} characters")));
-    }
+    required(name, "give the board a name")?;
+    at_most(name, MAX_NAME, "names are")?;
     check_text(name, "name")
 }
 

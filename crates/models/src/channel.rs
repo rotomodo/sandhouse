@@ -11,12 +11,11 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::text::Invalid;
+use crate::text::{Invalid, filled};
 use crate::{safety::check_text, space::clean_emoji};
 use uuid::Uuid;
 
 use super::{
-    post::check_len,
     user::{PublicUser, User, link_domain},
     work_item::{WorkItemInput, WorkItemState},
 };
@@ -97,7 +96,7 @@ impl Channel {
         if name.is_empty() {
             return Ok(());
         }
-        check_len(name, Self::MAX_NAME, "the chat's name")?;
+        filled(name, Self::MAX_NAME, "the chat's name")?;
         check_text(name, "chat name")
     }
 
@@ -123,7 +122,7 @@ impl Channel {
 
     /// Checks a name that's already been through `normalize_name`.
     pub fn validate_name(name: &str) -> Result<(), Invalid> {
-        check_len(name, Self::MAX_NAME, "the channel's name")?;
+        filled(name, Self::MAX_NAME, "the channel's name")?;
         check_text(name, "channel name")
     }
 
@@ -253,7 +252,7 @@ impl ChannelMessage {
     pub const MAX_FILES: usize = 10;
 
     pub fn validate_body(body: &str) -> Result<(), Invalid> {
-        check_len(body, Self::MAX_BODY, "message")?;
+        filled(body, Self::MAX_BODY, "message")?;
         check_text(body, "message")
     }
 

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{slug::slug_enum, user::PublicUser};
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 
 slug_enum! {
     /// What a space is. `ALL` is in the order the new space dialog offers
@@ -347,13 +347,8 @@ pub fn clean_emoji(emoji: &str) -> Result<String, Invalid> {
 /// presentation, a LaTeX document): not empty, at most `max` characters.
 /// Each kind's `validate_title` is this with its own limit.
 pub fn check_title(title: &str, max: usize) -> Result<(), Invalid> {
-    if title.is_empty() {
-        return Err("give it a title".into());
-    }
-    if title.chars().count() > max {
-        return Err(Invalid(format!("titles are at most {max} characters")));
-    }
-    Ok(())
+    required(title, "give it a title")?;
+    at_most(title, max, "titles are")
 }
 
 #[cfg(test)]

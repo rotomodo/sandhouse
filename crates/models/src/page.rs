@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most};
 
 /// A page as the board's page tree shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -103,13 +103,8 @@ impl Page {
     /// Checks a trimmed title and a body. Pages may be untitled while
     /// they're being written. The browser and the server both run it.
     pub fn validate(title: &str, body: &str) -> Result<(), Invalid> {
-        if title.chars().count() > Self::MAX_TITLE {
-            return Err(Invalid(format!("titles are at most {} characters", Self::MAX_TITLE)));
-        }
-        if body.chars().count() > Self::MAX_BODY {
-            return Err(Invalid(format!("pages are at most {} characters", Self::MAX_BODY)));
-        }
-        Ok(())
+        at_most(title, Self::MAX_TITLE, "titles are")?;
+        at_most(body, Self::MAX_BODY, "pages are")
     }
 
     /// A duplicate's title: the original's, marked as a copy, cut to fit.

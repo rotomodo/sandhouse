@@ -15,7 +15,7 @@ use super::{
     slug::slug_enum,
     user::PublicUser,
 };
-use crate::text::Invalid;
+use crate::text::{Invalid, keep_to, required};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_NOTES: usize = 2000;
@@ -144,15 +144,9 @@ impl MeetingInput {
 
     /// Checks a cleaned input; errors read as lowercase phrases.
     pub fn validate(&self) -> Result<(), Invalid> {
-        if self.title.is_empty() {
-            return Err("give the meeting a title".into());
-        }
-        if self.title.chars().count() > MAX_TITLE {
-            return Err(Invalid(format!("keep the title to {MAX_TITLE} characters")));
-        }
-        if self.notes.chars().count() > MAX_NOTES {
-            return Err(Invalid(format!("keep the notes to {MAX_NOTES} characters")));
-        }
+        required(&self.title, "give the meeting a title")?;
+        keep_to(&self.title, MAX_TITLE, "the title")?;
+        keep_to(&self.notes, MAX_NOTES, "the notes")?;
         if !(MIN_DURATION..=MAX_DURATION).contains(&self.duration_minutes) {
             return Err(Invalid(format!("a meeting runs from {MIN_DURATION} minutes to {} hours", MAX_DURATION / 60)));
         }

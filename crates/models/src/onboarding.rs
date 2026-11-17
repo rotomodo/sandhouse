@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::Invalid;
+use crate::text::{Invalid, not_too_long};
 
 use super::{
     matching::MatchProfile,
@@ -79,9 +79,7 @@ impl StartInput {
 
 /// The profile's last screen: a few lines about them, for their bio.
 pub fn validate_bio(bio: &str) -> Result<(), Invalid> {
-    if bio.chars().count() > ProfileInput::MAX_BIO {
-        return Err(Invalid(format!("your bio is too long (at most {} characters)", ProfileInput::MAX_BIO)));
-    }
+    not_too_long(bio, ProfileInput::MAX_BIO, "your bio")?;
     check_text(bio, "bio")
 }
 

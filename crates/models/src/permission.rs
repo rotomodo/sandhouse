@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::slug::slug_enum;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 
 slug_enum! {
     /// Something a member may or may not do on a board. The slug is what the
@@ -338,19 +338,12 @@ impl CustomRoleInput {
 
     /// Checks a normalized input. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), Invalid> {
-        if self.name.is_empty() {
-            return Err("give the role a name".into());
-        }
-        if self.name.chars().count() > CustomRole::MAX_NAME {
-            return Err(Invalid(format!("role names are at most {} characters", CustomRole::MAX_NAME)));
-        }
+        required(&self.name, "give the role a name")?;
+        at_most(&self.name, CustomRole::MAX_NAME, "role names are")?;
         if Role::from_slug(&self.name.to_lowercase()).is_some() {
             return Err("that's the name of a built-in role".into());
         }
-        if self.description.chars().count() > CustomRole::MAX_DESCRIPTION {
-            return Err(Invalid(format!("descriptions are at most {} characters", CustomRole::MAX_DESCRIPTION)));
-        }
-        Ok(())
+        at_most(&self.description, CustomRole::MAX_DESCRIPTION, "descriptions are")
     }
 }
 

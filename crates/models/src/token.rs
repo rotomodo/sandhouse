@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::slug::slug_enum;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 
 slug_enum! {
     /// Whether a token may change things, or only read.
@@ -86,12 +86,8 @@ impl NewToken {
 
     /// Checks a trimmed input. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), Invalid> {
-        if self.name.is_empty() {
-            return Err("give the token a name, like the tool you'll use it with".into());
-        }
-        if self.name.chars().count() > Self::MAX_NAME {
-            return Err(Invalid(format!("names are at most {} characters", Self::MAX_NAME)));
-        }
+        required(&self.name, "give the token a name, like the tool you'll use it with")?;
+        at_most(&self.name, Self::MAX_NAME, "names are")?;
         if let Some(boards) = &self.boards {
             if boards.is_empty() {
                 return Err("pick at least one board, or all of them".into());

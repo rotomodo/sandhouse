@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 
 /// The most an app's HTML can be, in bytes (as the table's `CHECK`).
 pub const MAX_SOURCE: usize = 512 * 1024;
@@ -82,12 +82,8 @@ pub fn validate_source(source: &str) -> Result<(), Invalid> {
 
 /// Checks a key: something, not too long, and no control characters.
 pub fn validate_key(key: &str) -> Result<(), Invalid> {
-    if key.is_empty() {
-        return Err("keys can't be empty".into());
-    }
-    if key.chars().count() > MAX_KEY {
-        return Err(Invalid(format!("keys are at most {MAX_KEY} characters")));
-    }
+    required(key, "keys can't be empty")?;
+    at_most(key, MAX_KEY, "keys are")?;
     if key.chars().any(char::is_control) {
         return Err("keys can't have control characters in them".into());
     }

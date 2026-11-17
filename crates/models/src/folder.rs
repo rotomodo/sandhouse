@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 use crate::{
     space::SpaceKind,
     space_doc::{DocError, Field, Kind, Shape, parse_as},
@@ -28,11 +28,8 @@ pub struct FolderFile {
 
 /// A trimmed name, or why it won't do.
 pub fn validate_title(title: &str) -> Result<(), Invalid> {
-    match title.chars().count() {
-        0 => Err("give the folder a name".into()),
-        n if n > MAX_TITLE => Err(Invalid(format!("folder names are at most {MAX_TITLE} characters"))),
-        _ => Ok(()),
-    }
+    required(title, "give the folder a name")?;
+    at_most(title, MAX_TITLE, "folder names are")
 }
 
 static FOLDER_SHAPE: Shape = Shape { fields: &[("title", Field::Text { max: MAX_TITLE })] };

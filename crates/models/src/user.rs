@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, not_too_long};
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -113,16 +113,12 @@ impl ProfileInput {
 
     /// The same limits the database enforces, plus well-formed links.
     pub fn validate(&self) -> Result<(), Invalid> {
-        if self.bio.chars().count() > Self::MAX_BIO {
-            return Err(Invalid(format!("your bio is too long (at most {} characters)", Self::MAX_BIO)));
-        }
+        not_too_long(&self.bio, Self::MAX_BIO, "your bio")?;
         if self.social_links.len() > Self::MAX_LINKS {
             return Err(Invalid(format!("at most {} links", Self::MAX_LINKS)));
         }
         for link in &self.social_links {
-            if link.chars().count() > Self::MAX_LINK {
-                return Err(Invalid(format!("links are at most {} characters", Self::MAX_LINK)));
-            }
+            at_most(link, Self::MAX_LINK, "links are")?;
             if link_domain(link).is_none() {
                 return Err(Invalid(format!("{link} doesn't look like a web address (they start with https://)")));
             }

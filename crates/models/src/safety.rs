@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most};
 use crate::{slug::slug_enum, user::PublicUser};
 
 slug_enum! {
@@ -63,9 +63,7 @@ pub const REPORTS_PER_HOUR: i64 = 20;
 /// Checks a reporter's note; blank becomes `None`.
 pub fn clean_note(note: &str) -> Result<Option<String>, Invalid> {
     let note = note.trim();
-    if note.chars().count() > REPORT_NOTE_MAX {
-        return Err(Invalid(format!("notes are at most {REPORT_NOTE_MAX} characters")));
-    }
+    at_most(note, REPORT_NOTE_MAX, "notes are")?;
     Ok(Some(note.to_owned()).filter(|note| !note.is_empty()))
 }
 

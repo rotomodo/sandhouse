@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::Invalid;
+use crate::text::{Invalid, filled};
 use uuid::Uuid;
 
 use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
@@ -147,8 +147,8 @@ impl PostInput {
         if !self.kind.is_offered() {
             return Err(Invalid(format!("{} posts are turned off for now", self.kind.label().to_lowercase())));
         }
-        check_len(&self.title, Self::MAX_TITLE, "title")?;
-        check_len(&self.body, Self::MAX_BODY, "description")?;
+        filled(&self.title, Self::MAX_TITLE, "title")?;
+        filled(&self.body, Self::MAX_BODY, "description")?;
         if let Some(url) = &self.image_url
             && !is_post_image_url(url)
         {
@@ -190,7 +190,7 @@ impl Comment {
     pub const MAX_BODY: usize = 2000;
 
     pub fn validate_body(body: &str) -> Result<(), Invalid> {
-        check_len(body, Self::MAX_BODY, "comment")?;
+        filled(body, Self::MAX_BODY, "comment")?;
         check_text(body, "comment")
     }
 
@@ -199,15 +199,6 @@ impl Comment {
         let body = body.trim();
         Self::validate_body(body)?;
         Ok(body)
-    }
-}
-
-/// Errors unless `text` is non-empty and at most `max` characters.
-pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), Invalid> {
-    match text.chars().count() {
-        0 => Err(Invalid(format!("{what} can't be empty"))),
-        n if n > max => Err(Invalid(format!("{what} is too long (at most {max} characters)"))),
-        _ => Ok(()),
     }
 }
 

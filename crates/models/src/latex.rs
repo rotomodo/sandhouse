@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
-use crate::text::Invalid;
+use crate::text::{Invalid, fits};
 
 /// Limits on what one compile may send, checked by the service (and worth
 /// checking before sending).
@@ -59,7 +59,7 @@ pub fn check_path(path: &str) -> Result<(), Invalid> {
         if part.starts_with('.') {
             return bad("no parts starting with `.`");
         }
-        if part.chars().count() > MAX_PART {
+        if !fits(part, MAX_PART) {
             return bad(&format!("each part at most {MAX_PART} characters"));
         }
         if !part.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | ' ')) {
@@ -212,7 +212,7 @@ pub fn excerpt(source: &str, max: usize) -> String {
     for mark in [".", ",", ";", ":", "!", "?", ")"] {
         text = text.replace(&format!(" {mark}"), mark);
     }
-    if text.chars().count() > max {
+    if !fits(&text, max) {
         text = text.chars().take(max.saturating_sub(1)).collect::<String>().trim_end().to_owned();
         text.push('…');
     }

@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::diagram::{self, DiagramDoc};
 use super::space_doc::{DocError, Field, Kind, Shape, parse_as, render_as};
 use super::user::PublicUser;
-use crate::text::Invalid;
+use crate::text::{Invalid, at_most, required};
 
 /// The highest box; a card there counts as learned.
 pub const TOP_BOX: i16 = 5;
@@ -430,16 +430,9 @@ impl Kind for DeckKind {
 }
 
 pub fn validate_deck(title: &str, description: &str) -> Result<(), Invalid> {
-    if title.is_empty() {
-        return Err("give the deck a title".into());
-    }
-    if title.chars().count() > MAX_DECK_TITLE {
-        return Err(Invalid(format!("titles are at most {MAX_DECK_TITLE} characters")));
-    }
-    if description.chars().count() > MAX_DECK_DESCRIPTION {
-        return Err(Invalid(format!("descriptions are at most {MAX_DECK_DESCRIPTION} characters")));
-    }
-    Ok(())
+    required(title, "give the deck a title")?;
+    at_most(title, MAX_DECK_TITLE, "titles are")?;
+    at_most(description, MAX_DECK_DESCRIPTION, "descriptions are")
 }
 
 /// Checks a trimmed card with only text on it. Both sides run it.
@@ -451,13 +444,8 @@ pub fn validate_card(front: &str, back: &str) -> Result<(), Invalid> {
 }
 
 fn check_lengths(front: &str, back: &str) -> Result<(), Invalid> {
-    if front.chars().count() > MAX_FRONT {
-        return Err(Invalid(format!("fronts are at most {MAX_FRONT} characters")));
-    }
-    if back.chars().count() > MAX_BACK {
-        return Err(Invalid(format!("backs are at most {MAX_BACK} characters")));
-    }
-    Ok(())
+    at_most(front, MAX_FRONT, "fronts are")?;
+    at_most(back, MAX_BACK, "backs are")
 }
 
 /// Cards from pasted text, one per line: the front, then a tab, ` - `,
@@ -638,17 +626,15 @@ impl QuizQuestion {
         if self.prompt.is_empty() && self.prompt_diagram.is_none() {
             return Err("a question needs something to ask".into());
         }
-        if self.prompt.chars().count() > MAX_FRONT {
-            return Err(Invalid(format!("questions are at most {MAX_FRONT} characters")));
-        }
+        at_most(&self.prompt, MAX_FRONT, "questions are")?;
         if self.choices.is_empty() {
             return Err("a question needs an answer".into());
         }
         if self.choices.len() > MAX_CHOICES {
             return Err(Invalid(format!("a question has at most {MAX_CHOICES} choices")));
         }
-        if self.choices.iter().any(|choice| choice.chars().count() > MAX_CHOICE) {
-            return Err(Invalid(format!("choices are at most {MAX_CHOICE} characters")));
+        for choice in &self.choices {
+            at_most(choice, MAX_CHOICE, "choices are")?;
         }
         if self.answer >= self.choices.len() {
             return Err("say which choice is right".into());
@@ -659,9 +645,7 @@ impl QuizQuestion {
         if distinct.len() < self.choices.len() {
             return Err("two choices are the same".into());
         }
-        if self.explanation.chars().count() > MAX_EXPLANATION {
-            return Err(Invalid(format!("explanations are at most {MAX_EXPLANATION} characters")));
-        }
+        at_most(&self.explanation, MAX_EXPLANATION, "explanations are")?;
         if let Some(doc) = &self.prompt_diagram {
             if doc.shapes.len() > MAX_CARD_SHAPES {
                 return Err(Invalid(format!("a question's drawing holds at most {MAX_CARD_SHAPES} shapes")));
@@ -779,13 +763,8 @@ impl Kind for QuizKind {
 
 /// Checks a trimmed quiz title, renaming it or as part of the quiz.
 pub fn validate_quiz_title(title: &str) -> Result<(), Invalid> {
-    if title.is_empty() {
-        return Err("give the quiz a title".into());
-    }
-    if title.chars().count() > MAX_QUIZ_TITLE {
-        return Err(Invalid(format!("titles are at most {MAX_QUIZ_TITLE} characters")));
-    }
-    Ok(())
+    required(title, "give the quiz a title")?;
+    at_most(title, MAX_QUIZ_TITLE, "titles are")
 }
 
 /// A quiz, as its deck's Quizzes page lists it.

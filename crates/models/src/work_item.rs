@@ -14,8 +14,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{post::check_len, slug::slug_enum, user::PublicUser};
-use crate::text::Invalid;
+use super::{slug::slug_enum, user::PublicUser};
+use crate::text::{Invalid, at_most, filled};
 
 slug_enum! {
     /// Plane's default states, one from each of its state groups, in board
@@ -127,7 +127,7 @@ impl SubItem {
     /// Checks a sub-item's title, trimmed. The browser and the server both
     /// run it.
     pub fn validate_title(title: &str) -> Result<(), Invalid> {
-        check_len(title, Self::MAX_TITLE, "a sub-item")
+        filled(title, Self::MAX_TITLE, "a sub-item")
     }
 
     /// Titles of sub-items added at once, trimmed, if there's at least one,
@@ -204,7 +204,7 @@ impl Checklist {
     /// Checks a checklist's title, trimmed. The browser and the server
     /// both run it.
     pub fn validate_title(title: &str) -> Result<(), Invalid> {
-        check_len(title, Self::MAX_TITLE, "a checklist's title")
+        filled(title, Self::MAX_TITLE, "a checklist's title")
     }
 
     /// How many of its sub-items are done, of how many.
@@ -296,7 +296,7 @@ impl LabelInput {
 
     /// Checks a trimmed input. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), Invalid> {
-        check_len(&self.name, Self::MAX_NAME, "a label's name")
+        filled(&self.name, Self::MAX_NAME, "a label's name")
     }
 }
 
@@ -342,7 +342,7 @@ impl Comment {
     /// Checks a comment's text, trimmed. The browser and the server both
     /// run it.
     pub fn validate_body(body: &str) -> Result<(), Invalid> {
-        check_len(body, Self::MAX_BODY, "a comment")
+        filled(body, Self::MAX_BODY, "a comment")
     }
 }
 
@@ -455,7 +455,7 @@ impl CycleInput {
 
     /// Checks a trimmed input. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), Invalid> {
-        check_len(&self.name, Self::MAX_NAME, "the name")?;
+        filled(&self.name, Self::MAX_NAME, "the name")?;
         if self.ends_on < self.starts_on {
             return Err("a cycle can't end before it starts".into());
         }
@@ -522,11 +522,8 @@ impl WorkItemInput {
 
     /// Checks a trimmed input. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), Invalid> {
-        check_len(&self.title, Self::MAX_TITLE, "the title")?;
-        if self.description.chars().count() > Self::MAX_DESCRIPTION {
-            return Err(Invalid(format!("descriptions are at most {} characters", Self::MAX_DESCRIPTION)));
-        }
-        Ok(())
+        filled(&self.title, Self::MAX_TITLE, "the title")?;
+        at_most(&self.description, Self::MAX_DESCRIPTION, "descriptions are")
     }
 }
 
@@ -561,7 +558,7 @@ impl WorkItemChange {
     /// Checks a trimmed change. The browser and the server both run it.
     pub fn validate(&self) -> Result<(), Invalid> {
         match self {
-            WorkItemChange::Title(title) => check_len(title, WorkItemInput::MAX_TITLE, "the title"),
+            WorkItemChange::Title(title) => filled(title, WorkItemInput::MAX_TITLE, "the title"),
             WorkItemChange::Labels(labels) => Label::validate_ids(labels),
             _ => Ok(()),
         }
@@ -820,10 +817,8 @@ impl crate::space_doc::Kind for WorkItemKind {
         use crate::space_doc::{object_uuid, parse_as};
         parse_as(value, |body: &mut WorkItemBody| {
             body.title = body.title.trim().to_owned();
-            check_len(&body.title, WorkItemInput::MAX_TITLE, "the title")?;
-            if body.description.chars().count() > WorkItemInput::MAX_DESCRIPTION {
-                return Err(Invalid(format!("descriptions are at most {} characters", WorkItemInput::MAX_DESCRIPTION)));
-            }
+            filled(&body.title, WorkItemInput::MAX_TITLE, "the title")?;
+            at_most(&body.description, WorkItemInput::MAX_DESCRIPTION, "descriptions are")?;
             if body.checklists.len() > Checklist::MAX_PER_ITEM {
                 return Err(Invalid(format!("an item has at most {} checklists", Checklist::MAX_PER_ITEM)));
             }
@@ -833,12 +828,12 @@ impl crate::space_doc::Kind for WorkItemKind {
             let mut ids = std::collections::HashSet::new();
             for (i, list) in body.checklists.iter_mut().enumerate() {
                 list.title = list.title.trim().to_owned();
-                check_len(&list.title, Checklist::MAX_TITLE, "a checklist's title")?;
+                filled(&list.title, Checklist::MAX_TITLE, "a checklist's title")?;
                 let name = if list.id.trim().is_empty() { format!("checklist {i}") } else { list.id.clone() };
                 list.id = object_uuid(name.trim()).to_string();
                 for (j, item) in list.items.iter_mut().enumerate() {
                     item.title = item.title.trim().to_owned();
-                    check_len(&item.title, SubItem::MAX_TITLE, "a sub-item's title")?;
+                    filled(&item.title, SubItem::MAX_TITLE, "a sub-item's title")?;
                     let name = if item.id.trim().is_empty() { format!("item {i} {j}") } else { item.id.clone() };
                     item.id = object_uuid(name.trim()).to_string();
                 }

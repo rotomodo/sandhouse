@@ -1,7 +1,7 @@
 //! The footer's contact form (`ui::components::contact`), which emails
 //! support (`api::contact`).
 
-use crate::text::Invalid;
+use crate::text::{Invalid, fits, required};
 
 /// Where contact messages go, and the address shown for writing to us
 /// directly.
@@ -20,10 +20,8 @@ pub const SIGNED_OUT_PER_HOUR: i64 = 30;
 /// The message, trimmed, or why it can't be sent.
 pub fn clean_message(message: &str) -> Result<String, Invalid> {
     let message = message.trim();
-    if message.is_empty() {
-        return Err("write a message first".into());
-    }
-    if message.chars().count() > MESSAGE_MAX {
+    required(message, "write a message first")?;
+    if !fits(message, MESSAGE_MAX) {
         return Err(Invalid(format!("keep it under {MESSAGE_MAX} characters")));
     }
     Ok(message.to_owned())
