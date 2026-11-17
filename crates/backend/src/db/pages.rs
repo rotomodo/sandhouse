@@ -124,6 +124,8 @@ async fn takes_pages(
     space: Uuid,
     parent: Option<Uuid>,
 ) -> sqlx::Result<bool> {
+    // What a page may go under.
+    let under = [PAGE.name(), FOLDER.name()];
     sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM spaces
                           WHERE id = $2 AND board_id = $1 AND kind = ANY($4) AND trashed_at IS NULL)
@@ -135,7 +137,7 @@ async fn takes_pages(
         space,
         parent,
         PAGE.spaces() as &[SpaceKind],
-        &[PAGE.name(), FOLDER.name()] as &[&str],
+        &under as &[&str],
     )
     .fetch_one(&mut **tx)
     .await
