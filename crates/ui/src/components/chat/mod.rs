@@ -142,7 +142,6 @@ const KEEP_PLACE: &str = scroller_js!(
 const JUMP_TO: &str =
     "document.getElementById(await dioxus.recv())?.scrollIntoView({ block: 'center', behavior: 'smooth' });";
 
-/// Runs `script`, sending it `value`.
 /// A tap on `message`: shows its bar (touch screens), or hides it if it
 /// was showing.
 fn toggle(mut active: Signal<Option<Uuid>>, message: Uuid) {
@@ -150,6 +149,7 @@ fn toggle(mut active: Signal<Option<Uuid>>, message: Uuid) {
     active.set(next);
 }
 
+/// Runs `script`, sending it `value`.
 fn eval_with(script: &str, value: impl serde::Serialize) {
     let eval = document::eval(script);
     let _ = eval.send(value);
@@ -268,78 +268,11 @@ pub(crate) fn ChatView(
         }
     }));
 
-    // Down to the newest message on open and when you send one; someone
-    // else's only if you're already at the end. Older ones added above keep
-    // your place instead. Memos, so each effect only runs when its end of
-    // the list changes.
-    let newest = use_memo(move || messages.read().last().map(|message| (message.id, message.author.id == me)));
-    let oldest = use_memo(move || messages.read().first().map(|message| message.id));
-    let mut opened = use_signal(|| false);
-    use_hook(|| document::eval(STAY_AT_END));
-    use_effect(move || {
-        let mine = newest().is_some_and(|(_, mine)| mine);
-        if mine || !*opened.peek() {
-            opened.set(true);
-            document::eval(SCROLL_TO_END);
-        } else {
-            document::eval(FOLLOW_END);
-        }
-    });
-    use_effect(move || {
-        let _ = oldest();
-        document::eval(KEEP_PLACE);
-    });
-
+    use_scroll_follow(messages, me);
     // A line above the first message from someone else since you last read
     // it, until you write.
     let mut new_since = use_signal(|| if stale { None } else { read_at });
-
-    // Shown from the cache: straight away, then when the gateway says.
-    // Each fetch is the chat as it opens, so it's read; the first after
-    // the cache also says where the "New" line goes.
-    let news = use_topic(Topic::Channel(id));
-    use_future(move || async move {
-        let mut now = stale;
-        loop {
-            let first = std::mem::take(&mut now);
-            if !first {
-                news.changed(POLL_MS).await;
-            }
-            let Ok(ChatOpen { read_at, messages: mut latest, .. }) = open_chat(id, None).await else {
-                continue;
-            };
-            if first {
-                new_since.set(read_at);
-            }
-            latest.retain(|message| !gone.peek().contains(&message.id));
-            // A whole page, none of it shown: more came in while this was
-            // away (from the cache) than a page holds. Start again from
-            // it, rather than leave a gap.
-            let apart = latest.len() as i64 == PAGE_SIZE
-                && !latest.iter().any(|fresh| messages.peek().iter().any(|seen| seen.id == fresh.id));
-            if apart {
-                messages.set(latest.into_iter().rev().collect());
-                has_older.set(true);
-            } else {
-                let merged = merge_latest(&messages.peek(), latest);
-                if let Some(merged) = merged {
-                    messages.set(merged);
-                }
-            }
-        }
-    });
-    // What's shown is what's kept, so coming back shows the latest: only
-    // the newest page, as the first load has it, not the scrollback, and
-    // no thread (its pane fetches its own).
-    let cache = use_cache();
-    use_effect(move || {
-        let newest_first: Vec<ChannelMessage> =
-            messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
-        cache.update::<ChatOpen>(&CacheKey::Channel(id), |kept| {
-            kept.messages = newest_first;
-            kept.thread = None;
-        });
-    });
+    use_kept_fresh(id, stale, messages, gone, has_older, new_since);
 
     let load_older = move |_| {
         let Some((before, before_id)) = messages.read().first().map(|message| (message.created_at, message.id)) else {
@@ -480,6 +413,89 @@ pub(crate) fn ChatView(
             }
         }
     }
+}
+
+/// Keeps a chat's list scrolled: down to the newest message on open and
+/// when you send one; someone else's only if you're already at the end.
+/// Older ones added above keep your place instead.
+fn use_scroll_follow(messages: Signal<Vec<ChannelMessage>>, me: Uuid) {
+    // Memos, so each effect only runs when its end of the list changes.
+    let newest = use_memo(move || messages.read().last().map(|message| (message.id, message.author.id == me)));
+    let oldest = use_memo(move || messages.read().first().map(|message| message.id));
+    let mut opened = use_signal(|| false);
+    use_hook(|| document::eval(STAY_AT_END));
+    use_effect(move || {
+        let mine = newest().is_some_and(|(_, mine)| mine);
+        if mine || !*opened.peek() {
+            opened.set(true);
+            document::eval(SCROLL_TO_END);
+        } else {
+            document::eval(FOLLOW_END);
+        }
+    });
+    use_effect(move || {
+        let _ = oldest();
+        document::eval(KEEP_PLACE);
+    });
+}
+
+/// Fetches chat `id` again when the gateway says it changed (at once when
+/// it was shown `stale`, from the cache), taking in what's new but what was
+/// deleted here (`gone`), and keeps its newest page in the cache.
+fn use_kept_fresh(
+    id: Uuid,
+    stale: bool,
+    mut messages: Signal<Vec<ChannelMessage>>,
+    gone: Signal<Vec<Uuid>>,
+    mut has_older: Signal<bool>,
+    mut new_since: Signal<Option<DateTime<Utc>>>,
+) {
+    // Shown from the cache: straight away, then when the gateway says.
+    // Each fetch is the chat as it opens, so it's read; the first after
+    // the cache also says where the "New" line goes.
+    let news = use_topic(Topic::Channel(id));
+    use_future(move || async move {
+        let mut now = stale;
+        loop {
+            let first = std::mem::take(&mut now);
+            if !first {
+                news.changed(POLL_MS).await;
+            }
+            let Ok(ChatOpen { read_at, messages: mut latest, .. }) = open_chat(id, None).await else {
+                continue;
+            };
+            if first {
+                new_since.set(read_at);
+            }
+            latest.retain(|message| !gone.peek().contains(&message.id));
+            // A whole page, none of it shown: more came in while this was
+            // away (from the cache) than a page holds. Start again from
+            // it, rather than leave a gap.
+            let apart = latest.len() as i64 == PAGE_SIZE
+                && !latest.iter().any(|fresh| messages.peek().iter().any(|seen| seen.id == fresh.id));
+            if apart {
+                messages.set(latest.into_iter().rev().collect());
+                has_older.set(true);
+            } else {
+                let merged = merge_latest(&messages.peek(), latest);
+                if let Some(merged) = merged {
+                    messages.set(merged);
+                }
+            }
+        }
+    });
+    // What's shown is what's kept, so coming back shows the latest: only
+    // the newest page, as the first load has it, not the scrollback, and
+    // no thread (its pane fetches its own).
+    let cache = use_cache();
+    use_effect(move || {
+        let newest_first: Vec<ChannelMessage> =
+            messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
+        cache.update::<ChatOpen>(&CacheKey::Channel(id), |kept| {
+            kept.messages = newest_first;
+            kept.thread = None;
+        });
+    });
 }
 
 /// The browser's offset from UTC, once the page is live; UTC until then.

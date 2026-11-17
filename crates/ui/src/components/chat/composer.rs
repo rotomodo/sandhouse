@@ -53,6 +53,69 @@ impl Attached {
     }
 }
 
+/// The files attached to the message being written in `channel`: each
+/// goes up as it's attached, and is discarded on the server if it's taken
+/// off. Too many says so through `composing`.
+#[derive(Clone, Copy)]
+struct Attachments {
+    list: Signal<Vec<Attached>>,
+    next_key: Signal<u64>,
+    channel: Uuid,
+    composing: Mutation,
+}
+
+impl Attachments {
+    fn add(self, files: Vec<FileData>) {
+        let Attachments { mut list, mut next_key, channel, composing } = self;
+        for file in files {
+            let name = file.name();
+            let key = *next_key.peek();
+            next_key.set(key + 1);
+            let kept = list.peek().iter().filter(|seen| seen.error.is_none()).count();
+            if kept >= ChannelMessage::MAX_FILES {
+                composing.fail(format!("A message can carry at most {} files", ChannelMessage::MAX_FILES));
+                break;
+            }
+            if file.size() > ChannelFile::MAX_BYTES as u64 {
+                let mb = ChannelFile::MAX_BYTES / (1024 * 1024);
+                let error = Some(format!("Too big: files can be up to {mb} MB"));
+                list.write().push(Attached { key, name, file: None, error });
+                continue;
+            }
+            list.write().push(Attached { key, name: name.clone(), file: None, error: None });
+            spawn(async move {
+                let result = api::chats::upload_chat_file(channel, name, file.into()).await;
+                let mut list = list.write();
+                match (list.iter_mut().find(|seen| seen.key == key), result) {
+                    (Some(entry), Ok(file)) => entry.file = Some(file),
+                    (Some(entry), Err(err)) => entry.error = Some(capitalized(&error_text(&err))),
+                    // Taken off while it went up: take it back.
+                    (None, Ok(file)) => discard(channel, file.id),
+                    (None, Err(_)) => {}
+                }
+            });
+        }
+    }
+
+    fn remove(self, key: u64) {
+        let mut list = self.list;
+        let gone = {
+            let mut list = list.write();
+            list.iter().position(|seen| seen.key == key).map(|at| list.remove(at))
+        };
+        if let Some(file) = gone.and_then(|gone| gone.file) {
+            discard(self.channel, file.id);
+        }
+    }
+}
+
+/// Takes back a file that went up for a message it won't be in.
+fn discard(channel: Uuid, file: Uuid) {
+    spawn(async move {
+        let _ = api::chats::discard_chat_file(channel, file).await;
+    });
+}
+
 /// The box: for the chat (`use_chat`), or with `thread`, a reply under
 /// that message. `input` is its box's id (the file picker's adds `-file`);
 /// `error` is where it says what went wrong; `onsent` hears each message
@@ -75,9 +138,10 @@ pub(super) fn Composer(
     let can_act = (chat.can_act)();
     let file_input = format!("{input}-file");
     let mut draft = use_signal(String::new);
-    let mut attached = use_signal(Vec::<Attached>::new);
-    let mut next_key = use_signal(|| 0u64);
     let sending = use_signal(|| false);
+    let composing = Mutation { busy: sending, error };
+    let attachments = Attachments { list: use_signal(Vec::new), next_key: use_signal(|| 0), channel: id, composing };
+    let mut attached = attachments.list;
     let mut refocus = use_signal(|| false);
     // Before the wasm loads, a submit would reload the page.
     let hydrated = crate::components::use_hydrated();
@@ -99,54 +163,9 @@ pub(super) fn Composer(
         }
     });
 
-    let composing = Mutation { busy: sending, error };
-
     // Each file goes up as it's attached; sending waits for them.
-    let attach = move |files: Vec<FileData>| {
-        for file in files {
-            let name = file.name();
-            let key = *next_key.peek();
-            next_key.set(key + 1);
-            let kept = attached.peek().iter().filter(|seen| seen.error.is_none()).count();
-            if kept >= ChannelMessage::MAX_FILES {
-                composing.fail(format!("A message can carry at most {} files", ChannelMessage::MAX_FILES));
-                break;
-            }
-            if file.size() > ChannelFile::MAX_BYTES as u64 {
-                let mb = ChannelFile::MAX_BYTES / (1024 * 1024);
-                let error = Some(format!("Too big: files can be up to {mb} MB"));
-                attached.write().push(Attached { key, name, file: None, error });
-                continue;
-            }
-            attached.write().push(Attached { key, name: name.clone(), file: None, error: None });
-            spawn(async move {
-                let result = api::chats::upload_chat_file(id, name, file.into()).await;
-                let mut list = attached.write();
-                match (list.iter_mut().find(|seen| seen.key == key), result) {
-                    (Some(entry), Ok(file)) => entry.file = Some(file),
-                    (Some(entry), Err(err)) => entry.error = Some(capitalized(&error_text(&err))),
-                    // Taken off while it went up: take it back.
-                    (None, Ok(file)) => {
-                        spawn(async move {
-                            let _ = api::chats::discard_chat_file(id, file.id).await;
-                        });
-                    }
-                    (None, Err(_)) => {}
-                }
-            });
-        }
-    };
-    let remove = move |key: u64| {
-        let gone = {
-            let mut list = attached.write();
-            list.iter().position(|seen| seen.key == key).map(|at| list.remove(at))
-        };
-        if let Some(file) = gone.and_then(|gone| gone.file) {
-            spawn(async move {
-                let _ = api::chats::discard_chat_file(id, file.id).await;
-            });
-        }
-    };
+    let attach = move |files: Vec<FileData>| attachments.add(files);
+    let remove = move |key: u64| attachments.remove(key);
 
     let mut send = move || {
         let body = draft.read().trim().to_owned();
