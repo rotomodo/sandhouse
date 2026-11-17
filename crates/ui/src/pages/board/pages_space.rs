@@ -65,7 +65,7 @@ pub(super) fn PagesSpace(space: Space) -> Element {
                     }
                 }
             },
-            SpaceIcon { space: space.clone(), size: 16 }
+            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
             span { "{space.title}" }
             if count > 0 {
                 span { class: "wk-count", "aria-label": "{count} pages", "{count}" }

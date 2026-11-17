@@ -326,7 +326,7 @@ fn QuickLinks(id: Uuid) -> Element {
             }
             for space in spaces {
                 Link { key: "{space.id}", class: "card board-quick-card", to: space_route(&space),
-                    span { class: "board-quick-icon", SpaceIcon { space: space.clone(), size: 20 } }
+                    span { class: "board-quick-icon", SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 20 } }
                     span { class: "board-quick-text",
                         strong { "{space.title}" }
                         span {

@@ -82,7 +82,7 @@ fn EmptyWiki(space: Space) -> Element {
             actions: rsx! {
                 SpaceActions { space: space.clone(), place: "head", onerror: move |err| error.set(Some(err)) }
             },
-            SpaceIcon { space: space.clone(), size: 16 }
+            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
             span { "{space.title}" }
         }
         div { class: "bw-scroll",

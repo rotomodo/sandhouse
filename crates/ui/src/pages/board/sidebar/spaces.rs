@@ -149,7 +149,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
                     to: space_route(&space),
                     "aria-current": if on { "page" },
                     draggable: "false",
-                    SpaceIcon { space: space.clone(), size: 16 }
+                    SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
                     span { class: "bw-link-label", "{space.title}" }
                     if space.is_public {
                         span { class: "bw-public", title: "Anyone with the link can read it", "Public" }

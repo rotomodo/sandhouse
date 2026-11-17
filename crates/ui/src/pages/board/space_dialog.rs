@@ -213,19 +213,6 @@ fn SpaceForm(space: Option<Space>) -> Element {
         }
     };
     // What the icon button shows: the emoji picked, or the kind's icon.
-    let preview = Space {
-        id: Uuid::nil(),
-        board_id: board,
-        kind: kind(),
-        title: String::new(),
-        emoji: emoji(),
-        is_public: false,
-        private: false,
-        members: None,
-        created_by: None,
-        home_page: None,
-        count: 0,
-    };
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             if editing.is_none() {
@@ -273,7 +260,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     "aria-label": "Choose an emoji",
                     "aria-expanded": picking(),
                     onclick: move |_| picking.toggle(),
-                    SpaceIcon { space: preview, size: 20 }
+                    SpaceIcon { kind: kind(), emoji: emoji(), size: 20 }
                 }
                 input {
                     id: "space-title",

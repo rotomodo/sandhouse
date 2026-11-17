@@ -137,7 +137,7 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
                 }
                 if can_edit { {new_button} }
             },
-            SpaceIcon { space: space.clone(), size: 16 }
+            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
             span { "{space.title}" }
         }
         div { class: "bw-scroll",

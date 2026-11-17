@@ -105,7 +105,7 @@ pub(super) fn SpaceCrumb(space: Uuid) -> Element {
     match ctx.space(space) {
         Some(space) => rsx! {
             Link { class: "wk-crumb", to: space_route(&space),
-                SpaceIcon { space: space.clone(), size: 16 }
+                SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
                 span { class: "wk-crumb-label", "{space.title}" }
             }
         },

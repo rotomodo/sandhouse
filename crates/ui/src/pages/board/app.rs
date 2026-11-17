@@ -197,7 +197,7 @@ pub fn AppSpace(space: Space) -> Element {
     rsx! {
         document::Title { "{space.title} · {board_name} · SandHouse" }
         PaneHeader { actions,
-            SpaceIcon { space: space.clone(), size: 16 }
+            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
             span { "{space.title}" }
         }
         ErrorLine { error: saving.error(), class: "feed-note feed-error ap-error" }

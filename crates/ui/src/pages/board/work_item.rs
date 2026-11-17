@@ -127,7 +127,7 @@ fn ItemHeader(number: i32, space: Option<Uuid>, actions: Option<Element>) -> Ele
         PaneHeader { actions,
             match space {
                 Some(space) => rsx! {
-                    SpaceIcon { space: space.clone(), size: 16 }
+                    SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
                     Link { to: space_route(&space), "{space.title}" }
                 },
                 None => rsx! {
