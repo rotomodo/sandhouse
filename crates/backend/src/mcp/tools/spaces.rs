@@ -164,11 +164,15 @@ async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
 async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     let access = ctx.board(args.board_id, Need::Read).await?;
     let db = &ctx.state.db;
-    let Some(board) = db::boards::find(db, Some(ctx.user()), args.board_id).await? else {
+    let (board, spaces, settings) = tokio::try_join!(
+        db::boards::find(db, Some(ctx.user()), args.board_id),
+        db::spaces::list(db, args.board_id, ctx.user()),
+        db::boards::settings(db, args.board_id),
+    )?;
+    let Some(board) = board else {
         return refused("no such board");
     };
-    let spaces = db::spaces::list(db, args.board_id, ctx.user()).await?;
-    let members = db::boards::settings(db, args.board_id).await?.map(|settings| settings.members).unwrap_or_default();
+    let members = settings.map(|settings| settings.members).unwrap_or_default();
     Ok(json!({
         "id": board.id,
         "name": board.name,
@@ -241,8 +245,10 @@ async fn search(ctx: &Ctx<'_>, args: SearchArgs) -> ToolResult {
         return refused("search for something");
     }
     let db = &ctx.state.db;
-    let pages = db::pages::search(db, args.board_id, ctx.user(), query, 25).await?;
-    let items = db::work_items::search(db, args.board_id, ctx.user(), query, 25).await?;
+    let (pages, items) = tokio::try_join!(
+        db::pages::search(db, args.board_id, ctx.user(), query, 25),
+        db::work_items::search(db, args.board_id, ctx.user(), query, 25),
+    )?;
     Ok(json!({
         "pages": pages.iter().map(|page| json!({
             "id": page.id,
@@ -368,9 +374,15 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     let db = &ctx.state.db;
     let user = ctx.user();
 
+    let (docs, items, spaces) = tokio::try_join!(
+        db::space_docs::trashed(db, board, user),
+        db::work_items::trashed(db, board, user),
+        db::spaces::trashed(db, board, user),
+    )?;
+
     // (when, entry), sorted newest first below.
     let mut trash = Vec::new();
-    for doc in db::space_docs::trashed(db, board, user).await? {
+    for doc in docs {
         let mut entry = json!({
             "kind": doc.kind.name(),
             "id": doc.id,
@@ -388,7 +400,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
         }
         trash.push((doc.trashed_at, entry));
     }
-    for item in db::work_items::trashed(db, board, user).await? {
+    for item in items {
         trash.push((
             item.trashed_at,
             json!({
@@ -403,7 +415,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
             }),
         ));
     }
-    for space in db::spaces::trashed(db, board, user).await? {
+    for space in spaces {
         trash.push((
             space.trashed_at,
             json!({
