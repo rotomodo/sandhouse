@@ -5,11 +5,16 @@ use axum::{
     Router,
     extract::{Path, State},
     http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::get,
 };
 
-use crate::{error::ApiError, link_icons, routes::image_response_cached, state::AppState};
+use crate::{
+    error::ApiError,
+    link_icons,
+    routes::{SANDBOXED_PICTURE, file_response, image_response_cached, with_header},
+    state::AppState,
+};
 use models::user::is_link_domain;
 
 pub fn router() -> Router<AppState> {
@@ -36,11 +41,10 @@ async fn serve(State(state): State<AppState>, Path(domain): Path<String>) -> Res
 }
 
 fn glyph_response() -> Response {
-    let headers = [
-        (header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml")),
-        (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600")),
-        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
-        (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox")),
-    ];
-    (headers, LINK_GLYPH).into_response()
+    let response = file_response(
+        LINK_GLYPH,
+        HeaderValue::from_static("image/svg+xml"),
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    with_header(response, header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(SANDBOXED_PICTURE))
 }
