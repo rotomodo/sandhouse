@@ -20,13 +20,16 @@ pub struct Stored {
 }
 
 /// Records a file `uploader` uploaded to `channel`, not yet sent, its bytes
-/// already kept as `object_key`.
+/// (`size` of them) already kept as `object_key`: `file.data` is left
+/// unread, so the caller may have moved them out to the store.
+#[allow(clippy::too_many_arguments)]
 pub async fn create(
     db: &PgPool,
     id: Uuid,
     channel: Uuid,
     uploader: Uuid,
     file: &Prepared,
+    size: usize,
     object_key: &str,
 ) -> sqlx::Result<ChannelFile> {
     sqlx::query_as!(
@@ -39,7 +42,7 @@ pub async fn create(
         uploader,
         file.name,
         file.content_type,
-        file.data.len() as i64,
+        size as i64,
         file.is_image,
         file.width,
         file.height,
