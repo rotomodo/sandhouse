@@ -329,6 +329,18 @@ impl CardFile {
             back_diagram: self.back_diagram.clone(),
         }
     }
+
+    /// As `CardInput::trimmed`: the text trimmed, empty drawings dropped.
+    pub fn trimmed(self) -> Self {
+        let input = CardInput {
+            front: self.front,
+            back: self.back,
+            front_diagram: self.front_diagram,
+            back_diagram: self.back_diagram,
+        };
+        let CardInput { front, back, front_diagram, back_diagram } = input.trimmed();
+        CardFile { id: self.id, front, back, front_diagram, back_diagram }
+    }
 }
 
 static CARD_DRAWING: Shape = Shape {
@@ -378,11 +390,14 @@ impl Kind for DeckKind {
     }
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
-        parse_as(value, |deck: &DeckFile| {
-            validate_deck(deck.title.trim(), &deck.description)?;
+        parse_as(value, |deck: &mut DeckFile| {
+            deck.title = deck.title.trim().to_owned();
+            deck.description = deck.description.trim().to_owned();
+            validate_deck(&deck.title, &deck.description)?;
             if deck.cards.len() > MAX_CARDS {
                 return Err(format!("a deck holds at most {MAX_CARDS} cards"));
             }
+            deck.cards = std::mem::take(&mut deck.cards).into_iter().map(CardFile::trimmed).collect();
             deck.cards.iter().try_for_each(|card| card.input().validate())
         })
     }
@@ -719,7 +734,10 @@ impl Kind for QuizKind {
     }
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
-        parse_as(value, |quiz: &QuizInput| quiz.clone().trimmed().validate())
+        parse_as(value, |quiz: &mut QuizInput| {
+            *quiz = std::mem::take(quiz).trimmed();
+            quiz.validate()
+        })
     }
 
     fn render(&self, value: &Value) -> String {
@@ -1396,5 +1414,40 @@ mod tests {
         empty.next();
         empty.previous();
         assert!(empty.is_over());
+    }
+
+    #[test]
+    fn deck_files_are_saved_as_they_were_checked() {
+        let value = DECK
+            .parse(serde_json::json!({
+                "title": "  Cells \n",
+                "description": " Parts of a cell. ",
+                "cards": [{ "id": "a", "front": " q ", "back": "a\n", "back_diagram": { "shapes": [], "edges": [] } }],
+            }))
+            .unwrap();
+        let deck: DeckFile = serde_json::from_value(value).unwrap();
+        assert_eq!((deck.title.as_str(), deck.description.as_str()), ("Cells", "Parts of a cell."));
+        assert_eq!((deck.cards[0].front.as_str(), deck.cards[0].back.as_str()), ("q", "a"));
+        assert_eq!(deck.cards[0].back_diagram, None);
+
+        // Blank is nothing, once trimmed.
+        assert!(DECK.parse(serde_json::json!({ "title": "   " })).is_err());
+        let blank = serde_json::json!({ "title": "x", "cards": [{ "id": "a", "front": "   ", "back": "a" }] });
+        assert!(DECK.parse(blank).is_err());
+    }
+
+    #[test]
+    fn quiz_files_are_saved_as_they_were_checked() {
+        let value = QUIZ
+            .parse(serde_json::json!({
+                "title": " Cells ",
+                "questions": [{ "prompt": " What? ", "choices": ["", " a ", "b"], "answer": 1, "explanation": " so " }],
+            }))
+            .unwrap();
+        let quiz: QuizInput = serde_json::from_value(value).unwrap();
+        assert_eq!(quiz.title, "Cells");
+        let question = &quiz.questions[0];
+        assert_eq!((question.prompt.as_str(), question.explanation.as_str()), ("What?", "so"));
+        assert_eq!((question.choices.clone(), question.answer), (vec!["a".to_owned(), "b".to_owned()], 0));
     }
 }
