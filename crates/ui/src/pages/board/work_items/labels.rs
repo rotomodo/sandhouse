@@ -196,9 +196,10 @@ pub(in crate::pages::board) fn LabelSelect(
             }
             ErrorLine { error: adding.error(), class: "wi-quick-error wi-labels-error" }
             if try_use_context::<ItemsCtx>().is_some_and(|ctx| ctx.can_edit) {
-                DropdownAction { onclick: move |_| crate::components::popover::show(DIALOG),
-                    Icon { paths: icon::GEAR, size: 16 }
-                    span { class: "dropdown-item-text", "Manage labels…" }
+                DropdownAction {
+                    icon: icon::GEAR,
+                    label: "Manage labels…",
+                    onclick: move |_| crate::components::popover::show(DIALOG),
                 }
             }
         }

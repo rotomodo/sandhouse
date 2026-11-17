@@ -106,9 +106,16 @@ pub fn open_menu(id: &str) {
 }
 
 /// One choice in a `Dropdown`, ticked when `selected`; choosing it closes
-/// the menu.
+/// the menu. Its face is `icon`, then the children, then `label` (see
+/// `ItemFace`).
 #[component]
-pub fn DropdownItem(#[props(default)] selected: bool, onclick: EventHandler<()>, children: Element) -> Element {
+pub fn DropdownItem(
+    #[props(default)] selected: bool,
+    onclick: EventHandler<()>,
+    icon: Option<&'static [&'static str]>,
+    label: Option<String>,
+    children: Element,
+) -> Element {
     let MenuId(menu) = use_context::<MenuId>();
     rsx! {
         button {
@@ -119,7 +126,7 @@ pub fn DropdownItem(#[props(default)] selected: bool, onclick: EventHandler<()>,
             "popovertarget": "{menu}",
             "popovertargetaction": "hide",
             onclick: move |_| onclick.call(()),
-            {children}
+            ItemFace { icon, label, {children} }
             span { class: "dropdown-item-check",
                 if selected {
                     Icon { paths: icon::CHECK, size: 14 }
@@ -132,7 +139,13 @@ pub fn DropdownItem(#[props(default)] selected: bool, onclick: EventHandler<()>,
 /// One of a set that can each be on or off (labels, filters), ticked when
 /// `on`. Choosing it leaves the menu open, for choosing the next.
 #[component]
-pub fn DropdownToggle(on: bool, onclick: EventHandler<()>, children: Element) -> Element {
+pub fn DropdownToggle(
+    on: bool,
+    onclick: EventHandler<()>,
+    icon: Option<&'static [&'static str]>,
+    label: Option<String>,
+    children: Element,
+) -> Element {
     rsx! {
         button {
             class: if on { "dropdown-item dropdown-item-on" } else { "dropdown-item" },
@@ -140,7 +153,7 @@ pub fn DropdownToggle(on: bool, onclick: EventHandler<()>, children: Element) ->
             role: "menuitemcheckbox",
             "aria-checked": if on { "true" } else { "false" },
             onclick: move |_| onclick.call(()),
-            {children}
+            ItemFace { icon, label, {children} }
             span { class: "dropdown-item-check",
                 if on {
                     Icon { paths: icon::CHECK, size: 14 }
@@ -151,9 +164,16 @@ pub fn DropdownToggle(on: bool, onclick: EventHandler<()>, children: Element) ->
 }
 
 /// Something to do, like Rename; `danger` for one that destroys something.
-/// Choosing it closes the menu.
+/// Choosing it closes the menu. Most are one line:
+/// `DropdownAction { icon: icon::PENCIL, label: "Rename", onclick }`.
 #[component]
-pub fn DropdownAction(#[props(default)] danger: bool, onclick: EventHandler<()>, children: Element) -> Element {
+pub fn DropdownAction(
+    #[props(default)] danger: bool,
+    onclick: EventHandler<()>,
+    icon: Option<&'static [&'static str]>,
+    label: Option<String>,
+    children: Element,
+) -> Element {
     let MenuId(menu) = use_context::<MenuId>();
     rsx! {
         button {
@@ -163,7 +183,7 @@ pub fn DropdownAction(#[props(default)] danger: bool, onclick: EventHandler<()>,
             "popovertarget": "{menu}",
             "popovertargetaction": "hide",
             onclick: move |_| onclick.call(()),
-            {children}
+            ItemFace { icon, label, {children} }
         }
     }
 }
@@ -172,17 +192,38 @@ pub fn DropdownAction(#[props(default)] danger: bool, onclick: EventHandler<()>,
 /// `selected` ticks it, for a menu of places where one is the current one
 /// (like Discover's kinds); a plain link otherwise.
 #[component]
-pub fn DropdownLink(to: Route, #[props(default)] selected: bool, children: Element) -> Element {
+pub fn DropdownLink(
+    to: Route,
+    #[props(default)] selected: bool,
+    icon: Option<&'static [&'static str]>,
+    label: Option<String>,
+    children: Element,
+) -> Element {
     rsx! {
         Link {
             class: if selected { "dropdown-item dropdown-item-on" } else { "dropdown-item" },
             to,
             role: "menuitem",
             "aria-current": if selected { "true" },
-            {children}
+            ItemFace { icon, label, {children} }
             if selected {
                 span { class: "dropdown-item-check", Icon { paths: icon::CHECK, size: 14 } }
             }
+        }
+    }
+}
+
+/// What an item shows: `icon` (16px), then the children (a colored dot, a
+/// board's tile), then `label` as its `dropdown-item-text`. Each optional.
+#[component]
+fn ItemFace(icon: Option<&'static [&'static str]>, label: Option<String>, children: Element) -> Element {
+    rsx! {
+        if let Some(paths) = icon {
+            Icon { paths, size: 16 }
+        }
+        {children}
+        if let Some(label) = label {
+            span { class: "dropdown-item-text", "{label}" }
         }
     }
 }

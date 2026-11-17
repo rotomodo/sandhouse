@@ -241,7 +241,12 @@ and the server half in `backend::actions::chats`.
 
 `components::Dropdown` with `DropdownAction`, `DropdownItem`,
 `DropdownLink`, `DropdownLabel` and `DropdownSeparator` inside;
-`open_menu(id)` opens it from a right-click on the row it belongs to. A
+`open_menu(id)` opens it from a right-click on the row it belongs to.
+`DropdownAction`, `DropdownItem`, `DropdownToggle` and `DropdownLink` take
+`icon` and `label`, so most items are one line:
+`DropdownAction { icon: icon::PENCIL, label: "Rename", onclick }`. Children
+still go between the two (a colored dot, a board's tile) for those that
+need more. A
 menu on a row or card for something that opens as a page (a space, a
 page, a channel, a deck…) starts with `DropdownNewTab { to }` and a
 separator: a new browser tab on the web, a tab in the desktop app's strip
