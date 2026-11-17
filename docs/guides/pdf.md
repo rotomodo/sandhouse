@@ -145,7 +145,9 @@ curl -X POST -H 'content-type: application/json' -o page.pdf \
 - **Markdown on screen changed** (`ui::components::markdown`, a new
   option in `models::wiki::MARKDOWN`, a new kind of block): make the same
   change in `markup`, so the PDF shows what the page does. The safety rules
-  (`safe_link`, raw HTML as text, card pictures) are mirrored there too.
+  (`safe_link`, raw HTML as text, card pictures) are mirrored there too;
+  what both read the same way (a link's scheme and which are allowed, a
+  table's `[x]` cell) is shared from `models::web` and `models::page`.
   Two things on screen are the browser's and don't reach the PDF that
   way: code highlighting (Typst highlights `raw` blocks by their `lang`
   itself) and Mermaid diagrams (`crates/ui/js/src/markdown/mermaid.js`),
