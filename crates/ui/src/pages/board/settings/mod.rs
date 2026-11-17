@@ -38,6 +38,7 @@ mod mcp;
 mod members;
 mod posts;
 mod roles;
+mod toggle;
 
 use super::{PaneHeader, use_board};
 use models::board::{Access, BoardSettings, Permission};
@@ -278,7 +279,9 @@ pub(super) async fn refresh_board(ctx: super::BoardCtx) {
     }
 }
 
-/// A short saying of what's saved or what went wrong, under a section.
+/// A short saying of what's saved or what went wrong, under a section,
+/// for tabs whose saying is made up (a role's name) or whose rows share
+/// the error line; the others use `FormStatus` and `StatusLine`.
 #[component]
 pub(super) fn Notice(saved: Signal<Option<String>>, error: Signal<Option<String>>) -> Element {
     rsx! {

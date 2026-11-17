@@ -4,9 +4,14 @@
 
 use dioxus::prelude::*;
 
-use super::{Notice, capitalized, use_settings};
+use super::{capitalized, use_settings};
 use models::board::{JoinPolicy, Visibility};
-use crate::{error_text, pages::board::use_board, shell::use_my_boards};
+use crate::{
+    components::{FormStatus, StatusLine},
+    error_text,
+    pages::board::use_board,
+    shell::use_my_boards,
+};
 
 #[component]
 pub(super) fn Access() -> Element {
@@ -16,35 +21,29 @@ pub(super) fn Access() -> Element {
     let board = ctx.id();
     let mut visibility = use_signal(|| shared.settings.peek().visibility);
     let mut policy = use_signal(|| shared.settings.peek().join_policy);
-    let mut error = use_signal(|| None::<String>);
-    let mut saved = use_signal(|| None::<String>);
+    let status = use_signal(|| FormStatus::Idle);
 
     let mut save = move |next_visibility: Visibility, next_policy: JoinPolicy| {
         let before = (*visibility.peek(), *policy.peek());
         visibility.set(next_visibility);
         policy.set(next_policy);
-        error.set(None);
-        saved.set(None);
-        spawn(async move {
-            match api::boards::set_board_access(board, next_visibility, next_policy).await {
-                Ok(()) => {
-                    let mut shared_board = ctx.board;
-                    {
-                        let mut board = shared_board.write();
-                        board.visibility = next_visibility;
-                        board.join_policy = next_policy;
-                    }
-                    my_boards.refresh();
-                    shared.reload();
-                    saved.set(Some("Saved.".into()));
-                }
-                Err(err) => {
-                    visibility.set(before.0);
-                    policy.set(before.1);
-                    error.set(Some(capitalized(&error_text(&err))));
-                }
+        let call = async move {
+            if let Err(err) = api::boards::set_board_access(board, next_visibility, next_policy).await {
+                visibility.set(before.0);
+                policy.set(before.1);
+                return Err(capitalized(&error_text(&err)));
             }
-        });
+            let mut shared_board = ctx.board;
+            {
+                let mut board = shared_board.write();
+                board.visibility = next_visibility;
+                board.join_policy = next_policy;
+            }
+            my_boards.refresh();
+            shared.reload();
+            Ok(())
+        };
+        FormStatus::run(status, call, |()| "Saved.");
     };
 
     let private = visibility() == Visibility::Private;
@@ -102,7 +101,7 @@ pub(super) fn Access() -> Element {
                     }
                 }
             }
-            Notice { saved, error }
+            StatusLine { status }
         }
     }
 }
