@@ -201,7 +201,7 @@ pub async fn set_channel_notify(board: Uuid, channel: Uuid, level: Option<Notify
 #[post("/api/boards/{board}/channels/{channel}/voice/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_voice(board: Uuid, channel: Uuid, device: VoiceDevice) -> Result<VoiceTicket, HttpError> {
     user.require_verified()?;
-    let device = device.validate()?;
+    let device = device.clean()?;
     ensure_member(&state, board, user.0.id).await?;
     let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
     (found.kind == ChannelKind::Voice).or_bad_request("that's a text channel")?;

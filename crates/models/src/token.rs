@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::slug::slug_enum;
-use crate::text::{Invalid, at_most, required};
+use crate::text::{Invalid, at_most, required, trim_in_place};
 
 slug_enum! {
     /// Whether a token may change things, or only read.
@@ -74,14 +74,20 @@ impl NewToken {
     /// What the form offers for how long a token lasts.
     pub const EXPIRY_CHOICES: [Option<i64>; 4] = [Some(30), Some(90), Some(365), None];
 
-    /// Trims the name, and puts the boards in order, each once. Call before
-    /// `validate`.
-    pub fn normalize(&mut self) {
-        self.name = self.name.trim().to_owned();
+    /// Trims the name, and puts the boards in order, each once.
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.name);
         if let Some(boards) = &mut self.boards {
             boards.sort_unstable();
             boards.dedup();
         }
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 
     /// Checks a trimmed input. The browser and the server both run it.

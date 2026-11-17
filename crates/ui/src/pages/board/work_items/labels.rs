@@ -43,8 +43,7 @@ pub(in crate::pages::board) async fn create_label(
     name: String,
     taken: usize,
 ) -> Result<(Vec<Label>, Uuid), String> {
-    let input = LabelInput { name, color: LabelColor::next_after(taken) }.trimmed();
-    input.validate()?;
+    let input = LabelInput { name, color: LabelColor::next_after(taken) }.clean()?;
     let name = input.name.to_lowercase();
     let labels = api::work_items::create_label(board, space, input).await.map_err(|err| error_text(&err))?;
     let id =
@@ -217,8 +216,7 @@ impl ItemsCtx {
     /// Saves a label's name and color, and takes in the list the server
     /// sends back.
     async fn save_label(mut self, id: Uuid, input: LabelInput) -> Result<(), String> {
-        let input = input.trimmed();
-        input.validate()?;
+        let input = input.clean()?;
         let saved = api::work_items::update_label(self.board, id, input).await.map_err(|err| error_text(&err))?;
         self.labels.set(saved);
         Ok(())

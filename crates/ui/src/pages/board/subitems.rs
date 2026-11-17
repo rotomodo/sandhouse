@@ -111,10 +111,10 @@ impl SubItemsState {
     }
 
     fn edit(self, id: Uuid, change: SubItemChange) {
-        let change = change.trimmed();
-        if let Err(err) = change.validate() {
-            return self.fail(err.0);
-        }
+        let change = match change.clean() {
+            Ok(change) => change,
+            Err(err) => return self.fail(err.0),
+        };
         let mut next = self.shown();
         let Some(subitem) = next.iter_mut().flat_map(|list| list.items.iter_mut()).find(|subitem| subitem.id == id)
         else {

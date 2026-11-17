@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::text::{Invalid, at_most, required};
+use crate::text::{Invalid, at_most, required, trim_in_place};
 use crate::{
     space::SpaceKind,
     space_doc::{DocError, Field, Kind, Shape, parse_as},
@@ -68,7 +68,7 @@ impl Kind for FolderKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         parse_as(value, |folder: &mut FolderFile| {
-            folder.title = folder.title.trim().to_owned();
+            trim_in_place(&mut folder.title);
             validate_title(&folder.title)
         })
     }

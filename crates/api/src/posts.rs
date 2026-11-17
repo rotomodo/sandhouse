@@ -146,10 +146,9 @@ pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
 /// With `board`, links the post to a public board whose role lets you post
 /// about it (`Permission::Post`), so people can ask to join from it.
 #[post("/api/posts", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
+pub async fn create_post(input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
     user.require_verified()?;
-    input.normalize();
-    input.validate()?;
+    let input = input.clean()?;
     if let Some(board) = board {
         crate::boards::ensure_can(&state, board, user.0.id, Permission::Post).await?;
         let public = db::boards::is_public(&state.db, board).await.found_or("no such board")?;

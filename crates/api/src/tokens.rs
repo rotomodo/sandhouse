@@ -27,9 +27,8 @@ pub async fn my_tokens() -> Result<Vec<ApiToken>, HttpError> {
 /// Makes a token, and returns it with its secret: the only time that's
 /// shown. The boards it names must be yours.
 #[post("/api/account/tokens", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_token(mut input: NewToken) -> Result<CreatedToken, HttpError> {
-    input.normalize();
-    input.validate()?;
+pub async fn create_token(input: NewToken) -> Result<CreatedToken, HttpError> {
+    let input = input.clean()?;
     let (random, _) = new_token();
     let secret = format!("{TOKEN_PREFIX}{random}");
     let prefix: String = secret.chars().take(SHOWN_PREFIX).collect();

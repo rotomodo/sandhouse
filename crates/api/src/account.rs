@@ -80,9 +80,8 @@ pub async fn set_username(username: String) -> Result<User, HttpError> {
 
 /// Replace your bio and links. Returns the updated user.
 #[post("/api/account/profile", user: CurrentUser, state: Extension<AppState>)]
-pub async fn set_profile(mut input: ProfileInput) -> Result<User, HttpError> {
-    input.normalize();
-    input.validate()?;
+pub async fn set_profile(input: ProfileInput) -> Result<User, HttpError> {
+    let input = input.clean()?;
     let domains = input.link_domains();
     db::users::set_profile(&state.db, user.0.id, input.bio(), &input.social_links, &domains).await.or_internal()
 }
@@ -92,13 +91,7 @@ pub async fn set_profile(mut input: ProfileInput) -> Result<User, HttpError> {
 #[post("/api/account/profile/save", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_profile(username: Option<String>, profile: Option<ProfileInput>) -> Result<User, HttpError> {
     let username = username.as_deref().map(User::clean_username).transpose()?;
-    let profile = profile.map(|mut input| {
-        input.normalize();
-        input
-    });
-    if let Some(input) = &profile {
-        input.validate()?;
-    }
+    let profile = profile.map(ProfileInput::clean).transpose()?;
     let domains = profile.as_ref().map(ProfileInput::link_domains).unwrap_or_default();
     let about = profile.as_ref().map(|input| db::users::About {
         bio: input.bio(),

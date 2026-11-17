@@ -284,11 +284,10 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
             }
             let mut input = CustomRoleInput { name: name.peek().clone(), description: description.peek().clone(), permissions: set };
             if is_custom {
-                input.normalize();
-                if let Err(err) = input.validate() {
-                    saving.fail(capitalized(&err.0));
-                    return;
-                }
+                input = match input.clean() {
+                    Ok(input) => input,
+                    Err(err) => return saving.fail(capitalized(&err.0)),
+                };
             }
             saving.clear();
             let which = which.clone();

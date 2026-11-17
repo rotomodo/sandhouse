@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::{Invalid, at_most, keep_to};
+use crate::text::{Invalid, at_most, keep_to, trim_in_place};
 
 use super::{onboarding::Intent, person::Person, slug::slug_enum};
 
@@ -70,16 +70,22 @@ impl MatchProfile {
     pub const MAX_ANSWER: usize = 300;
 
     /// Trims the text and clears school and year for anyone who isn't a
-    /// student. Call before `validate`.
-    pub fn normalize(&mut self) {
-        self.school = self.school.trim().to_owned();
-        self.major = self.major.trim().to_owned();
-        self.works_on = self.works_on.trim().to_owned();
-        self.good_at = self.good_at.trim().to_owned();
+    /// student. `clean` does it before `validate`.
+    fn normalize(&mut self) {
+        for text in [&mut self.school, &mut self.major, &mut self.works_on, &mut self.good_at] {
+            trim_in_place(text);
+        }
         if self.member != Some(Member::Student) {
             self.school.clear();
             self.grad_year = None;
         }
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 
     /// The limits the database enforces.

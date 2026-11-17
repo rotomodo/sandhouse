@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
-use crate::text::{Invalid, at_most};
+use crate::text::{Invalid, at_most, trim_in_place};
 
 /// A page as the board's page tree shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -398,7 +398,7 @@ impl crate::space_doc::Kind for PageKind {
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
         crate::space_doc::parse_as(value, |page: &mut PageFile| {
-            page.title = page.title.trim().to_owned();
+            trim_in_place(&mut page.title);
             Page::validate(&page.title, &page.body)?;
             page.emoji = match page.emoji.as_deref().map(str::trim) {
                 None | Some("") => None,

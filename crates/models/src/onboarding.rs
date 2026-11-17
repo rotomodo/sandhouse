@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::{Invalid, not_too_long};
+use crate::text::{Invalid, not_too_long, trim_in_place};
 
 use super::{
     matching::MatchProfile,
@@ -60,8 +60,15 @@ pub struct StartInput {
 }
 
 impl StartInput {
-    pub fn normalize(&mut self) {
-        self.username = self.username.trim().to_owned();
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.username);
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {

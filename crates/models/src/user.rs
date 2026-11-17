@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::{Invalid, at_most, not_too_long};
+use crate::text::{Invalid, at_most, not_too_long, trim_in_place};
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -96,7 +96,7 @@ impl ProfileInput {
     /// to links pasted without a scheme (`github.com/maya`). Call before
     /// `validate`.
     pub fn normalize(&mut self) {
-        self.bio = self.bio.trim().to_owned();
+        trim_in_place(&mut self.bio);
         let mut links: Vec<String> = Vec::new();
         for link in &self.social_links {
             let link = link.trim();
@@ -109,6 +109,13 @@ impl ProfileInput {
             }
         }
         self.social_links = links;
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 
     /// The same limits the database enforces, plus well-formed links.

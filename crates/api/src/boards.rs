@@ -243,10 +243,9 @@ pub async fn set_builtin_role_permissions(id: Uuid, role: Role, permissions: Per
 
 /// Adds one of the board's own roles, allowing less than yours.
 #[post("/api/boards/{id}/roles", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_custom_role(id: Uuid, mut input: CustomRoleInput) -> Result<Uuid, HttpError> {
+pub async fn create_custom_role(id: Uuid, input: CustomRoleInput) -> Result<Uuid, HttpError> {
     let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
-    input.normalize();
-    input.validate()?;
+    let input = input.clean()?;
     mine.can_grant(Permission::Roles, input.permissions)
         .or_forbidden("a role you make can only allow less than yours")?;
     let count = db::boards::custom_role_count(&state.db, id).await.or_internal()?;
@@ -257,10 +256,9 @@ pub async fn create_custom_role(id: Uuid, mut input: CustomRoleInput) -> Result<
 /// Renames one of the board's roles or changes what it allows: only one
 /// allowing less than yours, and only to less than yours.
 #[post("/api/boards/{id}/roles/{role}", user: CurrentUser, state: Extension<AppState>)]
-pub async fn update_custom_role(id: Uuid, role: Uuid, mut input: CustomRoleInput) -> Result<(), HttpError> {
+pub async fn update_custom_role(id: Uuid, role: Uuid, input: CustomRoleInput) -> Result<(), HttpError> {
     let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
-    input.normalize();
-    input.validate()?;
+    let input = input.clean()?;
     let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role))
         .await
         .found_or("no such role on this board")?;

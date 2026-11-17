@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
-use crate::text::{Invalid, filled};
+use crate::text::{Invalid, filled, trim_in_place};
 use uuid::Uuid;
 
 use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
@@ -134,10 +134,10 @@ pub struct PostInput {
 impl PostInput {
     pub const MAX_TITLE: usize = 120;
     pub const MAX_BODY: usize = 10_000;
-    /// Trims everything. Call before `validate`.
-    pub fn normalize(&mut self) {
-        self.title = self.title.trim().to_owned();
-        self.body = self.body.trim().to_owned();
+    /// Trims everything. `clean` does it before `validate`.
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.title);
+        trim_in_place(&mut self.body);
         self.image_url = self.image_url.as_deref().map(str::trim).filter(|url| !url.is_empty()).map(str::to_owned);
     }
 
@@ -156,6 +156,13 @@ impl PostInput {
         }
         check_text(&self.title, "title")?;
         check_text(&self.body, "description")
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 }
 

@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::slug::slug_enum;
-use crate::text::{Invalid, at_most, required};
+use crate::text::{Invalid, at_most, required, trim_in_place};
 
 slug_enum! {
     /// Something a member may or may not do on a board. The slug is what the
@@ -331,9 +331,16 @@ pub struct CustomRoleInput {
 }
 
 impl CustomRoleInput {
-    pub fn normalize(&mut self) {
-        self.name = self.name.trim().to_owned();
-        self.description = self.description.trim().to_owned();
+    fn normalize(&mut self) {
+        trim_in_place(&mut self.name);
+        trim_in_place(&mut self.description);
+    }
+
+    /// `normalize`, then `validate`: what to save, or why not.
+    pub fn clean(mut self) -> Result<Self, Invalid> {
+        self.normalize();
+        self.validate()?;
+        Ok(self)
     }
 
     /// Checks a normalized input. The browser and the server both run it.

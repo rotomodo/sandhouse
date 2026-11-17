@@ -140,11 +140,10 @@ fn QuizEditor(
 
     let save = move |event: FormEvent| {
         event.prevent_default();
-        let input = QuizInput { title: title(), questions: questions() }.trimmed();
-        if let Err(err) = input.validate() {
-            saving.fail(sentence(&err.0));
-            return;
-        }
+        let input = match (QuizInput { title: title(), questions: questions() }).clean() {
+            Ok(input) => input,
+            Err(err) => return saving.fail(sentence(&err.0)),
+        };
         let saved = match existing {
             Some(quiz) => docs.change::<QuizInput, _>(board, quiz, |there| *there = input).map(|()| quiz),
             None => add_quiz(docs, board, &deck, input),

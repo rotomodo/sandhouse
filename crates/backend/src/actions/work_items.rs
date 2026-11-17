@@ -160,8 +160,7 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResul
 /// is now. Its description is its body document's (`actions::sync`).
 pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkItemChange) -> ActionResult<WorkItem> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    let change = change.trimmed();
-    change.validate()?;
+    let change = change.clean()?;
     if let WorkItemChange::Assignee(Some(assignee)) = change {
         on_board(actor, board, assignee).await?;
     }
@@ -238,8 +237,7 @@ async fn checked_labels(
 /// board, or an item on one), and checks its assignee is on the board too.
 async fn checked(actor: &Actor<'_>, board: Uuid, thing: Holder, input: WorkItemInput) -> ActionResult<WorkItemInput> {
     actor.within(board, thing, Need::Write(Permission::Edit)).await?;
-    let input = input.trimmed();
-    input.validate()?;
+    let input = input.clean()?;
     if let Some(assignee) = input.assignee_id {
         on_board(actor, board, assignee).await?;
     }
@@ -326,8 +324,7 @@ pub async fn change_subitem(
     change: SubItemChange,
 ) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    let change = change.trimmed();
-    change.validate()?;
+    let change = change.clean()?;
     let changed = db::subitems::change(&actor.state.db, board, number, id, &change, actor.user).await?;
     outcome(changed, subitem_gone(actor, number), || full("this work item"))
 }
@@ -513,8 +510,7 @@ async fn label_space(actor: &Actor<'_>, board: Uuid, id: Uuid) -> ActionResult<U
 /// now.
 pub async fn create_label(actor: &Actor<'_>, board: Uuid, space: Uuid, input: LabelInput) -> ActionResult<Vec<Label>> {
     actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
-    let input = input.trimmed();
-    input.validate()?;
+    let input = input.clean()?;
     let saved = db::labels::create(&actor.state.db, board, space, actor.user, &input).await?;
     let saved = match saved {
         Saved::Gone => {
@@ -531,8 +527,7 @@ pub async fn create_label(actor: &Actor<'_>, board: Uuid, space: Uuid, input: La
 /// labels as they are now.
 pub async fn update_label(actor: &Actor<'_>, board: Uuid, id: Uuid, input: LabelInput) -> ActionResult<Vec<Label>> {
     let space = label_space(actor, board, id).await?;
-    let input = input.trimmed();
-    input.validate()?;
+    let input = input.clean()?;
     let saved = db::labels::update(&actor.state.db, board, id, &input).await?;
     label_saved(actor, board, space, saved, &input.name).await
 }
@@ -569,8 +564,7 @@ async fn cycle_space(actor: &Actor<'_>, board: Uuid, id: Uuid) -> ActionResult<U
 /// they are now.
 pub async fn create_cycle(actor: &Actor<'_>, board: Uuid, space: Uuid, input: CycleInput) -> ActionResult<Vec<Cycle>> {
     actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
-    let input = input.trimmed();
-    input.validate()?;
+    let input = input.clean()?;
     let db = &actor.state.db;
     match db::cycles::create(db, board, space, actor.user, &input).await? {
         Added::Added(_) => Ok(db::cycles::list(db, board, space).await?),
@@ -588,8 +582,7 @@ pub async fn create_cycle(actor: &Actor<'_>, board: Uuid, space: Uuid, input: Cy
 /// cycles as they are now.
 pub async fn update_cycle(actor: &Actor<'_>, board: Uuid, id: Uuid, input: CycleInput) -> ActionResult<Vec<Cycle>> {
     let space = cycle_space(actor, board, id).await?;
-    let input = input.trimmed();
-    input.validate()?;
+    let input = input.clean()?;
     let db = &actor.state.db;
     if !db::cycles::update(db, board, id, &input).await? {
         return Err(cycle_gone(actor));

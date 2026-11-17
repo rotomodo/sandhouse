@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::diagram::{self, DiagramDoc};
 use super::space_doc::{DocError, Field, Kind, Shape, parse_as, render_as};
 use super::user::PublicUser;
-use crate::text::{Invalid, at_most, required};
+use crate::text::{Invalid, at_most, required, trim_in_place};
 
 /// The highest box; a card there counts as learned.
 pub const TOP_BOX: i16 = 5;
@@ -392,8 +392,8 @@ impl Kind for DeckKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         parse_as(value, |deck: &mut DeckFile| {
-            deck.title = deck.title.trim().to_owned();
-            deck.description = deck.description.trim().to_owned();
+            trim_in_place(&mut deck.title);
+            trim_in_place(&mut deck.description);
             validate_deck(&deck.title, &deck.description)?;
             if deck.cards.len() > MAX_CARDS {
                 return Err(Invalid(format!("a deck holds at most {MAX_CARDS} cards")));
@@ -599,7 +599,7 @@ pub struct QuizQuestion {
 impl QuizQuestion {
     /// Text trimmed, empty choices dropped (the answer still pointing at
     /// the same one), and an empty drawing dropped.
-    pub fn trimmed(self) -> Self {
+    fn trimmed(self) -> Self {
         let mut answer = self.answer;
         let mut choices = Vec::with_capacity(self.choices.len());
         for (n, choice) in self.choices.into_iter().enumerate() {
@@ -676,11 +676,17 @@ pub struct QuizInput {
 }
 
 impl QuizInput {
-    pub fn trimmed(self) -> Self {
-        QuizInput {
-            title: self.title.trim().to_owned(),
-            questions: self.questions.into_iter().map(QuizQuestion::trimmed).collect(),
-        }
+    fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.title);
+        self.questions = self.questions.into_iter().map(QuizQuestion::trimmed).collect();
+        self
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     /// Checks a trimmed quiz; a bad question is named by its number. Both
@@ -732,8 +738,8 @@ impl Kind for QuizKind {
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
         parse_as(value, |quiz: &mut QuizInput| {
-            *quiz = std::mem::take(quiz).trimmed();
-            quiz.validate()
+            *quiz = std::mem::take(quiz).clean()?;
+            Ok(())
         })
     }
 
@@ -835,9 +841,7 @@ pub fn parse_quiz(text: &str, title: &str) -> Result<QuizInput, Invalid> {
     if quiz.title.trim().is_empty() {
         title.clone_into(&mut quiz.title);
     }
-    let quiz = quiz.trimmed();
-    quiz.validate()?;
-    Ok(quiz)
+    quiz.clean()
 }
 
 fn parse_quiz_json(text: &str) -> Result<QuizInput, Invalid> {

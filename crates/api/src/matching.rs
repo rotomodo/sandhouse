@@ -21,9 +21,8 @@ use axum::Extension;
 /// Saves the profile, whole, as `/welcome` goes screen by screen (and the
 /// "Show me in Find people" switch).
 #[post("/api/match-card", user: CurrentUser, state: Extension<AppState>)]
-pub async fn save_match_card(mut card: MatchProfile) -> Result<(), HttpError> {
-    card.normalize();
-    card.validate()?;
+pub async fn save_match_card(card: MatchProfile) -> Result<(), HttpError> {
+    let card = card.clean()?;
     db::match_profiles::save(&state.db, user.0.id, &card).await.or_internal()
 }
 

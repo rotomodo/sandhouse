@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{slug::slug_enum, user::PublicUser};
-use crate::text::{Invalid, at_most, filled};
+use crate::text::{Invalid, at_most, filled, trim_in_place};
 
 slug_enum! {
     /// Plane's default states, one from each of its state groups, in board
@@ -161,11 +161,18 @@ pub enum SubItemChange {
 
 impl SubItemChange {
     /// Trims a title.
-    pub fn trimmed(self) -> Self {
-        match self {
-            SubItemChange::Title(title) => SubItemChange::Title(title.trim().to_owned()),
-            other => other,
+    fn trimmed(mut self) -> Self {
+        if let SubItemChange::Title(title) = &mut self {
+            trim_in_place(title);
         }
+        self
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {
@@ -289,9 +296,16 @@ impl LabelInput {
     /// The most one item can carry.
     pub const MAX_PER_ITEM: usize = 20;
 
-    pub fn trimmed(mut self) -> Self {
-        self.name = self.name.trim().to_owned();
+    fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.name);
         self
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     /// Checks a trimmed input. The browser and the server both run it.
@@ -448,9 +462,16 @@ impl CycleInput {
     /// The most one todo board can have.
     pub const MAX_PER_SPACE: usize = 200;
 
-    pub fn trimmed(mut self) -> Self {
-        self.name = self.name.trim().to_owned();
+    fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.name);
         self
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     /// Checks a trimmed input. The browser and the server both run it.
@@ -514,10 +535,17 @@ impl WorkItemInput {
     }
 
     /// Trims the title and description.
-    pub fn trimmed(mut self) -> Self {
-        self.title = self.title.trim().to_owned();
-        self.description = self.description.trim().to_owned();
+    fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.title);
+        trim_in_place(&mut self.description);
         self
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     /// Checks a trimmed input. The browser and the server both run it.
@@ -547,12 +575,22 @@ pub enum WorkItemChange {
 
 impl WorkItemChange {
     /// Trims a title; sorts labels and drops repeats.
-    pub fn trimmed(self) -> Self {
+    fn trimmed(self) -> Self {
         match self {
-            WorkItemChange::Title(title) => WorkItemChange::Title(title.trim().to_owned()),
+            WorkItemChange::Title(mut title) => {
+                trim_in_place(&mut title);
+                WorkItemChange::Title(title)
+            }
             WorkItemChange::Labels(labels) => WorkItemChange::Labels(Label::trimmed_ids(labels)),
             other => other,
         }
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     /// Checks a trimmed change. The browser and the server both run it.
@@ -816,7 +854,7 @@ impl crate::space_doc::Kind for WorkItemKind {
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
         use crate::space_doc::{object_uuid, parse_as};
         parse_as(value, |body: &mut WorkItemBody| {
-            body.title = body.title.trim().to_owned();
+            trim_in_place(&mut body.title);
             filled(&body.title, WorkItemInput::MAX_TITLE, "the title")?;
             at_most(&body.description, WorkItemInput::MAX_DESCRIPTION, "descriptions are")?;
             if body.checklists.len() > Checklist::MAX_PER_ITEM {
@@ -827,12 +865,12 @@ impl crate::space_doc::Kind for WorkItemKind {
             }
             let mut ids = std::collections::HashSet::new();
             for (i, list) in body.checklists.iter_mut().enumerate() {
-                list.title = list.title.trim().to_owned();
+                trim_in_place(&mut list.title);
                 filled(&list.title, Checklist::MAX_TITLE, "a checklist's title")?;
                 let name = if list.id.trim().is_empty() { format!("checklist {i}") } else { list.id.clone() };
                 list.id = object_uuid(name.trim()).to_string();
                 for (j, item) in list.items.iter_mut().enumerate() {
-                    item.title = item.title.trim().to_owned();
+                    trim_in_place(&mut item.title);
                     filled(&item.title, SubItem::MAX_TITLE, "a sub-item's title")?;
                     let name = if item.id.trim().is_empty() { format!("item {i} {j}") } else { item.id.clone() };
                     item.id = object_uuid(name.trim()).to_string();

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::user::PublicUser;
-use crate::text::{Invalid, fits};
+use crate::text::{Invalid, fits, trim_in_place};
 
 /// Limits on what one compile may send, checked by the service (and worth
 /// checking before sending).
@@ -552,7 +552,7 @@ impl crate::space_doc::Kind for LatexKind {
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
         use crate::space_doc::{object_uuid, parse_as};
         parse_as(value, |project: &mut LatexProject| {
-            project.title = project.title.trim().to_owned();
+            trim_in_place(&mut project.title);
             LatexDoc::validate_title(&project.title)?;
             if project.files.len() > MAX_FILES {
                 return Err(Invalid(format!("a document has at most {MAX_FILES} files")));
