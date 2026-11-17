@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::super::{
     ctx::{Drag, DropTarget, Zone, new_page, use_board},
-    dnd::{DropArea, drop_page, is_ancestor, start_drag},
+    dnd::{DropArea, drop_page, start_drag},
     folders::{self, FolderMenu, FolderRename},
     page_actions::{PageActions, RenameField, menu_id},
 };
@@ -45,18 +45,18 @@ pub(super) fn PageTreeItem(
     };
     let draggable = ctx.can_in(page.space_id, Permission::Edit);
     let (children, holds_open, takes, takes_inside) = {
-        let pages = ctx.pages.read();
-        let children: Vec<PageSummary> =
-            pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
+        // Looked up, not searched for: every row does this.
+        let tree = ctx.page_tree.read();
+        let children: Vec<PageSummary> = tree.children(page.id).cloned().collect();
         // Opened from elsewhere (a link, a new subpage): show the way down
         // to it.
-        let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&pages, page.id, open));
+        let holds_open = open_page.is_some_and(|open| open != page.id && tree.is_ancestor(page.id, open));
         // Somewhere the dragged page can go: in the same space, and not
         // itself or a page under it; inside a folder, or a page inside a
         // page.
-        let dragged = dragging.and_then(|dragged| pages.iter().find(|p| p.id == dragged));
+        let dragged = dragging.and_then(|dragged| tree.get(dragged));
         let takes = dragged.is_some_and(|dragged| {
-            dragged.id != page.id && dragged.space_id == page.space_id && !is_ancestor(&pages, dragged.id, page.id)
+            dragged.id != page.id && dragged.space_id == page.space_id && !tree.is_ancestor(dragged.id, page.id)
         });
         let inside = page.folder || dragged.is_some_and(|dragged| !dragged.folder);
         (children, holds_open, takes, inside)

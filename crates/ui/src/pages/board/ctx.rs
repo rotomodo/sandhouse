@@ -27,6 +27,9 @@ pub(crate) struct BoardCtx {
     /// Its pages and folders, out of the trash, from the documents on this
     /// device (`models::page::summaries`): the side panel's trees, made here or not.
     pub pages: Memo<Vec<PageSummary>>,
+    /// `pages` by id and by parent, for the side panel's rows to look up
+    /// rather than each go through them all.
+    pub page_tree: Memo<PageTree>,
     /// What's being dragged, if anything.
     pub drag: Signal<Option<Drag>>,
     /// Where it would land if let go now, for the drop targets to light up.
@@ -61,6 +64,53 @@ pub(crate) struct BoardCtx {
     /// one in where it was made: the side panel's tree (`"tree"`) or the
     /// space's own list (`"list"`; `folders::new_folder`).
     pub renaming: Signal<Option<(Uuid, &'static str)>>,
+}
+
+/// The board's pages (`BoardCtx::pages`) by id, and which are under which,
+/// in their order there. Made once each time they change.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct PageTree {
+    by_id: HashMap<Uuid, PageSummary>,
+    children: HashMap<Uuid, Vec<Uuid>>,
+}
+
+impl PageTree {
+    pub fn new(pages: &[PageSummary]) -> Self {
+        let mut children: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for page in pages {
+            if let Some(parent) = page.parent_id {
+                children.entry(parent).or_default().push(page.id);
+            }
+        }
+        let by_id = pages.iter().map(|page| (page.id, page.clone())).collect();
+        PageTree { by_id, children }
+    }
+
+    pub fn get(&self, id: Uuid) -> Option<&PageSummary> {
+        self.by_id.get(&id)
+    }
+
+    /// The pages and folders right under `parent`.
+    pub fn children(&self, parent: Uuid) -> impl Iterator<Item = &PageSummary> {
+        self.children.get(&parent).into_iter().flatten().filter_map(|id| self.by_id.get(id))
+    }
+
+    /// Whether `ancestor` is somewhere above `page` (not `page` itself), as
+    /// `dnd::is_ancestor`.
+    pub fn is_ancestor(&self, ancestor: Uuid, page: Uuid) -> bool {
+        let mut at = page;
+        // Bounded, in case of a cycle (the schema doesn't rule one out).
+        for _ in 0..self.by_id.len() {
+            let Some(parent) = self.by_id.get(&at).and_then(|p| p.parent_id) else {
+                return false;
+            };
+            if parent == ancestor {
+                return true;
+            }
+            at = parent;
+        }
+        false
+    }
 }
 
 /// Something being dragged around the board.

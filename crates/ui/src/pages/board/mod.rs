@@ -242,6 +242,7 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     crate::native::use_shown_board(board_id);
     let docs = crate::device_docs::use_device_docs();
     let pages = use_memo(move || models::page::summaries(docs.metas(board_id)));
+    let page_tree = use_memo(move || ctx::PageTree::new(&pages.read()));
     let board = use_signal(|| board);
     let nav = use_signal(|| nav);
     let drag = use_signal(|| None);
@@ -260,6 +261,7 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         nav,
         docs,
         pages,
+        page_tree,
         drag,
         target,
         trashed,
