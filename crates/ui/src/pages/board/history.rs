@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, use_board};
 use crate::{
     Route,
-    cache::use_reloaded,
+    cache::{loaded as shown, use_reloaded},
     components::{
         Avatar, ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
         editor::LiveEditor,
@@ -225,10 +225,9 @@ fn RevisionPane(
         );
     };
 
-    let content = match &*loaded.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load this version", err } },
-        Some(Ok(view)) => {
+    let content = match shown(loaded, "load this version") {
+        Err(shown) => shown,
+        Ok(view) => {
             let renamed = view.old_title.clone();
             let changed = view.diff.iter().any(|line| line.kind != DiffKind::Same);
             rsx! {
