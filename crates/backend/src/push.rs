@@ -28,7 +28,10 @@ use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgPool, postgres::PgListener};
 
-use crate::db::{self, push::NoticeRow};
+use crate::{
+    db::{self, push::NoticeRow},
+    locks::MutexExt,
+};
 
 /// The app's bundle id, which pushes are addressed to.
 const TOPIC: &str = "app.sandhouse";
@@ -272,7 +275,7 @@ impl Apns {
 
     /// The token to send with, made again once it's `TOKEN_FOR` old.
     fn token(&self) -> Result<String, Error> {
-        let mut cached = self.token.lock().unwrap();
+        let mut cached = self.token.locked();
         if let Some((made, token)) = cached.as_ref()
             && made.elapsed() < TOKEN_FOR
         {
@@ -317,7 +320,7 @@ impl Apns {
         }
         // Apple refuses a token it thinks is stale: make a new one next time.
         if body.contains("ExpiredProviderToken") {
-            *self.token.lock().unwrap() = None;
+            *self.token.locked() = None;
         }
         Err(Failure::Other(format!("APNs answered {status}: {body}").into()))
     }

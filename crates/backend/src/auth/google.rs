@@ -12,6 +12,8 @@ use openidconnect::{
     reqwest,
 };
 
+use crate::locks::RwLockExt;
+
 const ISSUER: &str = "https://accounts.google.com";
 
 /// Google rotates the keys it signs ID tokens with, and discovery is where we
@@ -68,14 +70,14 @@ impl Google {
     /// The configured client, re-discovered once it's older than an hour. If
     /// Google is briefly unreachable, keeps using the last good one.
     pub async fn client(&self) -> GoogleClient {
-        let (fetched_at, client) = self.cached.read().unwrap().clone();
+        let (fetched_at, client) = self.cached.read_locked().clone();
         if fetched_at.elapsed() < REFRESH_AFTER {
             return client;
         }
 
         match discover(&self.http, &self.client_id, &self.client_secret, &self.redirect_url).await {
             Ok(fresh) => {
-                *self.cached.write().unwrap() = (Instant::now(), fresh.clone());
+                *self.cached.write_locked() = (Instant::now(), fresh.clone());
                 fresh
             }
             Err(err) => {

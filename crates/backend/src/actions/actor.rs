@@ -17,6 +17,7 @@ use crate::{
         api_tokens::Bearer,
         spaces::{Holder, Sight},
     },
+    locks::MutexExt,
     state::AppState,
 };
 use models::board::{Access, Permission};
@@ -142,7 +143,7 @@ impl<'a> Actor<'a> {
     /// action makes them once (and the actor keeps them); `allow` then
     /// decides what that access permits.
     pub async fn reach(&self, board: Uuid) -> ActionResult<Access> {
-        if let Some((seen, access)) = &*self.reached.lock().expect("not poisoned")
+        if let Some((seen, access)) = &*self.reached.locked()
             && *seen == board
         {
             return Ok(access.clone());
@@ -151,7 +152,7 @@ impl<'a> Actor<'a> {
             Via::App => self.reach_in_app(board).await?,
             Via::Mcp(bearer) => self.reach_through_mcp(bearer, board).await?,
         };
-        *self.reached.lock().expect("not poisoned") = Some((board, access.clone()));
+        *self.reached.locked() = Some((board, access.clone()));
         Ok(access)
     }
 
@@ -251,7 +252,7 @@ impl<'a> Actor<'a> {
     /// read as the missing one did.
     pub async fn see_docs(&self, board: Uuid, docs: &[Uuid]) -> ActionResult<()> {
         let found = db::spaces::doc_sights(&self.state.db, board, docs, self.user).await?;
-        let mut sights = self.sights.lock().expect("not poisoned");
+        let mut sights = self.sights.locked();
         for (doc, sight) in found {
             sights.insert((board, Holder::SpaceDoc(doc)), sight);
         }
@@ -264,11 +265,11 @@ impl<'a> Actor<'a> {
     /// `db::spaces::sight`, looked up once per thing.
     pub async fn sight(&self, board: Uuid, thing: Holder) -> ActionResult<Sight> {
         let key = (board, thing);
-        if let Some(sight) = self.sights.lock().expect("not poisoned").get(&key) {
+        if let Some(sight) = self.sights.locked().get(&key) {
             return Ok(*sight);
         }
         let sight = db::spaces::sight(&self.state.db, board, thing, self.user).await?;
-        self.sights.lock().expect("not poisoned").insert(key, sight);
+        self.sights.locked().insert(key, sight);
         Ok(sight)
     }
 }

@@ -19,6 +19,8 @@ use std::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use uuid::Uuid;
 
+use crate::locks::MutexExt;
+
 use models::{
     slides::{LiveSession, LiveToBrowser},
     user::PublicUser,
@@ -89,7 +91,7 @@ impl PresentHub {
         presenter: PublicUser,
         slide: Uuid,
     ) -> Result<Joined, PublicUser> {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         let (joined, tx) = self.joined();
         match sessions.get_mut(&presentation) {
             Some(session) if session.presenter.id != presenter.id => return Err(session.presenter.clone()),
@@ -115,7 +117,7 @@ impl PresentHub {
 
     /// The presenter (websocket `conn`) moved to `slide`.
     pub fn go(&self, presentation: Uuid, conn: u64, slide: Uuid) {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         if let Some(session) = sessions.get_mut(&presentation)
             && session.conn == conn
             && session.slide != slide
@@ -128,7 +130,7 @@ impl PresentHub {
     /// The presenting websocket `conn` closed: the presentation's over, for
     /// its followers too. Nothing if another has taken over since.
     pub fn stop(&self, presentation: Uuid, conn: u64) {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         if sessions.get(&presentation).is_some_and(|session| session.conn == conn)
             && let Some(session) = sessions.remove(&presentation)
         {
@@ -139,7 +141,7 @@ impl PresentHub {
     /// Ends a presentation however it's going: it went in the trash, or
     /// was deleted.
     pub fn end(&self, presentation: Uuid) {
-        if let Some(session) = self.sessions.lock().unwrap().remove(&presentation) {
+        if let Some(session) = self.sessions.locked().remove(&presentation) {
             session.tell_followers(&LiveToBrowser::Ended);
             let _ = session.to_presenter.send(LiveToBrowser::Ended);
         }
@@ -147,7 +149,7 @@ impl PresentHub {
 
     /// Follows `presentation`; `None` if nobody's presenting it.
     pub fn follow(&self, presentation: Uuid) -> Option<Following> {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         let session = sessions.get_mut(&presentation)?;
         let (joined, tx) = self.joined();
         session.followers.insert(joined.id, tx);
@@ -157,7 +159,7 @@ impl PresentHub {
 
     /// A follower's websocket (`id`) closed.
     pub fn unfollow(&self, presentation: Uuid, id: u64) {
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         if let Some(session) = sessions.get_mut(&presentation)
             && session.followers.remove(&id).is_some()
         {
@@ -167,7 +169,7 @@ impl PresentHub {
 
     /// What's being presented on `board` right now.
     pub fn live(&self, board: Uuid) -> Vec<LiveSession> {
-        let sessions = self.sessions.lock().unwrap();
+        let sessions = self.sessions.locked();
         let mut live: Vec<LiveSession> = sessions
             .iter()
             .filter(|(_, session)| session.board == board)

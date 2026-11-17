@@ -21,6 +21,7 @@ pub mod images;
 pub mod jobs;
 pub mod latex;
 pub mod link_icons;
+pub mod locks;
 pub mod mail;
 pub mod mcp;
 pub mod migrate;

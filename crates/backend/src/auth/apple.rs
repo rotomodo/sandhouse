@@ -33,6 +33,7 @@ use openidconnect::reqwest;
 use serde::{Deserialize, Serialize};
 
 use super::apple_identity::{self, AppleIdentity, ISSUER};
+use crate::locks::RwLockExt;
 
 /// `user_identities.provider` for Apple sign-ins.
 pub const PROVIDER: &str = "apple";
@@ -157,7 +158,7 @@ impl Apple {
 
     /// Apple's public key `kid`, from the cached set when it's there and fresh.
     async fn signing_key(&self, kid: &str) -> Result<Jwk, Error> {
-        let cached = self.keys.read().unwrap().clone();
+        let cached = self.keys.read_locked().clone();
         if let Some((fetched_at, set)) = cached {
             let age = fetched_at.elapsed();
             match set.find(kid) {
@@ -168,7 +169,7 @@ impl Apple {
         }
         let set: JwkSet = self.http.get(KEYS_URL).send().await?.error_for_status()?.json().await?;
         let jwk = set.find(kid).cloned();
-        *self.keys.write().unwrap() = Some((Instant::now(), set));
+        *self.keys.write_locked() = Some((Instant::now(), set));
         jwk.ok_or_else(|| format!("unknown key id {kid}").into())
     }
 
