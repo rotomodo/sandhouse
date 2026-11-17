@@ -102,11 +102,16 @@ fn PinsList(offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Elemen
                 li { key: "{pin.id}", class: "ch-pin",
                     div { class: "ch-pin-head",
                         Avatar { user_id: pin.author.id, url: pin.author.avatar_url.clone(), size: 24 }
-                        Link {
-                            class: "ch-msg-name",
-                            to: Route::Profile { handle: pin.author.handle() },
-                            onclick: move |_| popover::hide(PINS),
-                            "{pin.author.display_name()}"
+                        if pin.from_app {
+                            span { class: "ch-msg-name ch-msg-app", "{pin.author.display_name()}" }
+                            super::message::AppBadge {}
+                        } else {
+                            Link {
+                                class: "ch-msg-name",
+                                to: Route::Profile { handle: pin.author.handle() },
+                                onclick: move |_| popover::hide(PINS),
+                                "{pin.author.display_name()}"
+                            }
                         }
                         span { class: "ch-msg-time", {pin.created_at.with_timezone(&offset).format("%b %-d, %H:%M").to_string()} }
                     }

@@ -15,6 +15,8 @@
 //! - Posts (`posts.rs`): the posts about it on Discover.
 //! - MCP (`mcp.rs`): whether AI assistants and other tools may work in
 //!   it, and which roles they may do it for.
+//! - Integrations (`integrations.rs`): webhooks, which let other apps
+//!   post in the board's channels.
 //! - History (`history.rs`): the owner's, for bringing the board's spaces
 //!   back to how they were.
 //! - Delete (`danger.rs`): the owner's, for deleting the board.
@@ -34,6 +36,7 @@ mod appearance;
 mod danger;
 mod general;
 mod history;
+mod integrations;
 mod mcp;
 mod members;
 mod posts;
@@ -63,12 +66,13 @@ pub(super) enum Tab {
     Access,
     Posts,
     Mcp,
+    Integrations,
     History,
     Danger,
 }
 
 impl Tab {
-    const ALL: [Tab; 9] = [
+    const ALL: [Tab; 10] = [
         Tab::General,
         Tab::Appearance,
         Tab::Members,
@@ -76,6 +80,7 @@ impl Tab {
         Tab::Access,
         Tab::Posts,
         Tab::Mcp,
+        Tab::Integrations,
         Tab::History,
         Tab::Danger,
     ];
@@ -89,6 +94,7 @@ impl Tab {
             Tab::Access => "access",
             Tab::Posts => "posts",
             Tab::Mcp => "mcp",
+            Tab::Integrations => "integrations",
             Tab::History => "history",
             Tab::Danger => "delete",
         }
@@ -103,6 +109,7 @@ impl Tab {
             Tab::Access => "Access",
             Tab::Posts => "Posts",
             Tab::Mcp => "MCP",
+            Tab::Integrations => "Integrations",
             Tab::History => "History",
             Tab::Danger => "Delete board",
         }
@@ -117,6 +124,7 @@ impl Tab {
             Tab::Access => icon::GLOBE,
             Tab::Posts => icon::POSTS,
             Tab::Mcp => icon::PLUG,
+            Tab::Integrations => icon::LINK,
             Tab::History => icon::HISTORY,
             Tab::Danger => icon::ALERT,
         }
@@ -138,6 +146,7 @@ impl Tab {
             Tab::Access => access.can(Permission::Settings),
             Tab::Posts => access.can(Permission::Settings) || access.can(Permission::Post),
             Tab::Mcp => access.can(Permission::Settings),
+            Tab::Integrations => access.can(Permission::Integrations),
             Tab::History | Tab::Danger => access.is_owner(),
         }
     }
@@ -252,6 +261,7 @@ fn Tabs(settings: BoardSettings, me: Option<Uuid>, board: Uuid, tab: Tab) -> Ele
         Tab::Access => rsx! { access::Access {} },
         Tab::Posts => rsx! { posts::Posts {} },
         Tab::Mcp => rsx! { mcp::Mcp {} },
+        Tab::Integrations => rsx! { integrations::Integrations {} },
         Tab::History => rsx! { history::History {} },
         Tab::Danger => rsx! { danger::Danger {} },
     }
