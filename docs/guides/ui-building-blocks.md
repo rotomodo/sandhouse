@@ -116,6 +116,16 @@ Something small that loads on a page (a status pill, a count) uses
   gives the `(not found?, message)` it and `LoadError` need. Public pages
   add `Missing` too, for the 404.
 
+## Save status
+
+An editor that saves through the device's copy (`device_docs::use_synced`,
+or `DeviceDocs::status` itself) keeps its status line as a `SaveLine`
+(the `SaveStatus`, why the last change couldn't be written, and whether
+you can edit), and shows it with `SaveStatusBadge { line, class:
+"dg-status" }`: "Saving…", "Saved", "Not sent yet" or "Couldn't save: …",
+with `{class}-error` on the last. Ask the `SaveLine` (`failed()`), never
+the words (`starts_with("Couldn't")`).
+
 ## Dialogs
 
 `PopoverDialog { id, class, title, … }` is the `popover` with a heading and

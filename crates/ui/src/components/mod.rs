@@ -37,6 +37,7 @@ mod profile_card;
 mod reader;
 mod redirect;
 mod report_button;
+mod save_status;
 mod screen_bar;
 mod search_box;
 mod seo;
@@ -85,6 +86,7 @@ pub use website::WebsiteLink;
 pub use reader::{PagerLink, ReaderFrame, toc_headings};
 pub use redirect::{Redirect, RequireSignIn};
 pub use report_button::ReportButton;
+pub(crate) use save_status::SaveStatusBadge;
 pub use screen_bar::ScreenBar;
 pub use search_box::SearchBox;
 #[cfg(not(feature = "native"))]

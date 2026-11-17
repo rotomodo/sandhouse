@@ -20,7 +20,7 @@ use crate::{
         icon::{self, Icon},
         take_picked_files,
     },
-    device_docs::{use_device_docs, use_synced},
+    device_docs::{SaveLine, use_device_docs, use_synced},
     error_text,
 };
 use models::{
@@ -105,7 +105,7 @@ impl Ed {
 /// present it, not change it. How saving's going goes to `status_out`, for
 /// the header.
 #[component]
-pub(super) fn SlidesEditor(board: Uuid, presentation: Uuid, can_edit: bool, status_out: Signal<String>) -> Element {
+pub(super) fn SlidesEditor(board: Uuid, presentation: Uuid, can_edit: bool, status_out: Signal<SaveLine>) -> Element {
     let id = presentation;
     let docs = use_device_docs();
     let doc = use_signal(|| docs.peek_value::<PresentationFile>(board, id).map(|file| file.doc).unwrap_or_default());

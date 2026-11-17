@@ -29,12 +29,12 @@ use crate::{
     Route,
     components::{
         Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation, NotHere,
-        TitleField, ago,
+        SaveStatusBadge, TitleField, ago,
         icon::{self, Icon},
         item_links::use_slides_links,
         open_menu, use_mutation,
     },
-    device_docs::{DeviceDocs, DocHere, use_device_doc, use_device_docs, use_doc_meta},
+    device_docs::{DeviceDocs, DocHere, SaveLine, use_device_doc, use_device_docs, use_doc_meta},
     keyed,
     shell::use_me,
     sleep,
@@ -362,7 +362,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let board_name = ctx.board.read().name.clone();
     let docs = use_device_docs();
     let here = use_doc_meta(id, presentation);
-    let status = use_signal(String::new);
+    let status = use_signal(SaveLine::default);
     // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
     // the banner.
     let menu = use_mutation();
@@ -411,12 +411,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                if !status().is_empty() {
-                    span { class: if status().starts_with("Couldn't") { "sl-status sl-status-error" } else { "sl-status" },
-                        role: "status",
-                        "{status}"
-                    }
-                }
+                SaveStatusBadge { line: status(), class: "sl-status" }
                 PresentationMenu {
                     board: id,
                     presentation: presentation_id,

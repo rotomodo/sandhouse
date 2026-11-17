@@ -30,12 +30,12 @@ use crate::components::editor::{
 use crate::{
     Route,
     components::{
-        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, Loading, NotHere, TitleField,
-        TrashedBanner, ago, download,
+        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, Loading, NotHere, SaveStatusBadge,
+        TitleField, TrashedBanner, ago, download,
         icon::{self, Icon},
         take_picked_files, use_mutation,
     },
-    device_docs::{DeviceDocs, use_doc},
+    device_docs::{DeviceDocs, SaveLine, use_doc},
     error_text,
     gateway::use_topic,
     sleep,
@@ -732,7 +732,7 @@ fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bo
             None => Route::BoardPage { id: board },
         });
     };
-    let saving = work.docs.status(board, doc_id).line(work.text.error.read().as_deref(), can_edit);
+    let saving = SaveLine { status: work.docs.status(board, doc_id), error: work.text.error.read().clone(), can_edit };
     let compiling = (work.compiling)();
     let download_pdf = move |_| {
         let (href, name) =
@@ -747,9 +747,7 @@ fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bo
     rsx! {
         PaneHeader {
             actions: rsx! {
-                if !saving.is_empty() {
-                    span { class: "dg-status", role: "status", "{saving}" }
-                }
+                SaveStatusBadge { line: saving, class: "dg-status" }
                 if can_edit {
                     button {
                         class: "button button-primary button-small",
