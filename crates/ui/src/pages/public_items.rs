@@ -52,9 +52,29 @@ fn Frame(children: Element) -> Element {
     }
 }
 
-/// The header: the thing (or the space), and where it is.
+/// Where a public space is, for its header.
+pub(crate) fn place_of(space: &Space) -> PublicPlace {
+    PublicPlace {
+        board_id: space.space.board_id,
+        board_name: space.board_name.clone(),
+        space_id: space.space.id,
+        space_kind: space.space.kind,
+        space_title: space.space.title.clone(),
+        space_emoji: space.space.emoji.clone(),
+    }
+}
+
+/// The header: the thing (or the space), and where it is. Over a wiki's
+/// page (`linked`), the space's name links to the wiki, and the page's
+/// title below is the heading. `children` go at its end (a PDF button).
 #[component]
-fn Head(place: PublicPlace, title: Option<String>, kind: Option<ItemKind>) -> Element {
+pub(crate) fn Head(
+    place: PublicPlace,
+    title: Option<String>,
+    kind: Option<ItemKind>,
+    #[props(default)] linked: bool,
+    children: Element,
+) -> Element {
     let space = place.space_id;
     rsx! {
         header { class: "wr-public-head",
@@ -68,6 +88,9 @@ fn Head(place: PublicPlace, title: Option<String>, kind: Option<ItemKind>) -> El
             div { class: "wr-public-name",
                 match title {
                     Some(title) => rsx! { h1 { class: "wr-public-title pi-title", "{title}" } },
+                    None if linked => rsx! {
+                        Link { class: "wr-public-title", to: Route::PublicWiki { space }, "{place.space_title}" }
+                    },
                     None => rsx! { h1 { class: "wr-public-title pi-title", "{place.space_title}" } },
                 }
                 span { class: "wr-public-board",
@@ -81,23 +104,25 @@ fn Head(place: PublicPlace, title: Option<String>, kind: Option<ItemKind>) -> El
                     Link { to: Route::BoardPage { id: place.board_id }, "{place.board_name}" }
                 }
             }
+            {children}
         }
     }
 }
 
 /// Not there, or not public (which look the same).
 #[component]
-fn Gone(what: &'static str) -> Element {
+pub(crate) fn Gone(what: &'static str, #[props(default = icon::GLOBE)] icon: &'static [&'static str]) -> Element {
     rsx! {
         Missing { title: "Not found · SandHouse" }
-        EmptyState { icon: icon::GLOBE, title: "This {what} isn't here",
+        EmptyState { icon, title: "This {what} isn't here",
             action: rsx! { Link { class: "button button-ghost button-small", to: Route::Home {}, "Go to SandHouse" } },
             "It may not be public any more, or it may have been moved or deleted."
         }
     }
 }
 
-fn updated(at: chrono::DateTime<chrono::Utc>) -> String {
+/// "Last updated <date>", under a public thing's title.
+pub(crate) fn updated(at: chrono::DateTime<chrono::Utc>) -> String {
     // A date, not "3h ago": the same on the server as in the browser.
     format!("Last updated {}", at.format("%B %-d, %Y"))
 }
@@ -291,14 +316,7 @@ fn Flip(card: Card) -> Element {
 /// `/w/<space>` for a diagram, slides or study space: what's in it.
 #[component]
 pub(crate) fn PublicSpaceIndex(space: Space) -> Element {
-    let place = PublicPlace {
-        board_id: space.space.board_id,
-        board_name: space.board_name.clone(),
-        space_id: space.space.id,
-        space_kind: space.space.kind,
-        space_title: space.space.title.clone(),
-        space_emoji: space.space.emoji.clone(),
-    };
+    let place = place_of(&space);
     let id = space.space.id;
     let description = format!("{} on {}.", space_phrase(place.space_kind), place.board_name);
     let empty = space.items.is_empty() && space.pages.is_empty();
