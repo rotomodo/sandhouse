@@ -46,22 +46,22 @@ or a type the browser sees.
    `SELECT *` (like `User`) fail to compile until every column has a field and vice
    versa. Elsewhere, add the column to the `SELECT` list and the row struct.
 5. **Regenerate the query cache** on the host, with the stack up:
-   ```sh
-   rm -f .sqlx/*.json && touch crates/backend/src/lib.rs &&
-     SQLX_OFFLINE_DIR="$PWD/.sqlx" DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant \
-     cargo check --workspace --all-targets --features db-tests
-   ```
-   Compiling against a live database with `SQLX_OFFLINE_DIR` set makes the
-   query macros write one file per query there; the `touch` makes them all
-   run again. The queries are in `backend`, so that's the crate to touch;
-   the database tests, which have a few too, depend on it and rebuild with
-   it. `.sqlx/` stays at the repo root, where the macros look when the
-   crate's own directory has none. Commit what changed in `.sqlx/` (old
-   files deleted, new ones added); CI regenerates it the same way and fails
-   if the result differs from what's committed. `cargo sqlx prepare` in the
-   app container doesn't work: it tries to delete the target directory,
-   which there is a mounted volume, and fails after it has already emptied
-   `.sqlx/`.
+   `./sqlx-prepare.sh`. It makes a throwaway database holding only the
+   migrations, deletes `.sqlx/*.json`, touches `crates/backend/src/lib.rs`
+   and runs `cargo check --workspace --all-targets --features db-tests`
+   against it with `SQLX_OFFLINE_DIR="$PWD/.sqlx"` set, which makes the
+   query macros write one file per query there (the `touch` makes them all
+   run again; the database tests' queries rebuild with `backend`). Don't
+   point it at the dev database: sqlx works out which columns can be NULL
+   from the query plan, and the plan depends on what's in the tables, so a
+   cache made against the seeded data can differ from CI's, which
+   regenerates it the same way against an empty database and fails if the
+   result differs from what's committed. Commit what changed in `.sqlx/`
+   (old files deleted, new ones added). If CI's check fails anyway, the
+   failed run uploads its `.sqlx/` as the `sqlx` artifact: unzip it over
+   `.sqlx/` and commit. `cargo sqlx prepare` in the app container doesn't
+   work: it tries to delete the target directory, which there is a mounted
+   volume, and fails after it has already emptied `.sqlx/`.
 6. **Update server functions and UI**: `crates/api/src/`, then
    `crates/ui/src/`.
 7. **Update the seed** if the table is one `build/dev/seed/seed.sql` (or

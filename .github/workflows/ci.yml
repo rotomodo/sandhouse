@@ -111,9 +111,21 @@ jobs:
         run: |
           if [ -n "$(git status --porcelain -- .sqlx)" ]; then
             git status --short -- .sqlx
-            echo "::error::.sqlx/ is out of date; regenerate it (docs/guides/model-changes.md, step 5) and commit the result"
+            git diff --stat -- .sqlx
+            echo "::error::.sqlx/ is out of date; regenerate it with ./sqlx-prepare.sh, or unzip this run's sqlx artifact over .sqlx/, and commit the result"
             exit 1
           fi
+
+      # What this job generated, so a stale cache is fixed from the run
+      # instead of by regenerating and pushing again.
+      - name: Upload the regenerated .sqlx/
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlx
+          path: .sqlx/
+          include-hidden-files: true
+          retention-days: 7
 
   # The crates that go into the wasm bundle; a target of its own, so it
   # shares nothing with the other jobs' builds.
