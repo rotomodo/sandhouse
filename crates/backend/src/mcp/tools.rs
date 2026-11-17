@@ -19,6 +19,7 @@
 //! `TOOLS`, joined by `GROUPS`.
 
 use futures_util::future::BoxFuture;
+use schemars::{JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -310,6 +311,35 @@ fn by(user: &Option<PublicUser>) -> Option<String> {
 
 // --- Schemas ------------------------------------------------------------------
 
+/// The input schema of a tool whose arguments are `T`, made from its type
+/// (`#[derive(JsonSchema)]`, each field's doc comment its description): an
+/// object, every subschema inline (no `$ref`s, which some clients don't
+/// follow), its `required` fields listed even when there are none, and no
+/// other properties. The way new tools' schemas are written; the rest are
+/// still `object(...)`.
+fn schema_of<T: JsonSchema>() -> Value {
+    let generator = SchemaSettings::draft2020_12()
+        .with(|settings| {
+            settings.inline_subschemas = true;
+            settings.meta_schema = None;
+        })
+        .into_generator();
+    let mut schema = generator.into_root_schema_for::<T>().to_value();
+    if let Some(root) = schema.as_object_mut() {
+        // The type's name, which says nothing to an assistant.
+        root.remove("title");
+        root.entry("required").or_insert_with(|| json!([]));
+        root.insert("additionalProperties".into(), Value::Bool(false));
+    }
+    schema
+}
+
+/// For `#[schemars(schema_with = "slugs::<T>")]` on a field that takes one
+/// of `T`'s slugs as a string (`enum_schema`).
+fn slugs<T: Slugged>(_: &mut SchemaGenerator) -> Schema {
+    Schema::try_from(enum_schema::<T>()).unwrap_or_default()
+}
+
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
@@ -377,6 +407,31 @@ mod tests {
                 assert!(schema["properties"].get(required.as_str().unwrap()).is_some(), "{}: {required}", tool.name);
             }
         }
+    }
+
+    #[test]
+    fn schemas_made_from_types_are_plain_objects() {
+        #[derive(Deserialize, JsonSchema)]
+        #[allow(dead_code)]
+        struct Args {
+            /// The board's id, from list_boards.
+            board_id: Uuid,
+            #[schemars(schema_with = "slugs::<SpaceKind>")]
+            kind: String,
+            note: Option<String>,
+        }
+        let schema = schema_of::<Args>();
+        assert_eq!(schema["type"], "object");
+        let mut required: Vec<&str> =
+            schema["required"].as_array().unwrap().iter().map(|field| field.as_str().unwrap()).collect();
+        required.sort();
+        assert_eq!(required, ["board_id", "kind"]);
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["board_id"]["format"], "uuid");
+        assert_eq!(schema["properties"]["board_id"]["description"], "The board's id, from list_boards.");
+        assert_eq!(schema["properties"]["kind"]["enum"], enum_schema::<SpaceKind>()["enum"]);
+        assert!(schema.get("$schema").is_none() && schema.get("title").is_none());
+        assert!(!schema.to_string().contains("$ref"));
     }
 
     #[test]

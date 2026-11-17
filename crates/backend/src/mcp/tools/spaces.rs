@@ -2,13 +2,14 @@
 //! members, searching it, and adding, renaming, reordering, sharing and
 //! trashing spaces; and the board's trash, of every kind.
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    BoardArgs, Ctx, Effect, Tool, ToolResult, board_id, by, enum_schema, live_space, members_named, object, one_of,
-    refused, space_id,
+    BoardArgs, Ctx, Effect, Tool, ToolResult, board_id, by, live_space, members_named, object, one_of, refused,
+    schema_of, slugs, space_id,
 };
 use crate::{
     actions::{self, Need},
@@ -43,12 +44,7 @@ pub(super) const TOOLS: &[Tool] = &[
         title: "Search a board",
         description: "Finds pages (in pages spaces, wikis and study notes) and work items whose title or text contains the words given, ignoring case.",
         effect: Effect::Read,
-        schema: || {
-            object(
-                json!({ "board_id": board_id(), "query": { "type": "string", "minLength": 1, "description": "Text to look for." } }),
-                &["board_id", "query"],
-            )
-        },
+        schema: schema_of::<SearchArgs>,
     },
     Tool {
         name: "create_space",
@@ -56,18 +52,7 @@ pub(super) const TOOLS: &[Tool] = &[
         title: "Add a space",
         description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" (documentation with a Home page), \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). A private one is only seen by you.",
         effect: Effect::Write,
-        schema: || {
-            object(
-                json!({
-                    "board_id": board_id(),
-                    "kind": enum_schema::<SpaceKind>(),
-                    "title": { "type": "string", "maxLength": Space::MAX_TITLE },
-                    "emoji": { "type": "string", "description": "One emoji shown in place of the kind's icon." },
-                    "private": { "type": "boolean", "description": "Only you see it; any member can add one. Default false (shared with the board)." },
-                }),
-                &["board_id", "kind"],
-            )
-        },
+        schema: schema_of::<CreateSpace>,
     },
     Tool {
         name: "update_space",
@@ -75,17 +60,7 @@ pub(super) const TOOLS: &[Tool] = &[
         title: "Rename a space",
         description: "Changes a space's title, its emoji (\"\" for the kind's own icon), or both. What's left out stays as it is.",
         effect: Effect::Write,
-        schema: || {
-            object(
-                json!({
-                    "board_id": board_id(),
-                    "space_id": space_id("The space."),
-                    "title": { "type": "string", "minLength": 1, "maxLength": Space::MAX_TITLE },
-                    "emoji": { "type": "string", "description": "One emoji, or \"\" for the kind's icon." },
-                }),
-                &["board_id", "space_id"],
-            )
-        },
+        schema: schema_of::<UpdateSpace>,
     },
     Tool {
         name: "set_space_visibility",
@@ -117,16 +92,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         title: "Reorder a space",
         description: "Moves a space in the board's list of spaces: just before another space, or last if `before` is left out.",
         effect: Effect::Write,
-        schema: || {
-            object(
-                json!({
-                    "board_id": board_id(),
-                    "space_id": space_id("The space to move."),
-                    "before": space_id("The space to put it just before; left out, it goes last."),
-                }),
-                &["board_id", "space_id"],
-            )
-        },
+        schema: schema_of::<MoveSpace>,
     },
     Tool {
         name: "trash_space",
@@ -225,12 +191,17 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct CreateSpace {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    #[schemars(schema_with = "slugs::<SpaceKind>")]
     kind: String,
+    #[schemars(length(max = Space::MAX_TITLE))]
     title: Option<String>,
+    /// One emoji shown in place of the kind's icon.
     emoji: Option<String>,
+    /// Only you see it; any member can add one. Default false (shared with the board).
     #[serde(default)]
     private: bool,
 }
@@ -254,9 +225,12 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SearchArgs {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    /// Text to look for.
+    #[schemars(length(min = 1))]
     query: String,
 }
 
@@ -296,11 +270,15 @@ fn space_json(ctx: &Ctx<'_>, space: &Space) -> Value {
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct UpdateSpace {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    /// The space. Space ids come from get_board.
     space_id: Uuid,
+    #[schemars(length(min = 1, max = Space::MAX_TITLE))]
     title: Option<String>,
+    /// One emoji, or "" for the kind's icon.
     emoji: Option<String>,
 }
 
@@ -345,10 +323,13 @@ async fn set_space_visibility(ctx: &Ctx<'_>, args: SetSpaceVisibility) -> ToolRe
     Ok(space_json(ctx, &space))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct MoveSpace {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    /// The space to move. Space ids come from get_board.
     space_id: Uuid,
+    /// The space to put it just before; left out, it goes last. Space ids come from get_board.
     before: Option<Uuid>,
 }
 

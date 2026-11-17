@@ -38,6 +38,7 @@ ort.workspace = true
 pgvector.workspace = true
 rand.workspace = true
 rusty-s3.workspace = true
+schemars.workspace = true
 jiff.workspace = true
 zstd.workspace = true
 serde.workspace = true
