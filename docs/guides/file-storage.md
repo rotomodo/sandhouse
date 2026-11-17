@@ -144,7 +144,7 @@ out yet (they have no owner row to delete).
 
 1. **Attaching** (the paper clip in the message box, or dropping files on
    it) uploads each file at once, on its own:
-   `api::channels::upload_channel_file`, with the file as the body and its
+   `api::chats::upload_chat_file`, with the file as the body and its
    name in the query, like a LaTeX file's upload. Up to
    `ChannelFile::MAX_BYTES` (10 MB) each, `ChannelFile::HOURLY_LIMIT` a
    person an hour, `ChannelMessage::MAX_FILES` a message.
@@ -157,12 +157,11 @@ out yet (they have no owner row to delete).
    (`ChannelFile::clean_name`).
 3. **Waiting**: the row in `channel_files` has no `message_id` yet, and
    only its uploader can fetch it (for the thumbnail above the box). The ×
-   takes it back (`discard_channel_file`).
-4. **Sending** (`send_channel_message_with_files`) puts the waiting files
+   takes it back (`discard_chat_file`).
+4. **Sending** (`send_chat_message`) puts the waiting files
    on the new message in the same transaction, in the order attached; if
    any isn't the sender's, in this channel and still waiting, nothing is
    sent. A message may be files alone, with no text.
-   `send_channel_message` (text alone) stays for apps from before files.
 
 ## Setting up R2
 

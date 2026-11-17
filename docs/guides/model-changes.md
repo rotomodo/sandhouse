@@ -245,7 +245,7 @@ first (`ALTER TYPE space_kind ADD VALUE …`), then the variant in its
 `slug_enum!`. From there the compiler points you to every place that
 differs by kind: its view (`ui/pages/board/space.rs`), its icon
 (`icon::space_kind`), `Space::summary`, and the `SpaceKind` methods
-(`has_pages`, `has_page_tree`, `starts_expanded`, `reads_as_wiki`, …),
+(`has_page_tree`, `starts_expanded`, `reads_as_wiki`, …),
 each a `match` with no `_` arm. Keep new checks that way: a method with
 an exhaustive `match` on `SpaceKind`, not `matches!` or `==` at the call
 site, which a new kind would slip past. What the compiler can't see is SQL

@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 
 use models::{
     account::{AccountDetails, WorkItemsLayout},
-    theme::{Appearance, ColorScheme},
+    theme::Appearance,
     user::{ProfileInput, User},
 };
 
@@ -57,21 +57,6 @@ pub async fn appearance() -> Result<Appearance, HttpError> {
 #[post("/api/account/appearance", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_appearance(appearance: Appearance) -> Result<(), HttpError> {
     db::account::set_appearance(&state.db, user.0.id, appearance).await.or_internal()
-}
-
-/// Light or dark alone, for apps from before `appearance`.
-#[get("/api/account/theme", user: MaybeUser, state: Extension<AppState>)]
-pub async fn theme() -> Result<ColorScheme, HttpError> {
-    match user.0 {
-        Some(user) => Ok(db::account::appearance(&state.db, user.id).await.or_internal()?.scheme),
-        None => Ok(ColorScheme::default()),
-    }
-}
-
-/// Light or dark alone, for apps from before `set_appearance`.
-#[post("/api/account/theme", user: CurrentUser, state: Extension<AppState>)]
-pub async fn set_theme(theme: ColorScheme) -> Result<(), HttpError> {
-    db::account::set_color_scheme(&state.db, user.0.id, theme).await.or_internal()
 }
 
 /// How the user last laid out work items (list or kanban).

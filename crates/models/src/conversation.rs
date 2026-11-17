@@ -14,10 +14,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::safety::check_text;
 use uuid::Uuid;
 
-use super::{channel::Channel, post::check_len, user::PublicUser};
+use super::{channel::Channel, user::PublicUser};
 
 /// One row of the inbox.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -101,13 +100,4 @@ pub struct Message {
     pub sender_id: Uuid,
     pub body: String,
     pub created_at: DateTime<Utc>,
-}
-
-impl Message {
-    pub const MAX_BODY: usize = 4000;
-
-    pub fn validate_body(body: &str) -> Result<(), String> {
-        check_len(body, Self::MAX_BODY, "message")?;
-        check_text(body, "message")
-    }
 }

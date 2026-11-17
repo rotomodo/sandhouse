@@ -1,8 +1,7 @@
 //! Chatting in any chat by its id alone: a board's text channel or chat,
-//! or a direct chat between two people (on no board). The same actions as
-//! a board's own URLs (`api::channels`, which apps from before these still
-//! use), each checked by `actions::Actor::chat`. A direct chat's own
-//! answer, with who it's with and its message request, is `direct_chat`.
+//! or a direct chat between two people (on no board), each action checked
+//! by `actions::Actor::chat`. A direct chat's own answer, with who it's
+//! with and its message request, is `direct_chat`.
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -12,7 +11,6 @@ use dioxus::fullstack::FileStream;
 use models::{
     channel::{ChannelFile, ChannelMessage, ChannelThread, ChatOpen},
     conversation::DirectChat,
-    notify::NotifyLevel,
 };
 
 #[cfg(feature = "server")]
@@ -103,7 +101,11 @@ pub async fn chat_thread(chat: Uuid, thread: Uuid) -> Result<ChannelThread, Http
     Ok(actions::chats::thread(&Actor::app(&state, &user), None, chat, thread).await?)
 }
 
-/// Uploads a file to send here; see `channels::upload_channel_file`.
+/// Uploads a file (a picture or anything else, up to
+/// `ChannelFile::MAX_BYTES`) to send here: the body is the file itself,
+/// `name` what it's called. It waits, seen only by you, until a message
+/// takes it (`send_chat_message`); one that isn't sent within a day goes.
+/// Pictures are redrawn (see `backend::files`).
 #[post("/api/chats/{chat}/files?name", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_chat_file(chat: Uuid, name: String, file: FileStream) -> Result<ChannelFile, HttpError> {
     crate::channels::upload_file(&state, &user, None, chat, name, file).await
@@ -150,11 +152,4 @@ pub async fn pin_chat_message(chat: Uuid, message: Uuid, pinned: bool) -> Result
 #[get("/api/chats/{chat}/pins", user: BoardUser, state: Extension<AppState>)]
 pub async fn chat_pins(chat: Uuid) -> Result<Vec<ChannelMessage>, HttpError> {
     Ok(actions::chats::pins(&Actor::app(&state, &user), None, chat).await?)
-}
-
-/// How much of it reaches you when you're not looking; `None` for the
-/// default (a board's chat follows the board; a direct chat, everything).
-#[post("/api/chats/{chat}/notify", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_chat_notify(chat: Uuid, level: Option<NotifyLevel>) -> Result<(), HttpError> {
-    Ok(actions::chats::set_notify(&Actor::app(&state, &user), None, chat, level).await?)
 }

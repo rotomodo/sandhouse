@@ -108,7 +108,7 @@ async fn only_the_author_can_change_a_post(pool: PgPool) {
     let jonah = user(&pool, "jonah").await;
     let id = post(&pool, maya.id, PostKind::Game, "Co-op puzzler").await;
 
-    assert!(!db::posts::delete(&pool, id, jonah.id).await.unwrap());
+    assert!(!db::posts::set_status(&pool, id, jonah.id, PostStatus::Closed).await.unwrap());
 }
 ```
 

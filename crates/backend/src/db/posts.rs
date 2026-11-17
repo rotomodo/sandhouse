@@ -218,40 +218,8 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<
 // Writes below match on the author too, so they're no-ops (false) on someone
 // else's post; callers turn that into a 404.
 
-pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE posts SET kind = $3, title = $4, body = $5, image_url = $6
-         WHERE id = $1 AND author_id = $2",
-        id,
-        author,
-        input.kind as PostKind,
-        input.title,
-        input.body,
-        input.image_url,
-    )
-    .one(db)
-    .await
-}
-
 pub async fn set_status(db: &PgPool, id: Uuid, author: Uuid, status: PostStatus) -> sqlx::Result<bool> {
     sqlx::query!("UPDATE posts SET status = $3 WHERE id = $1 AND author_id = $2", id, author, status as PostStatus,)
         .one(db)
         .await
-}
-
-pub async fn delete(db: &PgPool, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!("DELETE FROM posts WHERE id = $1 AND author_id = $2", id, author).one(db).await
-}
-
-/// Idempotent: liking twice is still one like.
-pub async fn like(db: &PgPool, post: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", post, user,)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
-pub async fn unlike(db: &PgPool, post: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2", post, user).execute(db).await?;
-    Ok(())
 }

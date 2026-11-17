@@ -1,5 +1,4 @@
-//! `db::posts`: what the feed and profiles list, who can change a post, and
-//! likes.
+//! `db::posts`: what the feed and profiles list, and who can change a post.
 
 use models::post::{PostInput, PostKind, PostStatus};
 use backend::db::{self, posts::PostFilter};
@@ -95,17 +94,10 @@ async fn only_the_author_can_change_a_post(pool: PgPool) {
     let jonah = user(&pool, "jonah").await;
     let id = post(&pool, maya.id, PostKind::Game, "Co-op puzzler").await;
 
-    let edit = post_input(PostKind::Game, "Hijacked");
-    assert!(!db::posts::update(&pool, id, jonah.id, &edit).await.unwrap());
     assert!(!db::posts::set_status(&pool, id, jonah.id, PostStatus::Closed).await.unwrap());
-    assert!(!db::posts::delete(&pool, id, jonah.id).await.unwrap());
 
     let post = db::posts::find(&pool, None, id).await.unwrap().unwrap();
-    assert_eq!(post.title, "Co-op puzzler");
     assert_eq!(post.status, PostStatus::Open);
-
-    assert!(db::posts::update(&pool, id, maya.id, &edit).await.unwrap());
-    assert!(db::posts::delete(&pool, id, maya.id).await.unwrap());
 }
 
 #[sqlx::test]
@@ -120,26 +112,6 @@ async fn posts_of_kinds_that_are_turned_off_still_load(pool: PgPool) {
     let posts = db::posts::list(&pool, None, &PostFilter::default(), 20).await.unwrap();
     assert_eq!(posts.len(), 2);
     assert!(posts.iter().any(|post| post.kind == PostKind::Contract));
-}
-
-#[sqlx::test]
-async fn likes_count_once_and_show_who_liked(pool: PgPool) {
-    let maya = user(&pool, "maya").await;
-    let jonah = user(&pool, "jonah").await;
-    let id = post(&pool, maya.id, PostKind::Game, "Co-op puzzler").await;
-
-    db::posts::like(&pool, id, jonah.id).await.unwrap();
-    db::posts::like(&pool, id, jonah.id).await.unwrap();
-
-    let seen_by_jonah = db::posts::find(&pool, Some(jonah.id), id).await.unwrap().unwrap();
-    assert_eq!(seen_by_jonah.like_count, 1);
-    assert!(seen_by_jonah.liked);
-    let seen_by_maya = db::posts::find(&pool, Some(maya.id), id).await.unwrap().unwrap();
-    assert!(!seen_by_maya.liked);
-
-    db::posts::unlike(&pool, id, jonah.id).await.unwrap();
-    let after = db::posts::find(&pool, None, id).await.unwrap().unwrap();
-    assert_eq!(after.like_count, 0);
 }
 
 #[sqlx::test]

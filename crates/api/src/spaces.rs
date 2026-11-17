@@ -74,24 +74,6 @@ pub async fn set_space_visibility(board: Uuid, space: Uuid, to: Visibility) -> R
     Ok(actions::spaces::set_visibility(&Actor::app(&state, &user), board, space, to).await?)
 }
 
-/// Public or the board's: `set_space_visibility`, as the apps before it
-/// asked.
-#[post("/api/boards/{board}/spaces/{space}/public", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_space_public(board: Uuid, space: Uuid, public: bool) -> Result<(), HttpError> {
-    let to = if public { Visibility::Public } else { Visibility::Board };
-    actions::spaces::set_visibility(&Actor::app(&state, &user), board, space, to).await?;
-    Ok(())
-}
-
-/// Private or the board's: `set_space_visibility`, as the apps before it
-/// asked.
-#[post("/api/boards/{board}/spaces/{space}/private", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_space_private(board: Uuid, space: Uuid, private: bool) -> Result<(), HttpError> {
-    let to = if private { Visibility::Private } else { Visibility::Board };
-    actions::spaces::set_visibility(&Actor::app(&state, &user), board, space, to).await?;
-    Ok(())
-}
-
 /// Moves a space, with everything in it, to the trash, ending any of its
 /// presentations being presented live.
 #[post("/api/boards/{board}/spaces/{space}/trash", user: BoardUser, state: Extension<AppState>)]

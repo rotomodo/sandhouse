@@ -34,8 +34,7 @@ pub fn board(name: &str, description: &str) -> String {
 
 /// What a person's Find people profile says about them, for `person`:
 /// what they want to work on, what they're good at, and what they study.
-/// Empty without any. Find people ranks by the vector this goes into, and
-/// posts look for people by it too (`api::posts::people_for_post`).
+/// Empty without any. Find people ranks by the vector this goes into.
 pub fn card(works_on: &str, good_at: &str, major: &str) -> String {
     let mut parts = Vec::new();
     for (label, text) in [("Wants to work on", works_on), ("Good at", good_at), ("Studies", major)] {

@@ -405,18 +405,6 @@ fn HeadMark(head: Head, tip: Pt, from: Pt, color: String, width: f64) -> Element
     }
 }
 
-/// A small drawing of `head` pointing right, for the style panel.
-#[component]
-pub fn HeadSample(head: Head) -> Element {
-    let edge =
-        Edge { end_head: head, ..Edge::new(models::diagram::End::at(2.0, 8.0), models::diagram::End::at(30.0, 8.0)) };
-    rsx! {
-        svg { class: "dg-head-sample", width: "32", height: "16", view_box: "0 0 32 16", "aria-hidden": "true",
-            EdgeLine { route: vec![(2.0, 8.0), (30.0, 8.0)], edge }
-        }
-    }
-}
-
 /// An arrow's label at `at` (`DiagramDoc::label_point`), on a patch of
 /// background so it reads over the line.
 #[component]
