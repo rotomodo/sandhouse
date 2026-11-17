@@ -290,6 +290,33 @@ pub async fn add_subitem(
     outcome(added, gone, || full("this work item"))
 }
 
+/// Adds sub-items titled `titles`, in order, to the end of item `number`'s
+/// checklist titled `checklist` (made if it has none by that title; case
+/// doesn't matter), or of its last (made if it has none) if that's
+/// `None`: all of them in one change, or none.
+pub async fn add_subitems(
+    actor: &Actor<'_>,
+    board: Uuid,
+    number: i32,
+    checklist: Option<String>,
+    titles: Vec<String>,
+) -> ActionResult<Vec<SubItem>> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    let titles = SubItem::checked_titles(&titles).map_err(invalid)?;
+    let checklist = checklist.as_deref().map(checklist_title).transpose()?;
+    let gone = ActionError::NotFound(
+        actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash")),
+    );
+    let added =
+        db::subitems::add_many(&actor.state.db, board, number, checklist.as_deref(), actor.user, &titles).await?;
+    outcome(added, gone, || {
+        ActionError::BadRequest(format!(
+            "that would make more than {} sub-items on this work item, the most it can have",
+            SubItem::MAX_PER_ITEM
+        ))
+    })
+}
+
 /// Renames a sub-item or ticks it.
 pub async fn change_subitem(
     actor: &Actor<'_>,

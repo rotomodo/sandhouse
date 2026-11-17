@@ -152,6 +152,53 @@ pub async fn add(
     .await
 }
 
+/// Adds sub-items titled `titles`, in order and unticked, to the end of the
+/// item's checklist titled `checklist` (case doesn't matter; made, last,
+/// if it has none by that title), or of its last one (made if it has none)
+/// if that's `None`: all in one change. `titles` and `checklist` are
+/// already trimmed and checked. `Full` if they don't all fit beside its
+/// own; `Refused` if a new checklist doesn't.
+pub async fn add_many(
+    db: &PgPool,
+    board: Uuid,
+    number: i32,
+    checklist: Option<&str>,
+    by: Uuid,
+    titles: &[String],
+) -> sqlx::Result<Outcome<Vec<SubItem>>> {
+    edit(db, board, number, by, |body| {
+        if count(body) + titles.len() > SubItem::MAX_PER_ITEM {
+            return Outcome::Full;
+        }
+        let at = match checklist {
+            None => last_or_new(body),
+            Some(title) => {
+                let title_lower = title.to_lowercase();
+                match body.checklists.iter().position(|list| list.title.to_lowercase() == title_lower) {
+                    Some(at) => at,
+                    None if body.checklists.len() >= Checklist::MAX_PER_ITEM => {
+                        return Outcome::Refused(format!(
+                            "this work item has {} checklists already, the most it can have",
+                            Checklist::MAX_PER_ITEM
+                        ));
+                    }
+                    None => {
+                        let id = id_of(Uuid::new_v4());
+                        body.checklists.push(ChecklistBody { id, title: title.to_owned(), items: Vec::new() });
+                        body.checklists.len() - 1
+                    }
+                }
+            }
+        };
+        let added: Vec<SubItem> =
+            titles.iter().map(|title| SubItem { id: Uuid::new_v4(), title: title.clone(), done: false }).collect();
+        let items = &mut body.checklists[at].items;
+        items.extend(added.iter().map(|sub| SubItemBody { id: id_of(sub.id), title: sub.title.clone(), done: false }));
+        Outcome::Done(added)
+    })
+    .await
+}
+
 /// Changes a sub-item's title or ticks it, by `by`; `change` is already
 /// checked. `Gone` if there's no such sub-item on the item, or it's in
 /// the trash.
