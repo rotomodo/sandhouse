@@ -24,6 +24,7 @@ use std::{path::PathBuf, sync::Mutex};
 
 use dioxus::desktop::window;
 use dioxus::html::FileData;
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -153,7 +154,7 @@ fn change(change: impl FnOnce(&mut View)) -> View {
     if *view != before
         && let Err(err) = save(view)
     {
-        eprintln!("sandhouse: saving the view: {err}");
+        tracing::warn!("saving the view: {err}");
     }
     *view
 }
@@ -223,7 +224,7 @@ fn zoom_to(zoom: f64) {
 
 fn set_zoom(zoom: f64) {
     if let Err(err) = window().webview.zoom(zoom) {
-        eprintln!("sandhouse: zooming: {err}");
+        tracing::warn!("zooming: {err}");
     }
 }
 

@@ -30,7 +30,6 @@ use std::{
     time::Duration,
 };
 
-#[cfg(target_os = "macos")]
 use dioxus::desktop::WindowCloseBehaviour;
 use dioxus::desktop::{
     Config, DesktopService, LogicalSize, Window as AppWindow, WindowBuilder, WindowConfig, WindowEvent,
@@ -42,6 +41,8 @@ use dioxus::desktop::{
     use_wry_event_handler, window,
 };
 use dioxus::history::{History, MemoryHistory};
+#[cfg(target_os = "macos")]
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -320,7 +321,7 @@ impl Memory {
         }
         match save(&latest) {
             Ok(()) => self.saved = Some(latest),
-            Err(err) => eprintln!("sandhouse: saving the window's place: {err}"),
+            Err(err) => tracing::warn!("saving the window's place: {err}"),
         }
     }
 }

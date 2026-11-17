@@ -17,6 +17,7 @@ use std::{
     },
 };
 
+use dioxus::logger::tracing;
 use models::push::PushNotice;
 use notify_rust::{Hint, Notification};
 use zbus::zvariant::Value;
@@ -73,7 +74,7 @@ pub fn show(notice: &PushNotice) {
                 }
             }),
             Ok(_) => {}
-            Err(err) => eprintln!("sandhouse: showing a notification: {err}"),
+            Err(err) => tracing::warn!("showing a notification: {err}"),
         }
         drop(waiting);
     });
@@ -115,7 +116,7 @@ pub fn set_badge(count: i64) {
                         &body,
                     );
                     if let Err(err) = emitted {
-                        eprintln!("sandhouse: setting the icon's count: {err}");
+                        tracing::warn!("setting the icon's count: {err}");
                     }
                 }
             })

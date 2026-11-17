@@ -51,7 +51,7 @@ pub async fn share(route: &Route, title: &str, anchor: Option<&str>) -> Shared {
         match crate::native::share::show(&url, title, rect) {
             Ok(()) => return Shared::Opened,
             // Copying still gets the link to them.
-            Err(err) => eprintln!("sandhouse: share sheet: {err}"),
+            Err(err) => dioxus::logger::tracing::warn!("share sheet: {err}"),
         }
     }
     #[cfg(not(all(feature = "native", any(target_os = "ios", all(feature = "desktop", target_os = "macos")))))]
@@ -141,7 +141,9 @@ pub fn ShareButton(
 
     let (text, paths, tip) = match state() {
         Some(Shared::Copied) => ("Link copied", icon::CHECK, "Link copied".to_owned()),
-        Some(Shared::Failed) => ("Share", icon::SHARE, "Couldn't share; copy the link from the address bar instead".to_owned()),
+        Some(Shared::Failed) => {
+            ("Share", icon::SHARE, "Couldn't share; copy the link from the address bar instead".to_owned())
+        }
         _ => ("Share", icon::SHARE, hint),
     };
     rsx! {

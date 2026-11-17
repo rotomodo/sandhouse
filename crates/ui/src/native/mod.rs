@@ -67,6 +67,7 @@ use dioxus::fullstack::{
     http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE},
     reqwest::{self, multipart, redirect},
 };
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 
 #[cfg(feature = "desktop")]
@@ -224,12 +225,12 @@ async fn post_and_follow(
         // Somewhere the app doesn't have: stay put rather than show a
         // broken page.
         Some(Err(_)) => {
-            eprintln!("sandhouse: {action} redirected outside the app");
+            tracing::warn!("{action} redirected outside the app");
             Err(HttpError::new(StatusCode::BAD_GATEWAY, "SandHouse answered with a page the app doesn't have."))
         }
         None if outcome.status.is_success() => Ok(()),
         None => {
-            eprintln!("sandhouse: {action} failed: {}", outcome.status);
+            tracing::warn!("{action} failed: {}", outcome.status);
             Err(HttpError::new(outcome.status, outcome.message.unwrap_or_else(|| failed(outcome.status))))
         }
     }
@@ -319,7 +320,7 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Result<O
         };
         if let Err(err) = saved {
             // Still signed in (or out) until the app quits.
-            eprintln!("sandhouse: saving the session: {err}");
+            tracing::warn!("saving the session: {err}");
         }
         use_session(token);
     }

@@ -11,6 +11,7 @@
 
 use std::sync::OnceLock;
 
+use dioxus::logger::tracing;
 use models::push::PushNotice;
 use tauri_winrt_notification::Toast;
 
@@ -23,7 +24,7 @@ pub fn ready() -> bool {
     *REGISTERED.get_or_init(|| match register() {
         Ok(()) => true,
         Err(err) => {
-            eprintln!("sandhouse: registering for notifications: {err}");
+            tracing::warn!("registering for notifications: {err}");
             false
         }
     })
@@ -52,7 +53,7 @@ pub fn show(notice: &PushNotice) {
         })
         .show();
     if let Err(err) = shown {
-        eprintln!("sandhouse: showing a notification: {err}");
+        tracing::warn!("showing a notification: {err}");
     }
 }
 

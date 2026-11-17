@@ -4,6 +4,7 @@
 
 use std::{path::PathBuf, sync::Mutex};
 
+use dioxus::logger::tracing;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -45,7 +46,7 @@ pub(super) fn store(saved: &Saved) {
     }
     match write(saved) {
         Ok(()) => *written = Some(saved.clone()),
-        Err(err) => eprintln!("sandhouse: saving the tabs: {err}"),
+        Err(err) => tracing::warn!("saving the tabs: {err}"),
     }
 }
 
