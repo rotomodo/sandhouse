@@ -25,8 +25,6 @@
 
 mod menus;
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use dioxus::{document::Eval, html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
@@ -197,13 +195,14 @@ pub(super) fn CodeEditor(
     autofocus: bool,
     shared: Option<SharedText>,
 ) -> Element {
-    // The box's id, this editor's own: one closing as another opens with
-    // the same `id` (another page) can still be on the page as this one's
-    // bridge looks for its box, in the apps (see `cm_bridge.js`).
-    let mount = use_hook(|| {
-        static MOUNTS: AtomicU64 = AtomicU64::new(0);
-        format!("{id}-cm{}", MOUNTS.fetch_add(1, Ordering::Relaxed))
-    });
+    // The box's id. The same on the server and in the browser: hydrating
+    // keeps the server's attributes, so an id the two worked out apart
+    // (a counter) leaves the bridge looking for a box that isn't there,
+    // and server-rendered text (a public wiki) hidden for good. In the
+    // apps, one editor closing as another opens with the same `id` can
+    // still be on the page; the bridge takes the box no other editor
+    // holds (see `cm_bridge.js`).
+    let mount = format!("{id}-cm");
     let mut js = use_signal(|| None::<Eval>);
     // The token `shared.attach` gave, to detach with.
     let mut attached = use_signal(|| 0u64);

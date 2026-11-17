@@ -43,21 +43,35 @@ try {
   send({ t: "failed", message: String(e && e.message || e) });
   return;
 }
-// Its box. In the browser it's on the page before this runs; in the apps
-// Dioxus sends the page's changes by another way than it runs this, and
-// the box can come a moment later. Given up on if it never does (the
-// editor closed first).
-const el = document.getElementById(init.mount) || await new Promise((resolve) => {
+// Its box: one with its id that no other editor holds, marked as this
+// one's. The id isn't unique on its own (it must match the server's
+// render, see code.rs): in the apps, an editor closing as another opens
+// with the same id can still be on the page. In the browser the box is on
+// the page before this runs; in the apps Dioxus sends the page's changes
+// by another way than it runs this, and the box can come a moment later.
+// Given up on if it never does (the editor closed first).
+const TAKEN = "cmTaken";
+const take = () => {
+  for (const found of document.querySelectorAll(`[id="${CSS.escape(init.mount)}"]`)) {
+    if (!found.dataset[TAKEN]) {
+      found.dataset[TAKEN] = "1";
+      return found;
+    }
+  }
+  return null;
+};
+const el = take() || await new Promise((resolve) => {
   const done = (found) => {
     watch.disconnect();
     clearTimeout(timer);
     resolve(found);
   };
   const watch = new MutationObserver(() => {
-    const found = document.getElementById(init.mount);
+    const found = take();
     if (found) done(found);
   });
-  watch.observe(document, { childList: true, subtree: true });
+  // Attributes too: a box let go of (`destroy`) can be taken again.
+  watch.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-cm-taken"] });
   const timer = setTimeout(() => done(null), 10000);
 });
 if (!el) {
@@ -84,8 +98,9 @@ const editor = mod.mountMarkdown(el, {
   onOpen: (href) => send({ t: "open", href }),
   ops: init.ops,
   onAsk: (msg) => send(msg),
-  // `/image`: the file box Rust put next to the editor.
-  onPicture: () => document.getElementById(init.mount + "-picture")?.click(),
+  // `/image`: the file box Rust put next to the editor (its sibling, not
+  // looked up by id, which another editor's can share).
+  onPicture: () => el.parentElement?.querySelector(":scope > .le-picture")?.click(),
 });
 // Shown once it's drawn as it'll stay (`isSettled`): at once, unless what it
 // draws with is still loading. It shows itself, in the frame it's drawn in,
@@ -131,6 +146,7 @@ while (true) {
     editor.focusStart();
   } else if (msg.t === "destroy") {
     editor.destroy();
+    delete el.dataset[TAKEN];
     return;
   }
 }
