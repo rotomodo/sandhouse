@@ -6,16 +6,13 @@
 //! like the space dialog, told what it's for by `BoardCtx::people`
 //! (`open`). The channel's ⋯ menu (`channel_menu`) opens most of them.
 
-use std::future::Future;
-
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{BoardCtx, use_board, visibility::MemberChecklist};
+use super::{BoardCtx, sentence, use_board, visibility::MemberChecklist};
 use crate::{
     Route,
     components::{DialogActions, ErrorLine, PopoverDialog, capitalized, use_mutation},
-    error_text,
     shell::use_me,
     voice::use_voice,
 };
@@ -85,11 +82,6 @@ pub(super) fn ChannelDialog() -> Element {
             })}
         }
     }
-}
-
-/// The server's answer, its error a sentence as the checks here make them.
-async fn sentence<T>(call: impl Future<Output = Result<T, HttpError>>) -> Result<T, String> {
-    call.await.map_err(|err| capitalized(&error_text(&err)))
 }
 
 /// A channel as it's named in a question: `#name`, or a voice channel's

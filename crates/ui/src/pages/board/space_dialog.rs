@@ -10,13 +10,11 @@
 //! closed by Esc or a click outside. There's one per board, told what it's
 //! for by `BoardCtx::dialog`.
 
-use std::future::Future;
-
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx, folders,
+    BoardCtx, folders, sentence,
     space::{SpaceIcon, space_route},
     templates::TemplateFor,
     use_board,
@@ -246,11 +244,6 @@ fn SpaceForm(space: Option<Space>) -> Element {
             }
         }
     }
-}
-
-/// The server's answer, its error a sentence as the checks here make them.
-async fn sentence<T>(call: impl Future<Output = Result<T, HttpError>>) -> Result<T, String> {
-    call.await.map_err(|err| capitalized(&error_text(&err)))
 }
 
 /// A new space's kinds to pick from: `top`, then `rest` behind "More
