@@ -64,6 +64,29 @@ impl MessageList {
         }
     }
 
+    /// What `read` says of `message`, if it's here; without subscribing.
+    fn peek_at<R>(self, message: Uuid, read: impl FnOnce(&ChannelMessage) -> R) -> Option<R> {
+        self.list.peek().iter().find(|seen| seen.id == message).map(read)
+    }
+
+    /// Changes `message` here at once (`apply`), then sends `call`; if the
+    /// server says no, `undo` puts it back and the error shows.
+    fn optimistic(
+        self,
+        message: Uuid,
+        apply: impl FnOnce(&mut ChannelMessage),
+        undo: impl FnOnce(&mut ChannelMessage) + 'static,
+        call: impl Future<Output = Result<(), HttpError>> + 'static,
+    ) {
+        self.update(message, apply);
+        spawn(async move {
+            if let Err(err) = call.await {
+                self.update(message, undo);
+                self.failed(error_text(&err));
+            }
+        });
+    }
+
     fn me(self) -> Uuid {
         self.chat.me
     }
@@ -76,75 +99,69 @@ impl MessageList {
     /// Adds your `emoji` to `message` (`on`), or takes it back.
     pub fn react(self, message: Uuid, emoji: String, on: bool) {
         let me = self.me();
-        if on {
-            let room = self.list.peek().iter().find(|seen| seen.id == message).map(|seen| seen.check_reaction(&emoji));
-            if let Some(Err(err)) = room {
-                return self.failed(err);
-            }
+        if on && let Some(Err(err)) = self.peek_at(message, |seen| seen.check_reaction(&emoji)) {
+            return self.failed(err);
         }
-        self.update(message, |found| found.set_reaction(&emoji, me, on));
-        spawn(async move {
-            let channel = self.chat.channel;
-            let done = if on {
-                api::chats::add_chat_reaction(channel, message, emoji.clone()).await
+        let (channel, sent, undone) = (self.chat.channel, emoji.clone(), emoji.clone());
+        let call = async move {
+            if on {
+                api::chats::add_chat_reaction(channel, message, sent).await
             } else {
-                api::chats::remove_chat_reaction(channel, message, emoji.clone()).await
-            };
-            if let Err(err) = done {
-                self.update(message, |found| found.set_reaction(&emoji, me, !on));
-                self.failed(error_text(&err));
+                api::chats::remove_chat_reaction(channel, message, sent).await
             }
-        });
+        };
+        self.optimistic(
+            message,
+            |found| found.set_reaction(&emoji, me, on),
+            move |found| found.set_reaction(&undone, me, !on),
+            call,
+        );
     }
 
     /// Pins `message` to the chat (`on`), or takes it off.
     pub fn pin(self, message: Uuid, on: bool) {
         let me = self.me();
-        let before =
-            self.list.peek().iter().find(|seen| seen.id == message).map(|seen| (seen.pinned_at, seen.pinned_by));
-        self.update(message, |found| {
-            found.pinned_at = on.then(Utc::now);
-            found.pinned_by = on.then_some(me);
-        });
-        spawn(async move {
-            if let Err(err) = api::chats::pin_chat_message(self.chat.channel, message, on).await {
+        let before = self.peek_at(message, |seen| (seen.pinned_at, seen.pinned_by));
+        self.optimistic(
+            message,
+            |found| {
+                found.pinned_at = on.then(Utc::now);
+                found.pinned_by = on.then_some(me);
+            },
+            move |found| {
                 if let Some((at, by)) = before {
-                    self.update(message, |found| {
-                        found.pinned_at = at;
-                        found.pinned_by = by;
-                    });
+                    found.pinned_at = at;
+                    found.pinned_by = by;
                 }
-                self.failed(error_text(&err));
-            }
-        });
+            },
+            api::chats::pin_chat_message(self.chat.channel, message, on),
+        );
     }
 
     /// Whether you gave `emoji` to `message`.
     pub fn reacted(self, message: Uuid, emoji: &str) -> bool {
-        self.list.peek().iter().find(|seen| seen.id == message).is_some_and(|seen| reacted(seen, emoji, self.me()))
+        self.peek_at(message, |seen| reacted(seen, emoji, self.me())).unwrap_or(false)
     }
 
     /// Makes `body` the text of `message`, one of yours.
     pub fn save_edit(self, message: Uuid, body: String) {
         let mut editing = self.editing;
         editing.set(None);
-        let before = self.list.peek().iter().find(|seen| seen.id == message).cloned();
-        let Some(before) = before.filter(|before| before.body != body) else {
+        let Some(before) = self.peek_at(message, ChannelMessage::clone).filter(|before| before.body != body) else {
             return;
         };
         if let Err(err) = ChannelMessage::validate(&body, before.files.len()) {
             return self.failed(err);
         }
-        self.update(message, |found| {
-            found.body = body.clone();
-            found.edited_at = Some(Utc::now());
-        });
-        spawn(async move {
-            if let Err(err) = api::chats::edit_chat_message(self.chat.channel, message, body).await {
-                self.update(message, |found| *found = before);
-                self.failed(error_text(&err));
-            }
-        });
+        self.optimistic(
+            message,
+            |found| {
+                found.body = body.clone();
+                found.edited_at = Some(Utc::now());
+            },
+            move |found| *found = before,
+            api::chats::edit_chat_message(self.chat.channel, message, body.clone()),
+        );
     }
 
     /// Edits your last message here, if there is one.
@@ -232,10 +249,8 @@ pub(super) fn MessageRow(
 ) -> Element {
     let chat = list.chat;
     let can_act = (chat.can_act)();
-    let mut deleting = use_signal(|| false);
     // The report form under it, opened from its bar.
     let mut reporting = use_signal(|| false);
-    let reportable = chat.reportable && author_is_other(&message, chat.me);
     let at = message.created_at.with_timezone(&offset);
     let time = at.format("%H:%M").to_string();
     let full = at.format("%A, %B %-d, %Y at %H:%M").to_string();
@@ -243,23 +258,9 @@ pub(super) fn MessageRow(
     let author = message.author.clone();
     let name = author.display_name().to_owned();
     let me = chat.me;
-    let mine = author.id == me && !message.deleted;
     let editing = list.editing.read().is_some_and(|editing| editing == message.id);
     let edited = message.edited_at.map(|at| at.with_timezone(&offset).format("%A, %B %-d, %Y at %H:%M").to_string());
-    let (channel, id) = (chat.channel, message.id);
-
-    let delete = move |_: MouseEvent| {
-        deleting.set(true);
-        spawn(async move {
-            match api::chats::delete_chat_message(channel, id).await {
-                Ok(()) => list.deleted(id),
-                Err(err) => {
-                    list.failed(error_text(&err));
-                    deleting.set(false);
-                }
-            }
-        });
-    };
+    let id = message.id;
     let mut editing_signal = list.editing;
     let onitem = onitem.filter(|_| !message.deleted);
 
@@ -363,85 +364,126 @@ pub(super) fn MessageRow(
                 time { class: "ch-msg-gutter", datetime: "{stamp}", title: "{full}", "{time}" }
                 div { class: "ch-msg-main", {content} }
             }
-            if (can_act && (!message.deleted || onthread.is_some())) || mine || reportable {
-                div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
-                    if can_act && !message.deleted {
-                        for emoji in QUICK_REACTIONS {
-                            button {
-                                key: "{emoji}",
-                                class: "ch-tool ch-tool-emoji",
-                                r#type: "button",
-                                title: "React with {emoji}",
-                                "aria-label": "React with {emoji}",
-                                "aria-pressed": reacted(&message, emoji, me),
-                                onclick: {
-                                    let on = !reacted(&message, emoji, me);
-                                    move |_| list.react(id, (*emoji).to_owned(), on)
-                                },
-                                "{emoji}"
-                            }
-                        }
-                        IconButton {
-                            class: "ch-tool",
-                            label: "Add a reaction",
-                            icon: icon::SMILE,
-                            size: 18,
-                            "popovertarget": REACTION_PICKER,
-                            onclick: move |_| onpick.call(id),
-                        }
-                    }
-                    if can_act && !message.deleted {
-                        IconButton {
-                            class: "ch-tool",
-                            label: if pinned { "Unpin message" } else { "Pin message" },
-                            icon: icon::PIN,
-                            "aria-pressed": pinned,
-                            onclick: move |_| list.pin(id, !pinned),
-                        }
-                    }
-                    if let Some(onitem) = onitem {
-                        IconButton {
-                            class: "ch-tool",
-                            label: "Make a work item",
-                            icon: icon::WORK_ITEMS,
-                            "popovertarget": TO_ITEM,
+            MessageTools { message: message.clone(), list, reporting, onpick, onitem, onthread }
+        }
+    }
+}
+
+/// A message's bar: reactions, pinning it, making a work item of it,
+/// replying in a thread, reporting it (opening `reporting`'s form), and
+/// edit and delete for your own. Nothing, when none of those are open to
+/// you.
+#[component]
+fn MessageTools(
+    message: ChannelMessage,
+    list: MessageList,
+    reporting: Signal<bool>,
+    onpick: EventHandler<Uuid>,
+    onitem: Option<EventHandler<ChannelMessage>>,
+    onthread: Option<EventHandler<Uuid>>,
+) -> Element {
+    let chat = list.chat;
+    let can_act = (chat.can_act)();
+    let me = chat.me;
+    let mine = message.author.id == me && !message.deleted;
+    let reportable = chat.reportable && author_is_other(&message, me);
+    let pinned = message.pinned_at.is_some();
+    let (channel, id) = (chat.channel, message.id);
+    let mut reporting = reporting;
+    let mut editing = list.editing;
+    let mut deleting = use_signal(|| false);
+    let delete = move |_: MouseEvent| {
+        deleting.set(true);
+        spawn(async move {
+            match api::chats::delete_chat_message(channel, id).await {
+                Ok(()) => list.deleted(id),
+                Err(err) => {
+                    list.failed(error_text(&err));
+                    deleting.set(false);
+                }
+            }
+        });
+    };
+
+    rsx! {
+        if (can_act && (!message.deleted || onthread.is_some())) || mine || reportable {
+            div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
+                if can_act && !message.deleted {
+                    for emoji in QUICK_REACTIONS {
+                        button {
+                            key: "{emoji}",
+                            class: "ch-tool ch-tool-emoji",
+                            r#type: "button",
+                            title: "React with {emoji}",
+                            "aria-label": "React with {emoji}",
+                            "aria-pressed": reacted(&message, emoji, me),
                             onclick: {
-                                let message = message.clone();
-                                move |_| onitem.call(message.clone())
+                                let on = !reacted(&message, emoji, me);
+                                move |_| list.react(id, (*emoji).to_owned(), on)
                             },
+                            "{emoji}"
                         }
                     }
-                    if let Some(onthread) = onthread.filter(|_| can_act) {
-                        IconButton {
-                            class: "ch-tool",
-                            label: "Reply in thread",
-                            icon: icon::CHAT,
-                            onclick: move |_| onthread.call(id),
-                        }
+                    IconButton {
+                        class: "ch-tool",
+                        label: "Add a reaction",
+                        icon: icon::SMILE,
+                        size: 18,
+                        "popovertarget": REACTION_PICKER,
+                        onclick: move |_| onpick.call(id),
                     }
-                    if reportable {
-                        IconButton {
-                            class: "ch-tool",
-                            label: "Report message",
-                            icon: icon::FLAG,
-                            "aria-pressed": reporting(),
-                            onclick: move |_| reporting.set(true),
-                        }
+                }
+                if can_act && !message.deleted {
+                    IconButton {
+                        class: "ch-tool",
+                        label: if pinned { "Unpin message" } else { "Pin message" },
+                        icon: icon::PIN,
+                        "aria-pressed": pinned,
+                        onclick: move |_| list.pin(id, !pinned),
                     }
-                    if mine {
-                        IconButton {
-                            class: "ch-tool",
-                            label: "Edit message",
-                            icon: icon::PENCIL,
-                            onclick: move |_| editing_signal.set(Some(id)),
-                        }
-                        IconButton {
-                            class: "ch-tool ch-tool-delete",
-                            label: "Delete message",
-                            icon: icon::TRASH,
-                            disabled: deleting(),
-                            onclick: delete,
-                        }
+                }
+                if let Some(onitem) = onitem {
+                    IconButton {
+                        class: "ch-tool",
+                        label: "Make a work item",
+                        icon: icon::WORK_ITEMS,
+                        "popovertarget": TO_ITEM,
+                        onclick: {
+                            let message = message.clone();
+                            move |_| onitem.call(message.clone())
+                        },
+                    }
+                }
+                if let Some(onthread) = onthread.filter(|_| can_act) {
+                    IconButton {
+                        class: "ch-tool",
+                        label: "Reply in thread",
+                        icon: icon::CHAT,
+                        onclick: move |_| onthread.call(id),
+                    }
+                }
+                if reportable {
+                    IconButton {
+                        class: "ch-tool",
+                        label: "Report message",
+                        icon: icon::FLAG,
+                        "aria-pressed": reporting(),
+                        onclick: move |_| reporting.set(true),
+                    }
+                }
+                if mine {
+                    IconButton {
+                        class: "ch-tool",
+                        label: "Edit message",
+                        icon: icon::PENCIL,
+                        onclick: move |_| editing.set(Some(id)),
+                    }
+                    IconButton {
+                        class: "ch-tool ch-tool-delete",
+                        label: "Delete message",
+                        icon: icon::TRASH,
+                        disabled: deleting(),
+                        onclick: delete,
                     }
                 }
             }
