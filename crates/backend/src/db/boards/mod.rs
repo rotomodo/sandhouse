@@ -9,7 +9,7 @@
 //! database's `board_member_permissions()`, so queries that need to know
 //! can ask it too; see `models::permission`.
 
-use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::Affects;
 use models::{
@@ -65,7 +65,7 @@ fn look_from(
 
 /// Makes a board with `owner` as its first member, and the channels every
 /// board starts with: `#general` and a voice channel.
-pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> {
+pub async fn create(db: impl Acquire<'_, Database = Postgres>, owner: Uuid, name: &str) -> sqlx::Result<Uuid> {
     let mut tx = db.begin().await?;
     let id = sqlx::query_scalar!("INSERT INTO boards (owner_id, name) VALUES ($1, $2) RETURNING id", owner, name,)
         .fetch_one(&mut *tx)

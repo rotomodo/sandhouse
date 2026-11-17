@@ -358,6 +358,9 @@ async fn guest_board(
         Some(cookie) => db::sessions::find_user(&state.db, &session::hash_token(cookie.value())).await?,
         None => None,
     };
+    // One transaction: a new guest, their session and their board, or none
+    // of them.
+    let mut tx = state.db.begin().await?;
     let (jar, guest) = match current {
         Some(user) if user.is_guest => (jar, user),
         Some(_) => return Ok((jar, back)),
@@ -368,9 +371,9 @@ async fn guest_board(
                     "too many new boards right now; sign in to start one, or try again later",
                 ));
             }
-            let guest = db::guests::create(&state.db).await?;
+            let guest = db::guests::create(&mut *tx).await?;
             let (token, token_hash) = session::new_token();
-            db::sessions::create(&state.db, &token_hash, guest.id, db::guests::SESSION_DAYS).await?;
+            db::sessions::create(&mut *tx, &token_hash, guest.id, db::guests::SESSION_DAYS).await?;
             let cookie = session::app_cookie(
                 SESSION_COOKIE,
                 token,
@@ -386,7 +389,8 @@ async fn guest_board(
     if db::boards::owned_count(&state.db, guest.id).await? >= GUEST_BOARDS {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "sign in to start more boards: the ones you have come along"));
     }
-    let id = db::guests::create_board(&state.db, guest.id, name).await?;
+    let id = db::guests::create_board(&mut *tx, guest.id, name).await?;
+    tx.commit().await?;
     Ok((jar, Redirect::to(&format!("/boards/{id}"))))
 }
 
