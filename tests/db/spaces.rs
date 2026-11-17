@@ -10,7 +10,7 @@ use backend::db::{
 use models::{
     board::{Role, RoleRef},
     page::PAGE,
-    space::SpaceKind,
+    space::{SpaceKind, Visibility},
     work_item::{WorkItemInput, WorkItemState},
 };
 use sqlx::{PgPool, types::Uuid};
@@ -314,7 +314,7 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_the_creator_makes_a_space_private_and_shares_it_again(pool: PgPool) {
+async fn a_space_made_private_drops_others_notices_and_goes_unpublished(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Biology study group").await.unwrap();
@@ -328,21 +328,18 @@ async fn only_the_creator_makes_a_space_private_and_shares_it_again(pool: PgPool
     inbox::notify_members(&pool, board, models::inbox::NoticeKind::WorkItem, maya.id, Some(item.id)).await.unwrap();
     assert!(inbox::notices(&pool, jonah.id, 10).await.unwrap().iter().any(|notice| notice.work_item.is_some()));
 
-    // Not jonah's to hide.
-    assert!(!spaces::set_private(&pool, board, todo.id, jonah.id, true).await.unwrap());
-    // Maya's: private, and jonah's notice about it goes.
-    assert!(spaces::set_private(&pool, board, todo.id, maya.id, true).await.unwrap());
-    assert!(!spaces::set_private(&pool, board, todo.id, maya.id, true).await.unwrap(), "already");
+    // Private to maya: jonah's notice about it goes, hers stays.
+    assert!(spaces::set_visibility(&pool, board, todo.id, &Visibility::Private, maya.id).await.unwrap());
     assert!(inbox::notices(&pool, jonah.id, 10).await.unwrap().iter().all(|notice| notice.work_item.is_none()));
-    // Only she can share it again.
-    assert!(!spaces::set_private(&pool, board, todo.id, jonah.id, false).await.unwrap());
-    assert!(spaces::set_private(&pool, board, todo.id, maya.id, false).await.unwrap());
+    assert_eq!(spaces::list(&pool, board, jonah.id).await.unwrap().len(), 1);
+    // The board's again.
+    assert!(spaces::set_visibility(&pool, board, todo.id, &Visibility::Board, maya.id).await.unwrap());
     assert_eq!(spaces::list(&pool, board, jonah.id).await.unwrap().len(), 2);
 
     // A public wiki stops being public when it goes private, and a private
     // one can't be published.
     assert!(spaces::set_public(&pool, board, wiki.id, true).await.unwrap());
-    assert!(spaces::set_private(&pool, board, wiki.id, maya.id, true).await.unwrap());
+    assert!(spaces::set_visibility(&pool, board, wiki.id, &Visibility::Private, maya.id).await.unwrap());
     let (found, _) = spaces::find(&pool, board, wiki.id).await.unwrap().unwrap();
     assert!(found.private && !found.is_public);
     assert!(!spaces::set_public(&pool, board, wiki.id, true).await.unwrap());

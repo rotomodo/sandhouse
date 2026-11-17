@@ -199,48 +199,6 @@ pub async fn set_public(db: &PgPool, board: Uuid, id: Uuid, public: bool) -> sql
     .await
 }
 
-/// Makes a shared space private to `by`, who must have created it (and
-/// unpublishes it, if it's a public wiki), or shares one that's private to
-/// them with the board. False if there's no such space of theirs out of the
-/// trash, or it's that way already.
-pub async fn set_private(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, private: bool) -> sqlx::Result<bool> {
-    let result = if private {
-        let result = sqlx::query!(
-            "UPDATE spaces SET private_to = $3, is_public = false, members_only = false
-             WHERE board_id = $1 AND id = $2 AND created_by = $3 AND private_to IS NULL AND trashed_at IS NULL",
-            board,
-            id,
-            by,
-        )
-        .execute(db)
-        .await?;
-        if result.rows_affected() == 0 {
-            return Ok(false);
-        }
-        // Nobody else's inbox goes on naming its work items.
-        sqlx::query!(
-            "DELETE FROM notifications n USING work_items w
-             WHERE n.work_item_id = w.id AND w.space_id = $1 AND n.user_id <> $2",
-            id,
-            by,
-        )
-        .execute(db)
-        .await?;
-        result
-    } else {
-        sqlx::query!(
-            "UPDATE spaces SET private_to = NULL
-             WHERE board_id = $1 AND id = $2 AND private_to = $3 AND trashed_at IS NULL",
-            board,
-            id,
-            by,
-        )
-        .execute(db)
-        .await?
-    };
-    Ok(result.rows_affected() == 1)
-}
-
 /// Makes a space private to `by`, members only (`members`, which callers
 /// make sure include `by`), the board's, or public. Clears what the new
 /// level doesn't have: a list, `private_to`, `is_public`; and inbox notices
