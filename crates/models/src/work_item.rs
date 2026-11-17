@@ -377,30 +377,14 @@ pub struct Cycle {
     pub closed: i32,
 }
 
-/// Where a cycle is, from today.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CycleStatus {
-    Upcoming,
-    Current,
-    Completed,
-}
-
-impl CycleStatus {
-    pub fn label(self) -> &'static str {
-        match self {
-            CycleStatus::Upcoming => "Upcoming",
-            CycleStatus::Current => "Current",
-            CycleStatus::Completed => "Completed",
-        }
-    }
-
-    /// The CSS modifier (`cycle-current`) that picks its color.
-    pub fn slug(self) -> &'static str {
-        match self {
-            CycleStatus::Upcoming => "upcoming",
-            CycleStatus::Current => "current",
-            CycleStatus::Completed => "completed",
-        }
+slug_enum! {
+    /// Where a cycle is, from today. The slug is the CSS modifier
+    /// (`cycle-current`) that picks its color.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CycleStatus {
+        Upcoming = "upcoming" { label: "Upcoming" },
+        Current = "current" { label: "Current" },
+        Completed = "completed" { label: "Completed" },
     }
 }
 
@@ -678,6 +662,7 @@ mod tests {
     #[test]
     fn label_colors_round_the_palette_past_gray() {
         round_trips::<LabelColor>();
+        round_trips::<CycleStatus>();
         serde_is_slug::<LabelColor>();
         assert_eq!(LabelColor::next_after(0), LabelColor::Red);
         assert_eq!(LabelColor::next_after(LabelColor::ALL.len() - 1), LabelColor::Red);

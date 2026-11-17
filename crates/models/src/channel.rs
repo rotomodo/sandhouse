@@ -11,8 +11,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::safety::check_text;
 use crate::text::{Invalid, filled};
-use crate::{safety::check_text, space::clean_emoji};
 use uuid::Uuid;
 
 use super::{
@@ -431,12 +431,6 @@ impl Reaction {
     /// `MAX_PER_MESSAGE` already.
     pub fn too_many() -> String {
         format!("a message can have at most {} different reactions", Self::MAX_PER_MESSAGE)
-    }
-
-    /// The emoji, trimmed, or why it won't do: one emoji, as a space's icon
-    /// is (`clean_emoji`).
-    pub fn clean(emoji: &str) -> Result<String, Invalid> {
-        clean_emoji(emoji)
     }
 
     /// Who reacted, for its tooltip: "Ana, Ben and you", "Ana and 4

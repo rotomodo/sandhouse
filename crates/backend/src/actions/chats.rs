@@ -25,6 +25,7 @@ use crate::db::{self, direct::Standing};
 use models::{
     channel::{Channel, ChannelKind, ChannelMessage, ChannelThread, ChatOpen, Reaction, too_many_pins},
     notify::NotifyLevel,
+    space::clean_emoji,
 };
 
 /// Messages per page of `messages`.
@@ -238,12 +239,12 @@ pub async fn delete(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message:
         .found("no such message of yours".into())
 }
 
-/// Reacts to a message with `emoji` (one emoji: `Reaction::clean`), or
+/// Reacts to a message with `emoji` (one emoji: `space::clean_emoji`), or
 /// again with one it has already: up to `Reaction::MAX_PER_MESSAGE`
 /// different ones a message. Reacting twice is once.
 pub async fn react(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: Uuid, emoji: &str) -> ActionResult<()> {
     actor.require_verified()?;
-    let emoji = Reaction::clean(emoji)?;
+    let emoji = clean_emoji(emoji)?;
     actor.chat(on, channel, ChatNeed::Act).await?.text()?;
     let added = db::channels::react(&actor.state.db, channel, message, actor.user, &emoji)
         .await?
