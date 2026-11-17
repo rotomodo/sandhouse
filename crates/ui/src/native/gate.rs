@@ -52,6 +52,16 @@ enum Check {
     Known(Option<AppVersions>),
 }
 
+/// Asks the server again now: "Try again", "Trying…" while `trying`.
+#[component]
+fn RetryButton(class: &'static str, trying: bool, onclick: EventHandler<MouseEvent>) -> Element {
+    rsx! {
+        button { class, disabled: trying, onclick: move |event| onclick.call(event),
+            if trying { "Trying…" } else { "Try again" }
+        }
+    }
+}
+
 /// Shows `children` (the app) once the server has answered and this
 /// version is new enough.
 #[component]
@@ -123,12 +133,7 @@ pub fn Gate(children: Element) -> Element {
         Check::Unreachable => rsx! {
             GateScreen { title: "Can't reach SandHouse",
                 p { "Check that you're online. SandHouse keeps trying in the meantime." }
-                button {
-                    class: "button button-primary",
-                    disabled: trying(),
-                    onclick: retry,
-                    if trying() { "Trying…" } else { "Try again" }
-                }
+                RetryButton { class: "button button-primary", trying: trying(), onclick: retry }
             }
         },
         Check::Known(Some(versions)) if !app => rsx! {
@@ -160,12 +165,7 @@ pub fn Gate(children: Element) -> Element {
         Check::Unreachable if saved => rsx! {
             div { class: "native-update", role: "status",
                 span { "Offline: showing what's on this device." }
-                button {
-                    class: "button button-primary button-small",
-                    disabled: trying(),
-                    onclick: retry,
-                    if trying() { "Trying…" } else { "Try again" }
-                }
+                RetryButton { class: "button button-primary button-small", trying: trying(), onclick: retry }
             }
         },
         // Downloaded and ready, downloading, or one that didn't take: in
