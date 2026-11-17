@@ -230,7 +230,9 @@ uses `folders::made_in`).
 `share::copy_link(route)` copies a page's link, the website's address in
 the apps too. The apps have no tabs, so a `new_tab` link to one of our own
 pages does nothing there: copy its link instead, as `PublicButton` (atop a
-public wiki's pages) does.
+public wiki's pages) does. `share::copy_text(text)` copies anything else
+(a token, a command, a cite key); don't write `navigator.clipboard`
+scripts of your own.
 
 ## Downloads
 

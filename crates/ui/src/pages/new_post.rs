@@ -212,10 +212,20 @@ fn BoardField(board: Signal<Option<Uuid>>) -> Element {
     let my_boards = use_my_boards();
     let owned = postable_boards(my_boards.boards.read().as_ref());
 
+    // Listens until anything is sent, when this goes.
+    let shown = use_hook(|| {
+        document::eval(
+            "const listener = () => { if (!document.hidden) dioxus.send(true); };
+             document.addEventListener('visibilitychange', listener);
+             await dioxus.recv();
+             document.removeEventListener('visibilitychange', listener);",
+        )
+    });
+    use_drop(move || {
+        let _ = shown.send(true);
+    });
     use_future(move || async move {
-        let mut shown = document::eval(
-            "document.addEventListener('visibilitychange', () => { if (!document.hidden) dioxus.send(true); });",
-        );
+        let mut shown = shown;
         while shown.recv::<bool>().await.is_ok() {
             let before = postable_boards(my_boards.boards.peek().as_ref());
             my_boards.fetch().await;

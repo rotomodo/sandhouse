@@ -41,6 +41,7 @@ use crate::{
     components::{
         Avatar, EmptyState, LoadError, Loading, TrashedBanner, ago,
         editor::LiveEditor,
+        fit_to_text,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
         open_menu,
@@ -420,7 +421,7 @@ fn ItemView(page: ItemPage, stale: bool) -> Element {
                         }
                     }
                 }
-                TitleField { editor, saved_title: item_title.clone() }
+                ItemTitle { editor, saved_title: item_title.clone() }
                 Description { editor, text, editable: editor.can_edit && current.trashed_at.is_none() }
                 SubItems { state: subitems, space, editable: editor.can_edit && current.trashed_at.is_none() }
                 Comments { state: comments, space, editable: editor.can_edit && current.trashed_at.is_none() }
@@ -430,20 +431,13 @@ fn ItemView(page: ItemPage, stale: bool) -> Element {
     }
 }
 
-/// Fits a textarea to its text: no inner scrollbar, however long it gets.
-pub(super) fn grow(id: &str) {
-    document::eval(&format!(
-        "requestAnimationFrame(() => {{
-            const el = document.getElementById({id:?});
-            if (el) {{ el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }}
-        }})"
-    ));
-}
+/// The id of the work item's title box.
+const TITLE_ID: &str = "wi-title";
 
 /// The title, big and borderless, written in place: saved on Enter or on
 /// leaving it, put back on Esc.
 #[component]
-fn TitleField(editor: Editor, saved_title: String) -> Element {
+fn ItemTitle(editor: Editor, saved_title: String) -> Element {
     let mut draft = use_signal(|| saved_title.clone());
     let mut focused = use_signal(|| false);
     // Picks up the title as saved (or put back), unless you're typing.
@@ -451,8 +445,12 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
         if !*focused.peek() {
             draft.set(saved_title);
         }
-        grow("wi-title");
     }));
+    // The box fits its title as it changes, typed or put back.
+    use_effect(move || {
+        let _ = draft.read();
+        fit_to_text(TITLE_ID);
+    });
 
     let docs = use_board().docs;
     let saved = saved_title.clone();
@@ -461,7 +459,6 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
         if title.is_empty() {
             // Not an error worth showing: just keep what it was.
             draft.set(saved.clone());
-            grow("wi-title");
             return;
         }
         draft.set(title.clone());
@@ -476,7 +473,7 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
 
     rsx! {
         textarea {
-            id: "wi-title",
+            id: TITLE_ID,
             class: "wi-title",
             rows: "1",
             value: "{draft}",
@@ -487,7 +484,6 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
             oninput: move |event| {
                 // No line breaks in a title, even pasted ones.
                 draft.set(event.value().replace(['\r', '\n'], " "));
-                grow("wi-title");
             },
             onfocus: move |_| focused.set(true),
             onblur: move |_| {
@@ -502,7 +498,6 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
                     }
                     Key::Named(NamedKey::Escape) => {
                         draft.set(saved_title.clone());
-                        grow("wi-title");
                         document::eval("document.getElementById('wi-title')?.blur()");
                     }
                     _ => {}

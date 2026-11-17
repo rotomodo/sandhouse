@@ -69,7 +69,7 @@ pub fn use_follow_links(root_id: String) {
                         navigator().push(route);
                     }
                     Err(_) => {
-                        document::eval(&format!("location.href = {href:?};"));
+                        let _ = document::eval("location.href = await dioxus.recv();").send(href);
                     }
                 }
             }

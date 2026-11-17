@@ -337,14 +337,23 @@ fn stage_id(uid: Uuid) -> String {
 
 /// Keeps getting the pointer's moves until it's let go, wherever it goes.
 fn capture(uid: Uuid, pointer: i32) {
-    document::eval(&format!("document.getElementById('{}')?.setPointerCapture({pointer})", canvas_id(uid)));
+    capture_in(&canvas_id(uid), pointer);
+}
+
+/// Has element `id` keep getting `pointer`'s moves until it's let go.
+fn capture_in(id: &str, pointer: i32) {
+    let _ = document::eval(
+        "const [id, pointer] = await dioxus.recv(); document.getElementById(id)?.setPointerCapture(pointer);",
+    )
+    .send((id, pointer));
 }
 
 fn focus_canvas(uid: Uuid) {
-    document::eval(&format!(
-        "requestAnimationFrame(() => document.getElementById('{}')?.focus({{ preventScroll: true }}))",
-        stage_id(uid)
-    ));
+    let _ = document::eval(
+        "const id = await dioxus.recv();
+         requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));",
+    )
+    .send(stage_id(uid));
 }
 
 #[cfg(test)]

@@ -39,6 +39,7 @@ use crate::{
     Route,
     components::{
         EmptyState, ErrorLine, LoadError, Loading, Mutation, NotHere, PageIcon, TitleField, ago,
+        download::sentence,
         icon::{self, Icon},
         use_mutation,
     },
@@ -395,7 +396,7 @@ fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> El
         event.prevent_default();
         let (title, description) = (title().trim().to_owned(), description().trim().to_owned());
         if let Err(err) = validate_deck(&title, &description) {
-            creating.fail(capitalized(&err));
+            creating.fail(sentence(&err));
             return;
         }
         let board = ctx.id();
@@ -407,7 +408,7 @@ fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> El
             Ok(deck) => {
                 navigator().push(Route::DeckPage { id: board, deck });
             }
-            Err(err) => creating.fail(capitalized(&err)),
+            Err(err) => creating.fail(sentence(&err)),
         }
     };
 
@@ -662,22 +663,6 @@ fn box_title(box_: i16) -> String {
     }
 }
 
-/// An error message as a sentence: the API's start lower case.
-fn capitalized(message: &str) -> String {
-    let mut chars = message.chars();
-    match chars.next() {
-        Some(first) => {
-            let mut out: String = first.to_uppercase().collect();
-            out.push_str(chars.as_str());
-            if !out.ends_with(['.', '!', '?']) {
-                out.push('.');
-            }
-            out
-        }
-        None => String::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,8 +673,6 @@ mod tests {
         assert_eq!(plural(0, "card"), "0 cards");
         assert_eq!(learned_percent(1, 3), 33);
         assert_eq!(learned_percent(0, 0), 0);
-        assert_eq!(capitalized("give the deck a title"), "Give the deck a title.");
-        assert_eq!(capitalized("Done?"), "Done?");
     }
 
     #[test]

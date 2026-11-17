@@ -142,7 +142,7 @@
   letter-spacing: -0.02em;
   line-height: 1.25;
   /* A long title wraps (and a long word breaks) rather than run off the
-     side; the box grows to fit (`work_item::grow`, or field-sizing). */
+     side; the box grows to fit (field-sizing, or `fit_to_text`). */
   resize: none;
   overflow: hidden;
   overflow-wrap: anywhere;

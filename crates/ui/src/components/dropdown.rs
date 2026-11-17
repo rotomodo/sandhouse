@@ -98,9 +98,11 @@ pub fn DropdownField(
 /// the menu of; placed by its button, as when that's clicked. Already open,
 /// it stays so.
 pub fn open_menu(id: &str) {
-    document::eval(&format!(
-        "{{ const menu = document.getElementById({id:?}); if (menu && !menu.matches(':popover-open')) menu.showPopover(); }}"
-    ));
+    let _ = document::eval(
+        "const menu = document.getElementById(await dioxus.recv()); \
+         if (menu && !menu.matches(':popover-open')) menu.showPopover();",
+    )
+    .send(id);
 }
 
 /// One choice in a `Dropdown`, ticked when `selected`; choosing it closes

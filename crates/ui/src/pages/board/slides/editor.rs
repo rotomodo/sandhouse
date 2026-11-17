@@ -9,7 +9,10 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{present::enter_fullscreen, view::SlideView};
+use super::{
+    present::{enter_fullscreen, open_presenter},
+    view::SlideView,
+};
 use crate::{
     Route,
     components::{
@@ -141,9 +144,9 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Uuid, can_edit: bool, stat
                     "aria-label": "Presenter view",
                     onclick: move |_| {
                         let (audience, presenter) = (audience.clone(), presenter.clone());
+                        let opening = open_presenter(&presenter, id);
                         spawn(async move {
-                            let script = open_window_script(&presenter.to_string(), id);
-                            let opened = document::eval(&script).join::<bool>().await.unwrap_or(false);
+                            let opened = opening.await;
                             // Blocked: the notes are here instead.
                             navigator().push(if opened { audience } else { presenter });
                         });
@@ -205,13 +208,6 @@ fn take_in(mut doc: Signal<SlideDoc>, base: &SlideDoc, theirs: &SlideDoc) {
     if *doc.peek() != merged {
         doc.set(merged);
     }
-}
-
-/// Opens `path` (the presenter view) in a window of its own, named after
-/// the presentation so a second click reuses it. False if the browser
-/// blocked it.
-fn open_window_script(path: &str, presentation: Uuid) -> String {
-    format!("return !!window.open({path:?}, 'sl-presenter-{presentation}', 'popup,width=1200,height=760');")
 }
 
 /// "+ Slide": a new slide of the layout picked, after the current one.

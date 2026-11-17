@@ -549,9 +549,12 @@ pub(crate) fn provide() -> DeviceDocs {
     use_context_provider(|| DeviceDocs { store: Some(CopyValue::new(Store::default())), revision: Signal::new(0) })
 }
 
-/// The session's store (an empty one outside the shell).
+/// The session's store (an empty one outside the shell, made once per
+/// component rather than on every render).
 pub(crate) fn use_device_docs() -> DeviceDocs {
-    try_use_context::<DeviceDocs>().unwrap_or_else(|| DeviceDocs { store: None, revision: Signal::new(0) })
+    use_hook(|| {
+        try_consume_context::<DeviceDocs>().unwrap_or_else(|| DeviceDocs { store: None, revision: Signal::new(0) })
+    })
 }
 
 /// Where a document stands here, for a screen that opens it. Made as a
@@ -651,8 +654,8 @@ impl DeviceDocs {
 
     /// `value`, without re-rendering on changes (for handlers and loops).
     pub fn peek_value<T: DeserializeOwned>(self, board: Uuid, id: Uuid) -> Option<T> {
-        let value = self.with(board, |board| board.held.get(&id).map(|held| held.value.clone())).flatten()?;
-        serde_json::from_value(value).ok()
+        // Read in place: the document's JSON isn't copied first.
+        self.with(board, |board| board.held.get(&id).and_then(|held| T::deserialize(&held.value).ok())).flatten()
     }
 
     /// Makes document `id` hold `value` (checked by its kind's rules

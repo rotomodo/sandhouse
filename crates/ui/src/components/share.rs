@@ -1,5 +1,6 @@
 //! Sharing a link the platform's own way (`share`), and the Share button
-//! the board overview has (`ShareButton`); copying one (`copy_link`), and
+//! the board overview has (`ShareButton`); copying one (`copy_link`) or any
+//! text (`copy_text`), and
 //! the Public button atop a public wiki's pages (`PublicButton`). Sharing:
 //!
 //! - The iOS app: the share sheet (`UIActivityViewController`), with
@@ -63,19 +64,23 @@ pub async fn share(route: &Route, title: &str, anchor: Option<&str>) -> Shared {
 async fn web_share(path: &str, title: &str) -> Shared {
     // The app's own pages aren't at a web address; the website's are.
     #[cfg(feature = "native")]
-    let origin = format!("{:?}", crate::native::server_url());
+    let origin = Some(crate::native::server_url());
     #[cfg(not(feature = "native"))]
-    let origin = "location.origin";
-    let script = format!(
-        r#"const url = {origin} + {path:?};
-        if (navigator.share) {{
-            try {{ await navigator.share({{ title: {title:?}, url }}); return "opened"; }}
-            catch (err) {{ if (err && err.name === "AbortError") return "opened"; }}
-        }}
-        try {{ await navigator.clipboard.writeText(url); return "copied"; }}
-        catch (err) {{ return "failed"; }}"#
+    let origin = None::<&str>;
+    let eval = document::eval(
+        r#"const [origin, path, title] = await dioxus.recv();
+        const url = (origin ?? location.origin) + path;
+        if (navigator.share) {
+            try { await navigator.share({ title, url }); return "opened"; }
+            catch (err) { if (err && err.name === "AbortError") return "opened"; }
+        }
+        try { await navigator.clipboard.writeText(url); return "copied"; }
+        catch (err) { return "failed"; }"#,
     );
-    match document::eval(&script).join::<String>().await.as_deref() {
+    if eval.send((origin, path, title)).is_err() {
+        return Shared::Failed;
+    }
+    match eval.join::<String>().await.as_deref() {
         Ok("opened") => Shared::Opened,
         Ok("copied") => Shared::Copied,
         _ => Shared::Failed,
@@ -101,15 +106,29 @@ pub async fn copy_link(route: &Route) -> bool {
     eval.join::<bool>().await.unwrap_or(false)
 }
 
+/// Copies `text` to the clipboard as it is; whether it could.
+pub async fn copy_text(text: &str) -> bool {
+    let eval = document::eval(
+        "const text = await dioxus.recv();
+         try { await navigator.clipboard.writeText(text); return true; }
+         catch (err) { return false; }",
+    );
+    if eval.send(text).is_err() {
+        return false;
+    }
+    eval.join::<bool>().await.unwrap_or(false)
+}
+
 /// Where `id` is in the page, in CSS pixels (the webview's points):
 /// `[x, y, width, height]` from its top left.
 #[cfg(all(feature = "native", any(target_os = "ios", all(feature = "desktop", target_os = "macos"))))]
 async fn anchor_rect(id: &str) -> Option<[f64; 4]> {
-    let script = format!(
-        "const el = document.getElementById({id:?}); if (!el) return null; \
-         const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height];"
+    let eval = document::eval(
+        "const el = document.getElementById(await dioxus.recv()); if (!el) return null; \
+         const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height];",
     );
-    document::eval(&script).join::<Option<[f64; 4]>>().await.ok().flatten()
+    eval.send(id).ok()?;
+    eval.join::<Option<[f64; 4]>>().await.ok().flatten()
 }
 
 /// A Share button for `route`. Says "Link copied" for a moment when the

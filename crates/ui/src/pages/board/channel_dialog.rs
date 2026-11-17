@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{BoardCtx, use_board, visibility::MemberChecklist};
 use crate::{
     Route,
-    components::{ErrorLine, PopoverDialog, popover},
+    components::{ErrorLine, PopoverDialog, capitalized, popover},
     error_text, keyed,
     shell::use_me,
     voice::use_voice,
@@ -396,15 +396,5 @@ fn RenameForm(channel: Channel) -> Element {
                 }
             }
         }
-    }
-}
-
-/// Errors read as lowercase phrases; on their own in the form, they start
-/// with a capital.
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }

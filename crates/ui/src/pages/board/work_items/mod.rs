@@ -440,7 +440,7 @@ fn ItemsView(
     use_shortcuts(&["c", "/", "f"], move |key| match key {
         "c" if ctx.can_edit => ctx.open_add(WorkItemState::Backlog),
         "/" => {
-            document::eval(&format!("document.getElementById({:?})?.focus()", filters::SEARCH));
+            let _ = document::eval("document.getElementById(await dioxus.recv())?.focus()").send(filters::SEARCH);
         }
         "f" => open_menu(filters::MENU),
         _ => {}

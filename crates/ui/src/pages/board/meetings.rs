@@ -28,7 +28,8 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, PopoverDialog,
+        Avatar, Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation,
+        PopoverDialog, capitalized,
         icon::{self, Icon},
         popover,
     },
@@ -469,14 +470,6 @@ fn going_text(occurrence: &Occurrence) -> String {
     match occurrence.with_answer(Answer::Going).count() {
         0 => String::new(),
         n => format!(" · {n} going"),
-    }
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 

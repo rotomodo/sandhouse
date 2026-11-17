@@ -4,8 +4,9 @@
 // ignored, and answers go only to it. The frame has an opaque origin, so
 // they're posted to "*"; there's no origin to name.
 //
-// `FRAME` is filled in by app.rs. A newer copy of this script (the space
+// app.rs sends the frame's id first. A newer copy of this script (the space
 // opened again) takes over, and this one stops listening.
+const FRAME = await dioxus.recv();
 const TAG = "__sandhouse";
 const token = {};
 window.__shApp = token;

@@ -241,5 +241,24 @@ mod tests {
     fn a_cycle_doesnt_hang() {
         let pages = [page(1, Some(2)), page(2, Some(1))];
         assert!(!is_ancestor(&pages, Uuid::from_u128(9), Uuid::from_u128(1)));
+        let tree = super::super::ctx::PageTree::new(&pages);
+        assert!(!tree.is_ancestor(Uuid::from_u128(9), Uuid::from_u128(1)));
+    }
+
+    #[test]
+    fn the_page_tree_agrees_with_the_list() {
+        let id = Uuid::from_u128;
+        let pages = [page(1, None), page(3, Some(1)), page(2, Some(1)), page(4, Some(3)), page(5, None)];
+        let tree = super::super::ctx::PageTree::new(&pages);
+        let children = |parent| tree.children(id(parent)).map(|page| page.id.as_u128()).collect::<Vec<_>>();
+        assert_eq!(children(1), [3, 2]);
+        assert_eq!(children(3), [4]);
+        assert!(children(5).is_empty());
+        for a in 1..=5 {
+            for b in 1..=5 {
+                assert_eq!(tree.is_ancestor(id(a), id(b)), is_ancestor(&pages, id(a), id(b)), "{a} over {b}");
+            }
+        }
+        assert_eq!(tree.get(id(4)).and_then(|page| page.parent_id), Some(id(3)));
     }
 }

@@ -34,7 +34,6 @@ use super::{
     trash::TrashedView,
     use_board,
     wiki::is_home,
-    work_item::grow,
 };
 use crate::components::editor::shared_text::{Hooks, use_shared_text};
 use crate::{
@@ -43,6 +42,7 @@ use crate::{
         Dropdown, DropdownAction, DropdownLink, EmojiPicker, ErrorLine, Loading, NotHere, PageIcon, PdfButton,
         PdfMenuItem, PopoverDialog, PublicButton, ago, board_page_pdf,
         editor::LiveEditor,
+        fit_to_text,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
         pictures::{PictureTarget, use_pictures},
@@ -176,7 +176,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     // The title box fits its title as it changes, typed here or by others.
     use_effect(move || {
         title.read();
-        grow(TITLE_ID);
+        fit_to_text(TITLE_ID);
     });
     // Its links to other things, looked up as its readers see them, and
     // made with `/link`.
@@ -202,12 +202,14 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
         }
     };
 
-    // A new, empty page: straight to its title.
-    use_effect(move || {
+    // Once the title box is there: fitted to its title, and on a new, empty
+    // page, focused, to go straight to the title.
+    let title_mounted = move |event: MountedEvent| async move {
+        fit_to_text(TITLE_ID);
         if can_edit && title.peek().is_empty() && text.shown.peek().is_empty() {
-            document::eval(&format!("document.getElementById('{TITLE_ID}')?.focus();"));
+            let _ = event.set_focus(true).await;
         }
-    });
+    };
 
     let mut add_subpage = move |parent: Uuid| {
         error.set(None);
@@ -422,11 +424,10 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                     maxlength: Page::MAX_TITLE as i64,
                     readonly: !can_edit,
                     "aria-label": "Title",
-                    onmounted: move |_| grow(TITLE_ID),
+                    onmounted: title_mounted,
                     oninput: move |event| {
                         // No line breaks in a title, even pasted ones.
                         title.set(event.value().replace(['\r', '\n'], " "));
-                        grow(TITLE_ID);
                         title_edits += 1;
                         let seen = *title_edits.peek();
                         spawn(async move {
