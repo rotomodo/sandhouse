@@ -15,14 +15,19 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed,
-    space::SpaceIcon, space_dialog::SpaceActions, use_board,
+    PageView, PaneHeader, new_page,
+    page::SpaceCrumb,
+    page_trail::{PageTrail, ancestors, edited_byline},
+    refresh::use_refreshed,
+    space::SpaceIcon,
+    space_dialog::SpaceActions,
+    use_board,
 };
 use crate::{
     Route,
     cache::{Key, use_cached},
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PdfButton, PublicButton, Redirect, ago, board_page_pdf,
+        ErrorLine, LoadError, Loading, NotHere, PdfButton, PublicButton, Redirect, board_page_pdf,
         icon::{self, Icon},
         not_found,
     },
@@ -181,12 +186,8 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
     let space = ctx.space(space_id);
     let title = page.display_title().to_owned();
     let board_name = ctx.board.read().name.clone();
-    let trail = ancestors(&view.pages, page.parent_id);
-    let mid = trail.len().saturating_sub(1);
-    let byline = match &page.updated_by {
-        Some(user) => format!("Edited {} by {}", when_edited(&ago(page.updated_at)), user.display_name()),
-        None => format!("Edited {}", when_edited(&ago(page.updated_at))),
-    };
+    let trail: Vec<PageSummary> = ancestors(&view.pages, page.parent_id).into_iter().cloned().collect();
+    let byline = edited_byline(page.updated_at, page.updated_by.as_ref().map(|user| user.display_name()));
     let home = is_home(space.as_ref(), &view.pages, page_id);
 
     rsx! {
@@ -211,33 +212,12 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                     Icon { paths: icon::HISTORY, size: 16 }
                 }
             },
-            // On phones only the way back, as in the editor (wiki.css).
-            span { class: "wk-path",
-                SpaceCrumb { space: space_id }
-                for (i, ancestor) in trail.iter().enumerate() {
-                    span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
-                        if i == mid && mid > 0 {
-                            span { class: "wk-crumb-more", "aria-hidden": "true",
-                                span { class: "wk-sep", "›" }
-                                "…"
-                            }
-                        }
-                        span { class: "wk-sep", "aria-hidden": "true", "›" }
-                        Link { class: "wk-crumb", to: Route::WikiReader { id: board, page: ancestor.id },
-                            if let Some(emoji) = &ancestor.emoji {
-                                span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                            }
-                            span { class: "wk-crumb-label", "{ancestor.display_title()}" }
-                        }
-                    }
-                }
-                span { class: "wk-sep", "aria-hidden": "true", "›" }
-                span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
-                    if let Some(emoji) = &page.emoji {
-                        span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
-                    }
-                    span { class: "wk-crumb-label", "{title}" }
-                }
+            PageTrail {
+                space: space_id,
+                trail,
+                here: title.clone(),
+                emoji: page.emoji.clone(),
+                route_for: move |up: PageSummary| Route::WikiReader { id: board, page: up.id },
             }
         }
         div { class: "bw-scroll",
@@ -279,22 +259,4 @@ pub(super) fn is_home(space: Option<&Space>, pages: &[PageSummary], page: Uuid) 
     space.is_some_and(|space| {
         space.kind == SpaceKind::Wiki && wiki::home(pages, space.home_page).is_some_and(|home| home.id == page)
     })
-}
-
-/// The pages `parent` is in, top level first, ending with `parent`.
-fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<PageSummary> {
-    let mut chain: Vec<PageSummary> = Vec::new();
-    let mut at = parent;
-    while let Some(id) = at {
-        let Some(page) = pages.iter().find(|p| p.id == id) else {
-            break;
-        };
-        if chain.len() == pages.len() {
-            break;
-        }
-        chain.push(page.clone());
-        at = page.parent_id;
-    }
-    chain.reverse();
-    chain
 }

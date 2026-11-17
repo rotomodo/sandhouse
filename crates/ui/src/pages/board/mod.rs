@@ -74,6 +74,7 @@ mod notify_menu;
 mod overview;
 mod page;
 mod page_actions;
+mod page_trail;
 mod pages_space;
 mod refresh;
 mod settings;
