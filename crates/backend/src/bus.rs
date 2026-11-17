@@ -40,6 +40,8 @@ use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::locks::MutexExt;
+
 /// The postgres channel the triggers notify on.
 pub const CHANNEL: &str = "ant_changes";
 /// The postgres channel documents' edits are announced on.
@@ -145,13 +147,13 @@ impl Bus {
 
     /// A connection here opened `doc`: its edits are passed on.
     pub fn open_doc(&self, doc: Uuid) {
-        *self.open.lock().expect("not poisoned").entry(doc).or_default() += 1;
+        *self.open.locked().entry(doc).or_default() += 1;
     }
 
     /// A connection here closed `doc` (or went): once none has it, its
     /// edits aren't passed on.
     pub fn close_doc(&self, doc: Uuid) {
-        let mut open = self.open.lock().expect("not poisoned");
+        let mut open = self.open.locked();
         if let Some(count) = open.get_mut(&doc) {
             *count -= 1;
             if *count == 0 {
@@ -162,7 +164,7 @@ impl Bus {
 
     /// Whether a connection here has `doc` open.
     pub fn is_open(&self, doc: Uuid) -> bool {
-        self.open.lock().expect("not poisoned").contains_key(&doc)
+        self.open.locked().contains_key(&doc)
     }
 
     /// Whether notices are coming in: the listening connection is up, or
@@ -181,7 +183,7 @@ impl Bus {
     /// listener does (and tests can).
     pub fn send(&self, notice: Notice) {
         if let Notice::Changed(topic) = notice {
-            self.recent.lock().expect("not poisoned").add(topic, Instant::now());
+            self.recent.locked().add(topic, Instant::now());
         }
         // No receivers just means no one's connected.
         let _ = self.tx.send(notice);
@@ -190,14 +192,14 @@ impl Bus {
     /// Some notices may have been missed (the listener (re)starting): until
     /// the window's passed, `changed_within` counts everything as changed.
     fn unsure(&self) {
-        self.recent.lock().expect("not poisoned").unsure(Instant::now());
+        self.recent.locked().unsure(Instant::now());
     }
 
     /// Those of `topics` that changed in the last `JOIN_WINDOW_MS`: all of
     /// them while this server can't be sure it heard all of that (it's just
     /// started listening, or had to forget some to keep to `MAX_RECENT`).
     pub fn changed_within(&self, topics: &[Topic]) -> Vec<Topic> {
-        self.recent.lock().expect("not poisoned").within(topics, Instant::now())
+        self.recent.locked().within(topics, Instant::now())
     }
 }
 

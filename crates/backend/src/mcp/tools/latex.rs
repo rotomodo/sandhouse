@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Ctx, Tool, ToolResult, board_id, object, space_id, uuid};
+use super::{Ctx, Effect, Tool, ToolResult, board_id, object, space_id, uuid};
 use crate::actions;
 use models::latex::Build;
 
@@ -26,8 +26,7 @@ pub(super) const TOOLS: &[Tool] = &[
         title: "Compile a LaTeX document",
         description: "Compiles a document to PDF as it is now (its main file, with BibTeX and as many runs as it takes), and answers how it went: errors and warnings with their files and lines, the end of the log, and where the PDF is. \
 Everyone with the document open sees the new PDF.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(json!({ "board_id": board_id(), "doc_id": doc_id() }), &["board_id", "doc_id"]),
     },
     Tool {
@@ -35,8 +34,7 @@ Everyone with the document open sees the new PDF.",
         run: handler!(list_references),
         title: "List a LaTeX space's references",
         description: "A LaTeX space's library of references: each one's citation key (for \\cite{key}), title, authors, year and DOI. Documents in the space get them as references.bib when compiled.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "space_id": space_id("The LaTeX space.") }),
@@ -49,8 +47,7 @@ Everyone with the document open sees the new PDF.",
         run: handler!(find_references),
         title: "Find references to add",
         description: "Looks up a reference by DOI or arXiv id (bare, or in a link), or else searches published works by title or words. Answers each with its BibTeX; add the ones wanted with add_references.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(
                 json!({
@@ -67,8 +64,7 @@ Everyone with the document open sees the new PDF.",
         run: handler!(add_references),
         title: "Add references",
         description: "Adds BibTeX entries (one or several; from find_references, or written out) to a LaTeX space's library. A key the library has already gets a letter after it, unless `replace` is true. Answers the keys as added.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -86,8 +82,7 @@ Everyone with the document open sees the new PDF.",
         run: handler!(remove_reference),
         title: "Remove a reference",
         description: "Takes a reference out of a LaTeX space's library, by its id from list_references.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "space_id": space_id("The LaTeX space."), "reference_id": uuid("The reference's id.") }),

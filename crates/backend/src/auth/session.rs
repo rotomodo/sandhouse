@@ -87,8 +87,23 @@ pub struct BoardUser(pub User);
 /// `MaybeUser`, guests included.
 pub struct MaybeBoardUser(pub Option<User>);
 
+/// `CurrentUser`, with the session it signed in by: for what's about this
+/// sign-in itself (signing out the other devices, which device to push to).
+pub struct CurrentSession {
+    pub user: User,
+    /// The session cookie's hash, as the `sessions` table keeps it
+    /// (`hash_token`).
+    pub hash: Vec<u8>,
+}
+
 /// Whoever the session cookie belongs to, guests included.
 async fn session_user(parts: &Parts) -> Result<Option<User>, ApiError> {
+    Ok(session(parts).await?.map(|(user, _)| user))
+}
+
+/// Whoever the session cookie belongs to, guests included, and the
+/// cookie's hash.
+async fn session(parts: &Parts) -> Result<Option<(User, Vec<u8>)>, ApiError> {
     let state = parts.extensions.get::<AppState>().ok_or_else(|| {
         tracing::error!("AppState extension missing; is the route behind backend::router?");
         ApiError::internal()
@@ -98,7 +113,8 @@ async fn session_user(parts: &Parts) -> Result<Option<User>, ApiError> {
         return Ok(None);
     };
 
-    let mut user = db::sessions::find_user(&state.db, &hash_token(token.value())).await?;
+    let hash = hash_token(token.value());
+    let mut user = db::sessions::find_user(&state.db, &hash).await?;
     if let (Some(user), Some(domain)) = (&mut user, &state.admin_domain)
         && domain.grants(user)
     {
@@ -106,7 +122,7 @@ async fn session_user(parts: &Parts) -> Result<Option<User>, ApiError> {
         user.is_superuser = true;
         tracing::info!(user_id = %user.id, "made an admin by email domain");
     }
-    Ok(user)
+    Ok(user.map(|user| (user, hash)))
 }
 
 // Generic over the state because server functions extract with Dioxus's own
@@ -125,6 +141,17 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         MaybeUser::from_request_parts(parts, state).await?.0.map(CurrentUser).ok_or_else(ApiError::unauthorized)
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for CurrentSession {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        match session(parts).await? {
+            Some((user, hash)) if !user.is_guest => Ok(CurrentSession { user, hash }),
+            _ => Err(ApiError::unauthorized()),
+        }
     }
 }
 

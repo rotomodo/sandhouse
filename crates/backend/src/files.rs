@@ -56,6 +56,7 @@ use crate::{
     db,
     error::ApiError,
     images::{self, Fit, ImageError},
+    routes,
 };
 
 /// How long a signed upload, read or delete the app makes itself lasts:
@@ -83,24 +84,13 @@ pub struct R2 {
 
 /// An object couldn't be stored, read or deleted. Logged where it's
 /// turned into an answer, as an internal error.
-#[derive(Debug)]
-pub struct StoreError(anyhow::Error);
-
-impl std::fmt::Display for StoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
-    }
-}
+#[derive(Debug, thiserror::Error)]
+#[error("{0:#}")]
+pub struct StoreError(#[from] anyhow::Error);
 
 impl From<sqlx::Error> for StoreError {
     fn from(err: sqlx::Error) -> Self {
         Self(err.into())
-    }
-}
-
-impl From<anyhow::Error> for StoreError {
-    fn from(err: anyhow::Error) -> Self {
-        Self(err)
     }
 }
 
@@ -263,6 +253,24 @@ impl FileStore {
         }
     }
 
+    /// Keeps `data` as the object `key`, then makes `record`, the database
+    /// write that points to it; if that fails, the object goes again, so
+    /// none is left that no row knows of.
+    pub async fn put_then<T, E: From<StoreError>>(
+        &self,
+        key: &str,
+        content_type: &str,
+        data: Vec<u8>,
+        record: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        self.put(key, content_type, data).await?;
+        let recorded = record.await;
+        if recorded.is_err() {
+            self.discard(key).await;
+        }
+        recorded
+    }
+
     /// Deletes the objects whose rows went at least `grace` ago and that
     /// nothing can bring back (`db::stored_objects::gone_due`), from
     /// Postgres and from R2; those still in use just leave the queue. One
@@ -325,20 +333,9 @@ fn bytes(data: Vec<u8>, how: &Serve<'_>) -> Result<Response, ApiError> {
     } else {
         format!("{}, no-cache", how.access.cache())
     };
-    let mut response = (
-        [
-            (header::CONTENT_TYPE, header_value(how.content_type)?),
-            (header::CACHE_CONTROL, header_value(&cache)?),
-            (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
-            // Opened on its own, it can't run anything as the site.
-            (
-                header::CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"),
-            ),
-        ],
-        data,
-    )
-        .into_response();
+    let response = routes::file_response(data, header_value(how.content_type)?, header_value(&cache)?);
+    let mut response =
+        routes::with_header(response, header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(routes::SANDBOXED));
     if let Some(disposition) = how.disposition {
         response.headers_mut().insert(header::CONTENT_DISPOSITION, header_value(disposition)?);
     }
@@ -533,11 +530,13 @@ fn with_extension(name: &str, extension: &str) -> String {
     format!("{stem}.{extension}")
 }
 
-/// The `Content-Disposition` a file is served with: shown in place if it's
-/// a picture, else downloaded, under its name either way.
-pub fn disposition(name: &str, is_image: bool) -> String {
-    let kind = if is_image { "inline" } else { "attachment" };
-    // A plain ASCII fallback, and the real name for browsers that read it.
+/// The `Content-Disposition` a file is served with: shown in place if
+/// `inline` (a picture), else downloaded, under its name either way. Every
+/// file the app answers with a name goes through here (RFC 6266).
+pub fn disposition(name: &str, inline: bool) -> String {
+    let kind = if inline { "inline" } else { "attachment" };
+    // A plain ASCII fallback, and the real name (`filename*`) for browsers
+    // that read it.
     let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '_' }).collect();
     let ascii = ascii.replace(['"', '\\'], "_");
     let mut encoded = String::new();

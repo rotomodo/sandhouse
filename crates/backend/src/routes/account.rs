@@ -16,7 +16,7 @@ use crate::{
     auth::session::CurrentUser,
     db::{self, account::Avatar},
     error::ApiError,
-    files::{self, Access, Serve, keys},
+    files::{Access, keys},
     images::{self, Fit, ImageError},
     state::AppState,
 };
@@ -52,11 +52,8 @@ async fn upload(State(state): State<AppState>, user: CurrentUser, mut form: Mult
     };
     let bytes = image.data.len();
     let avatar = Avatar { content_type: image.content_type.to_owned(), object_key: keys::avatar(user.0.id) };
-    state.files.put(&avatar.object_key, &avatar.content_type, image.data).await?;
-    if let Err(err) = db::account::save_avatar(&state.db, user.0.id, &avatar).await {
-        state.files.discard(&avatar.object_key).await;
-        return Err(err.into());
-    }
+    let record = async { db::account::save_avatar(&state.db, user.0.id, &avatar).await.map_err(ApiError::from) };
+    state.files.put_then(&avatar.object_key, &avatar.content_type, image.data, record).await?;
     tracing::info!(user_id = %user.0.id, bytes, "avatar uploaded");
 
     Ok(back_to_account(AvatarNotice::Saved))
@@ -85,11 +82,5 @@ async fn serve(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Re
 
     // Each upload gets a new `?v=` in the URL, so any version can be cached
     // for good.
-    let how = Serve {
-        content_type: files::picture_type(&avatar.content_type),
-        disposition: None,
-        access: Access::Public,
-        same_object: true,
-    };
-    state.files.serve(&avatar.object_key, &how).await
+    super::uploads::serve_picture(&state, &avatar.object_key, &avatar.content_type, Access::Public).await
 }

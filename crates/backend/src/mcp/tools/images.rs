@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{Ctx, Tool, ToolResult, board_id, number_schema, object, refused, uuid};
+use super::{Ctx, Effect, Tool, ToolResult, board_id, number_schema, object, refused, uuid};
 use crate::{actions, db::spaces::Holder};
 use models::post::POST_IMAGE_MAX_BYTES;
 
@@ -21,8 +21,7 @@ pub(super) const TOOLS: &[Tool] = &[Tool {
     description: "Uploads a picture (JPEG, PNG, WebP or GIF, base64) for a page (also wiki pages and study notes), a work item's description, a deck's cards or a presentation's slides: give exactly one of page_id, work_item, deck_id or presentation_id. \
 It's redrawn (at most 1600 pixels a side, no metadata) and only the board's members can see it. Returns its address and Markdown (`![alt](/api/card-images/…)`) to put where it should show: \
 edit_file or write_file for a page, a card's front or back, or a slide's text; update_work_item for a description.",
-    writes: true,
-    destructive: false,
+    effect: Effect::Write,
     schema: || {
         object(
             json!({

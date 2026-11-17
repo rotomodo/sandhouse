@@ -73,8 +73,7 @@ pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
 /// anything else is turned away.
 #[post("/api/boards/{id}/place", user: BoardUser, state: Extension<AppState>)]
 pub async fn record_place(id: Uuid, path: String) -> Result<(), HttpError> {
-    let path =
-        (state.site.board_place)(id, &path).ok_or_else(|| bad_request("not a place in this board".to_owned()))?;
+    let path = (state.site.board_place)(id, &path).ok_or_else(|| bad_request("not a place in this board"))?;
     db::boards::place(&state.db, id, user.0.id, &path).await.or_internal()
 }
 
@@ -284,7 +283,7 @@ pub async fn delete_custom_role(id: Uuid, role: Uuid) -> Result<(), HttpError> {
 fn role_written(written: db::boards::RoleWrite) -> Result<Uuid, HttpError> {
     match written {
         db::boards::RoleWrite::Done(id) => Ok(id),
-        db::boards::RoleWrite::NameTaken => Err(bad_request("the board has a role by that name already".into())),
+        db::boards::RoleWrite::NameTaken => Err(bad_request("the board has a role by that name already")),
         db::boards::RoleWrite::NotFound => Err(HttpError::new(StatusCode::NOT_FOUND, "no such role on this board")),
     }
 }
@@ -335,14 +334,8 @@ pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Res
         content_type: image.content_type.to_owned(),
         object_key: backend::files::keys::board_image(id, kind),
     };
-    state.files.put(&stored.object_key, &stored.content_type, image.data).await?;
-    let url = match db::boards::save_image(&state.db, id, kind, &stored).await {
-        Ok(url) => url,
-        Err(err) => {
-            state.files.discard(&stored.object_key).await;
-            return Err(backend::error::internal(err));
-        }
-    };
+    let record = async { db::boards::save_image(&state.db, id, kind, &stored).await.or_internal() };
+    let url = state.files.put_then(&stored.object_key, &stored.content_type, image.data, record).await?;
     tracing::info!(board = %id, kind = kind.slug(), bytes, "board picture uploaded");
     Ok(url)
 }

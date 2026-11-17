@@ -247,23 +247,19 @@ async fn board_history(db: PgPool, files: Arc<FileStore>) {
 /// next time.
 async fn stored_files(db: PgPool, files: Arc<FileStore>) {
     loop {
-        match db::channel_files::prune_unsent(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "deleted channel files never sent"),
-            Err(err) => tracing::warn!("deleting channel files never sent: {err}"),
-        }
+        report(
+            "deleted channel files never sent",
+            "deleting channel files never sent",
+            db::channel_files::prune_unsent(&db).await,
+        );
         if let Some(r2) = files.r2() {
-            match move_to_r2(&db, r2).await {
-                Ok(0) => {}
-                Ok(count) => tracing::info!(count, "moved files from Postgres to R2"),
-                Err(err) => tracing::warn!("moving files from Postgres to R2: {err:#}"),
-            }
+            report("moved files from Postgres to R2", "moving files from Postgres to R2", move_to_r2(&db, r2).await);
         }
-        match files.clear_gone(Duration::from_secs(60 * 60)).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "deleted files nothing uses any more"),
-            Err(err) => tracing::warn!("deleting files nothing uses any more: {err}"),
-        }
+        report(
+            "deleted files nothing uses any more",
+            "deleting files nothing uses any more",
+            files.clear_gone(Duration::from_secs(60 * 60)).await,
+        );
         tokio::time::sleep(Duration::from_secs(10 * 60)).await;
     }
 }
@@ -298,25 +294,13 @@ async fn move_to_r2(db: &PgPool, r2: &R2) -> sqlx::Result<u64> {
 /// `db::meetings::send_reminders`).
 async fn every_minute(db: PgPool) {
     for minute in 0u64.. {
-        match db::meetings::send_reminders(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "sent meeting reminders"),
-            Err(err) => tracing::warn!("sending meeting reminders: {err}"),
-        }
+        report("sent meeting reminders", "sending meeting reminders", db::meetings::send_reminders(&db).await);
         // Space documents' edit logs, into their snapshots
         // (db::space_docs).
-        match db::space_docs::fold(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "folded space documents' edits"),
-            Err(err) => tracing::warn!("folding space documents' edits: {err}"),
-        }
+        report("folded space documents' edits", "folding space documents' edits", db::space_docs::fold(&db).await);
         // Whatever the embedding queue's triggers missed (embed::worker).
         if minute % 5 == 0 {
-            match embed::worker::sweep(&db).await {
-                Ok(0) => {}
-                Ok(count) => tracing::info!(count, "queued stale vectors"),
-                Err(err) => tracing::warn!("sweeping for stale vectors: {err:#}"),
-            }
+            report("queued stale vectors", "sweeping for stale vectors", embed::worker::sweep(&db).await);
         }
         if minute % 60 == 0 {
             if let Err(err) = db::meetings::prune(&db).await {
@@ -341,26 +325,28 @@ async fn every_day(db: PgPool) {
             Ok(count) => tracing::info!(count, "grouped boards for the new space menu"),
             Err(err) => tracing::warn!("grouping boards for the new space menu: {err}"),
         }
-        match db::space_order::prune_activity(&db, space_order::ACTIVE_DAYS).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "pruned old space activity"),
-            Err(err) => tracing::warn!("pruning space activity: {err}"),
-        }
-        match db::events::prune(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "pruned old events"),
-            Err(err) => tracing::warn!("pruning events: {err}"),
-        }
-        match db::oauth::prune(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "pruned old OAuth rows"),
-            Err(err) => tracing::warn!("pruning OAuth rows: {err}"),
-        }
-        match db::guests::sweep(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "deleted expired guests"),
-            Err(err) => tracing::warn!("deleting expired guests: {err}"),
-        }
+        report(
+            "pruned old space activity",
+            "pruning space activity",
+            db::space_order::prune_activity(&db, space_order::ACTIVE_DAYS).await,
+        );
+        report("pruned old events", "pruning events", db::events::prune(&db).await);
+        report("pruned old OAuth rows", "pruning OAuth rows", db::oauth::prune(&db).await);
+        report("deleted expired guests", "deleting expired guests", db::guests::sweep(&db).await);
         tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+    }
+}
+
+/// Logs how a job's step went: how many it `did`, if any; what it was
+/// `doing` if it failed. Not even a failure stops the jobs.
+fn report<N, E>(did: &str, doing: &str, result: Result<N, E>)
+where
+    N: Default + PartialEq + tracing::field::Value,
+    E: std::fmt::Display,
+{
+    match result {
+        Ok(count) if count == N::default() => {}
+        Ok(count) => tracing::info!(count, "{did}"),
+        Err(err) => tracing::warn!("{doing}: {err:#}"),
     }
 }

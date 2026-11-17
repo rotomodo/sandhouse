@@ -8,7 +8,7 @@ use serde_json::json;
 /// Server functions' error helpers, in Dioxus's `HttpError`; see
 /// `server_fns`.
 #[cfg(feature = "dioxus")]
-pub use crate::server_fns::{Found, OrInternal, bad_request, internal};
+pub use crate::server_fns::{Found, OrInternal, bad_request, internal, server_error};
 
 /// An error a handler can return with `?`. Answers `{"error": message}`;
 /// internal details go to the log, never the response.

@@ -19,7 +19,7 @@ use axum::{
     Router,
     extract::{Path, Query, State},
     http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::get,
 };
 use uuid::Uuid;
@@ -29,7 +29,8 @@ use crate::{
     auth::session::BoardUser,
     db::latex::Stored,
     error::ApiError,
-    files::{Access, Serve},
+    files::{self, Access, Serve},
+    routes::{SANDBOXED, file_response, with_header},
     state::AppState,
 };
 
@@ -64,10 +65,12 @@ async fn raw(
     let stored = actions::latex::read_stored(&actor, board, doc, path).await.map_err(refused)?;
     let name = path.rsplit('/').next().unwrap_or(path);
     match stored {
-        Stored::Text(text) => Ok(file(text.into_bytes(), "text/plain; charset=utf-8", &download_name(name))),
+        Stored::Text(text) => {
+            Ok(file(text.into_bytes(), "text/plain; charset=utf-8", &files::disposition(name, false)))
+        }
         Stored::Object { key, .. } => {
             let (kind, inline) = shown_as(name);
-            let disposition = if inline { "inline".to_owned() } else { download_name(name) };
+            let disposition = if inline { "inline".to_owned() } else { files::disposition(name, false) };
             // The same path can be written over, so it's checked each time.
             let how = Serve {
                 content_type: kind,
@@ -93,36 +96,15 @@ fn shown_as(name: &str) -> (&'static str, bool) {
     }
 }
 
-/// `Content-Disposition` for saving a file as `name`.
-fn download_name(name: &str) -> String {
-    let ascii: String =
-        name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
-    format!("attachment; filename=\"{ascii}\"")
-}
-
 fn file(bytes: Vec<u8>, kind: &'static str, disposition: &str) -> Response {
     let disposition = HeaderValue::from_str(disposition).unwrap_or_else(|_| HeaderValue::from_static("attachment"));
-    let headers = [
-        (header::CONTENT_TYPE, HeaderValue::from_static(kind)),
-        (header::CONTENT_DISPOSITION, disposition),
-        (header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache")),
-        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
-        // Opened on its own, it can't run anything as the site.
-        (
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"),
-        ),
-    ];
-    (headers, bytes).into_response()
+    let response = file_response(bytes, HeaderValue::from_static(kind), HeaderValue::from_static("private, no-cache"));
+    let response = with_header(response, header::CONTENT_DISPOSITION, disposition);
+    with_header(response, header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(SANDBOXED))
 }
 
 fn refused(err: ActionError) -> ApiError {
-    match err {
-        ActionError::NotFound(_) | ActionError::BadRequest(_) => ApiError::new(StatusCode::NOT_FOUND, "no such file"),
-        ActionError::Forbidden(_) => ApiError::new(StatusCode::FORBIDDEN, "you can't see this document"),
-        ActionError::TooMany(_) => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many requests; try again later"),
-        ActionError::Internal(err) => err.into(),
-    }
+    super::refused(err, "no such file", "you can't see this document")
 }
 
 #[cfg(test)]
@@ -135,6 +117,5 @@ mod tests {
         assert_eq!(shown_as("plot.pdf"), ("application/pdf", true));
         assert_eq!(shown_as("logo.svg"), ("application/octet-stream", false));
         assert_eq!(shown_as("x.html"), ("application/octet-stream", false));
-        assert_eq!(download_name("a \"b\".svg"), "attachment; filename=\"a__b_.svg\"");
     }
 }

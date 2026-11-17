@@ -38,12 +38,14 @@ ort.workspace = true
 pgvector.workspace = true
 rand.workspace = true
 rusty-s3.workspace = true
+schemars.workspace = true
 jiff.workspace = true
 zstd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
 time.workspace = true
 tokenizers.workspace = true
 # net and io-util: /isalive pings Redis and TCP ports (routes::isalive).

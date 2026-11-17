@@ -268,7 +268,7 @@ pub async fn compile(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
         LatexError::NotSetUp => invalid("compiling isn't set up on this server (LATEX_URL)".into()),
         // Said as it is, not as an "internal error": it's usually the
         // service still starting (its first start downloads the TeX files).
-        LatexError::Failed(why) => {
+        why => {
             tracing::warn!(doc = %doc, "LaTeX service failed: {why}");
             invalid("the LaTeX service didn't answer; it may still be starting, so try again in a minute".into())
         }
@@ -337,7 +337,7 @@ pub async fn find_refs(actor: &Actor<'_>, board: Uuid, space: Uuid, query: &str)
     }
     actor.state.citations.find(query).await.map_err(|err| match err {
         CitationError::NotFound => ActionError::NotFound("nothing found by that DOI or arXiv id".into()),
-        CitationError::Failed(why) => {
+        why => {
             tracing::warn!("reference lookup failed: {why}");
             invalid("couldn't reach the reference services just now; try again in a moment".into())
         }

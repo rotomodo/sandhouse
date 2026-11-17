@@ -21,6 +21,7 @@ pub mod images;
 pub mod jobs;
 pub mod latex;
 pub mod link_icons;
+pub mod locks;
 pub mod mail;
 pub mod mcp;
 pub mod migrate;
@@ -33,6 +34,7 @@ pub mod routes;
 pub mod seed;
 #[cfg(feature = "dioxus")]
 mod server_fns;
+pub mod service;
 pub mod space_order;
 pub mod state;
 pub mod voice;

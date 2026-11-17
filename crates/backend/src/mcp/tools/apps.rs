@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Ctx, Tool, ToolResult, board_id, live_space, object, space_id};
+use super::{Ctx, Effect, Tool, ToolResult, board_id, live_space, object, space_id};
 use crate::{
     actions::{self, Need},
     db::{self, spaces::Holder},
@@ -22,8 +22,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(get_app),
         title: "Read a custom app",
         description: "The HTML of an app space's custom app (empty if nobody has written it yet), with how to write one.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(json!({ "board_id": board_id(), "space_id": space_id("The app space.") }), &["board_id", "space_id"])
         },
@@ -33,8 +32,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(set_app),
         title: "Write a custom app",
         description: APP_GUIDE,
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -51,8 +49,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(get_app_data),
         title: "Read a custom app's data",
         description: "What an app space's app keeps (through sandhouse.set): each key with its JSON value, by key, optionally only keys starting with a prefix.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(
                 json!({
@@ -69,8 +66,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(set_app_data),
         title: "Write a custom app's data",
         description: "Keeps a JSON value under a key in what an app space's app keeps (what the app reads with sandhouse.get), in place of what was there. The app sees it the next time it reads.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -88,8 +84,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(delete_app_data),
         title: "Delete a custom app's data",
         description: "Forgets what an app space's app keeps under a key, if anything.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(
                 json!({

@@ -34,7 +34,7 @@ use models::{
     pdf::{EquationBox, MAX_EQUATIONS_PDF, SetEquations},
 };
 
-use crate::state::AppState;
+use crate::{locks::MutexExt, state::AppState};
 
 /// Past this many, the rest of a page's are set by the service.
 const MAX_EQUATIONS: usize = 300;
@@ -97,7 +97,7 @@ pub async fn set(state: &AppState, page: Uuid, body: &str) -> Option<SetEquation
         }
     };
     let set = Arc::new(document.read(&result)?);
-    let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut cache = CACHE.locked();
     if cache.len() == CACHED {
         cache.pop_front();
     }
@@ -107,7 +107,7 @@ pub async fn set(state: &AppState, page: Uuid, body: &str) -> Option<SetEquation
 }
 
 fn cached(key: &[u8; 32]) -> Option<Arc<SetEquations>> {
-    let cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let cache = CACHE.locked();
     cache.iter().find(|(seen, _)| seen == key).map(|(_, set)| set.clone())
 }
 

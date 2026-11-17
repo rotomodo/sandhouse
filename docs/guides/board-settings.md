@@ -37,7 +37,7 @@ the board switcher, lists and posts):
   kind, replaced in place (a new object each time; see
   [Uploaded files](file-storage.md)). Uploads go through `backend::images`
   like avatars (a 256px square; a background at most 1920px). They're served
-  at `/api/board-images/<board>/<kind>?v=<ms>` (`routes/board_images.rs`),
+  at `/api/board-images/<board>/<kind>?v=<ms>` (`routes/uploads.rs`),
   `v` being when it was uploaded, so the response is cached for good and a
   new upload gets a new URL. Uploading a background picture makes it the
   background; taking it down makes a board showing it plain.

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Ctx, Tool, ToolResult, board_id, number_schema, object, refused, uuid, work_items::item_json};
+use super::{Ctx, Effect, Tool, ToolResult, board_id, number_schema, object, refused, uuid, work_items::item_json};
 use crate::{actions, db};
 use models::work_item::{Checklist, SubItem};
 
@@ -21,8 +21,7 @@ pub(super) const TOOLS: &[Tool] = &[
         title: "Add sub-items to a work item",
         description: "Adds sub-items (checklist steps) to the end of one of a work item's checklists, in the order given, unticked: the one titled `checklist` (made if there's none by that title), or its last (made, \"Checklist\", if it has none). \
 Use it to break a work item into steps. A work item holds at most 100.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -51,8 +50,7 @@ Use it to break a work item into steps. A work item holds at most 100.",
         run: handler!(update_subitem),
         title: "Tick or rename a sub-item",
         description: "Marks a sub-item done or not done, renames it, or both. Its id is in get_work_item's `checklists`.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -72,8 +70,7 @@ Use it to break a work item into steps. A work item holds at most 100.",
         title: "Reorder a sub-item, or move it to another work item",
         description: "With `to`, moves a sub-item to the end of another work item's last checklist (any todo board on the same board), ticked or not as it was. \
 Without `to`, reorders it within its own work item: just before sub-item `before` (which may be in another of its checklists), or last in its own checklist if that's left out.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -92,8 +89,7 @@ Without `to`, reorders it within its own work item: just before sub-item `before
         run: handler!(promote_subitem),
         title: "Make a sub-item a work item",
         description: "Makes a sub-item a work item of its own: added to the same todo board with its title (Todo, or Done if it was ticked), in the same cycle as the work item it was on, and taken off that one's checklist. Returns the new work item.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "number": number_schema(), "subitem_id": subitem_id() }),
@@ -106,8 +102,7 @@ Without `to`, reorders it within its own work item: just before sub-item `before
         run: handler!(delete_subitem),
         title: "Delete a sub-item",
         description: "Deletes a sub-item from a work item. It doesn't go to the trash: it's gone.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "number": number_schema(), "subitem_id": subitem_id() }),

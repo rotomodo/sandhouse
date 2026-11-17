@@ -15,7 +15,7 @@ use axum::{
     Router,
     extract::{Path, State},
     http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::get,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -23,11 +23,13 @@ use futures_util::{StreamExt, stream};
 use uuid::Uuid;
 
 use crate::{
-    actions::{ActionError, Actor, Need},
+    actions::{Actor, Need},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
     error::ApiError,
+    files,
     pdf::PdfError,
+    routes::{file_response, with_header},
     state::AppState,
 };
 use models::{
@@ -48,7 +50,10 @@ async fn board_page(
     user: BoardUser,
     Path((board, page)): Path<(Uuid, Uuid)>,
 ) -> Result<Response, ApiError> {
-    Actor::checking(&state, user.0.id).within(board, Holder::Page(page), Need::Read).await.map_err(refused)?;
+    Actor::checking(&state, user.0.id)
+        .within(board, Holder::Page(page), Need::Read)
+        .await
+        .map_err(|err| super::refused(err, "no such page", "you can't see this page"))?;
     let page = db::pages::find(&state.db, board, page).await?.ok_or_else(no_such_page)?;
     let wiki_links = match db::spaces::find(&state.db, board, page.space_id).await? {
         Some((space, _)) if space.kind.reads_as_wiki() => {
@@ -176,20 +181,16 @@ async fn pdf(
     };
     let pdf = state.pdf.render(&request).await.map_err(|err| match err {
         PdfError::NotSetUp => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "PDF export isn't set up on this server"),
-        PdfError::Failed(err) => {
+        err => {
             tracing::error!(page = %page.id, %err, "PDF export failed");
             ApiError::new(StatusCode::BAD_GATEWAY, "couldn't make the PDF; try again in a moment")
         }
     })?;
     let disposition = HeaderValue::from_str(&attachment(&title)).map_err(|_| ApiError::internal())?;
-    let headers = [
-        (header::CONTENT_TYPE, HeaderValue::from_static("application/pdf")),
-        (header::CONTENT_DISPOSITION, disposition),
-        // It's someone's page, as of now.
-        (header::CACHE_CONTROL, HeaderValue::from_static("private, no-store")),
-        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
-    ];
-    Ok((headers, pdf).into_response())
+    // It's someone's page, as of now.
+    let cache = HeaderValue::from_static("private, no-store");
+    let response = file_response(pdf, HeaderValue::from_static("application/pdf"), cache);
+    Ok(with_header(response, header::CONTENT_DISPOSITION, disposition))
 }
 
 /// When it was last edited, as a date: the same wherever it's opened.
@@ -199,16 +200,6 @@ fn day(page: &Page) -> String {
 
 fn no_such_page() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "no such page")
-}
-
-/// A failed access check, as the page itself would answer it.
-fn refused(err: ActionError) -> ApiError {
-    match err {
-        ActionError::NotFound(_) | ActionError::BadRequest(_) => no_such_page(),
-        ActionError::Forbidden(_) => ApiError::new(StatusCode::FORBIDDEN, "you can't see this page"),
-        ActionError::TooMany(_) => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many requests; try again later"),
-        ActionError::Internal(err) => err.into(),
-    }
 }
 
 /// `Content-Disposition` for a download named after the page: plain ASCII
@@ -228,16 +219,7 @@ pub(super) fn attachment(title: &str) -> String {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = name.chars().take(Page::MAX_TITLE).collect();
     let name = if name.is_empty() { "Untitled".to_owned() } else { name };
-    let ascii: String = name.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect();
-    let mut encoded = String::new();
-    for byte in format!("{name}.pdf").bytes() {
-        if byte.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&byte) {
-            encoded.push(byte as char);
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    format!("attachment; filename=\"{ascii}.pdf\"; filename*=UTF-8''{encoded}")
+    files::disposition(&format!("{name}.pdf"), false)
 }
 
 #[cfg(test)]

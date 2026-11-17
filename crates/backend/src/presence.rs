@@ -9,13 +9,13 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Mutex, PoisonError},
+    sync::Mutex,
     time::Duration,
 };
 
 use uuid::Uuid;
 
-use crate::{db, state::AppState};
+use crate::{db, locks::MutexExt, state::AppState};
 
 /// How often a connection's open boards are noted again: well inside
 /// `models::board::ACTIVE_TIMEOUT_SECS`, with a ping's wait on top.
@@ -50,7 +50,7 @@ pub async fn moved(state: &AppState, user: Uuid, before: &HashSet<Uuid>, now: &H
         return;
     }
     let gone: Vec<Uuid> = {
-        let mut open = state.presence.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut open = state.presence.open.locked();
         for board in &opened {
             *open.entry((user, *board)).or_default() += 1;
         }

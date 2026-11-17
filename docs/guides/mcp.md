@@ -360,9 +360,13 @@ the picture limit plus base64's third (`mcp::router`).
    sets the order `tools/list` gives): a snake_case name, its handler
    (`run: handler!(the_fn)`, which parses the arguments into the fn's
    `Deserialize` struct), a title, a description written for the model
-   (what it does, what ids it takes and where they come from), `writes`,
-   `destructive`, and its JSON Schema (`object(...)`, with every required
-   field among the properties; a unit test checks).
+   (what it does, what ids it takes and where they come from), its
+   `effect` (`Effect::Read`, `Write`, or `Destructive` for trashing and
+   deleting), and its JSON Schema: `schema_of::<Args>` for its arguments'
+   struct, which derives `JsonSchema` beside `Deserialize`, each field's
+   doc comment its description (`slugs::<T>` for a field that takes a
+   slug). Older tools still write theirs by hand with `object(...)`, with
+   every required field among the properties; a unit test checks.
 2. The handler. One that changes something the app also changes calls
    the same action as the app's server function (`actions::work_items::change`
    and so on; see [Actions](actions.md)), with `&ctx.actor`, after its

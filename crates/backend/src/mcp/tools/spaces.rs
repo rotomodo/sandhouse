@@ -2,13 +2,14 @@
 //! members, searching it, and adding, renaming, reordering, sharing and
 //! trashing spaces; and the board's trash, of every kind.
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    BoardArgs, Ctx, Tool, ToolResult, board_id, by, enum_schema, live_space, members_named, object, one_of, refused,
-    space_id,
+    BoardArgs, Ctx, Effect, Tool, ToolResult, board_id, by, live_space, members_named, object, one_of, refused,
+    schema_of, slugs, space_id,
 };
 use crate::{
     actions::{self, Need},
@@ -26,8 +27,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(list_boards, no_args),
         title: "List boards",
         description: "The boards this token can reach, with your role on each, whether MCP is on there, and what you may do through it (and if not, why).",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({}), &[]),
     },
     Tool {
@@ -35,8 +35,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(get_board),
         title: "Get a board",
         description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, slides, custom apps, LaTeX) with their ids, and its members.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
     },
     Tool {
@@ -44,53 +43,24 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(search),
         title: "Search a board",
         description: "Finds pages (in pages spaces, wikis and study notes) and work items whose title or text contains the words given, ignoring case.",
-        writes: false,
-        destructive: false,
-        schema: || {
-            object(
-                json!({ "board_id": board_id(), "query": { "type": "string", "minLength": 1, "description": "Text to look for." } }),
-                &["board_id", "query"],
-            )
-        },
+        effect: Effect::Read,
+        schema: schema_of::<SearchArgs>,
     },
     Tool {
         name: "create_space",
         run: handler!(create_space),
         title: "Add a space",
         description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" (documentation with a Home page), \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). A private one is only seen by you.",
-        writes: true,
-        destructive: false,
-        schema: || {
-            object(
-                json!({
-                    "board_id": board_id(),
-                    "kind": enum_schema::<SpaceKind>(),
-                    "title": { "type": "string", "maxLength": Space::MAX_TITLE },
-                    "emoji": { "type": "string", "description": "One emoji shown in place of the kind's icon." },
-                    "private": { "type": "boolean", "description": "Only you see it; any member can add one. Default false (shared with the board)." },
-                }),
-                &["board_id", "kind"],
-            )
-        },
+        effect: Effect::Write,
+        schema: schema_of::<CreateSpace>,
     },
     Tool {
         name: "update_space",
         run: handler!(update_space),
         title: "Rename a space",
         description: "Changes a space's title, its emoji (\"\" for the kind's own icon), or both. What's left out stays as it is.",
-        writes: true,
-        destructive: false,
-        schema: || {
-            object(
-                json!({
-                    "board_id": board_id(),
-                    "space_id": space_id("The space."),
-                    "title": { "type": "string", "minLength": 1, "maxLength": Space::MAX_TITLE },
-                    "emoji": { "type": "string", "description": "One emoji, or \"\" for the kind's icon." },
-                }),
-                &["board_id", "space_id"],
-            )
-        },
+        effect: Effect::Write,
+        schema: schema_of::<UpdateSpace>,
     },
     Tool {
         name: "set_space_visibility",
@@ -99,8 +69,7 @@ pub(super) const TOOLS: &[Tool] = &[
         description: "Changes who sees a space: `private` (only whoever added it; only they can make it so), `members` (only the board members named in `members`, by username, and you), `board` (everyone on the board) or `public` (anyone with the link: wiki, diagram, slides and study spaces only). \
 Choosing members takes the Manage spaces permission unless you added the space; the whole board takes Manage spaces; public, and leaving public, take Publish spaces. \
 Links to what's in it from texts that can then no longer see it say \"no longer visible\" to their readers.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -122,26 +91,15 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         run: handler!(move_space),
         title: "Reorder a space",
         description: "Moves a space in the board's list of spaces: just before another space, or last if `before` is left out.",
-        writes: true,
-        destructive: false,
-        schema: || {
-            object(
-                json!({
-                    "board_id": board_id(),
-                    "space_id": space_id("The space to move."),
-                    "before": space_id("The space to put it just before; left out, it goes last."),
-                }),
-                &["board_id", "space_id"],
-            )
-        },
+        effect: Effect::Write,
+        schema: schema_of::<MoveSpace>,
     },
     Tool {
         name: "trash_space",
         run: handler!(trash_space),
         title: "Move a space to the trash",
         description: "Moves a space, with everything in it (pages, work items, decks, diagrams, presentations, its app), to the board's trash, where members can restore it.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(json!({ "board_id": board_id(), "space_id": space_id("The space.") }), &["board_id", "space_id"])
         },
@@ -151,8 +109,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         run: handler!(restore_space),
         title: "Restore a space from the trash",
         description: "Takes a space, with what went into the trash with it, out of the board's trash.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "space_id": space_id("The space, in the trash.") }),
@@ -167,8 +124,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations, LaTeX documents, folders and whole spaces, most recently trashed first. \
 Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back. \
 A file also says its space, what it's in (`parent_id`, `parent_title`: a quiz's deck, say) and how many files went in with it (`inside`).",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
     },
 ];
@@ -208,11 +164,15 @@ async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
 async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     let access = ctx.board(args.board_id, Need::Read).await?;
     let db = &ctx.state.db;
-    let Some(board) = db::boards::find(db, Some(ctx.user()), args.board_id).await? else {
+    let (board, spaces, settings) = tokio::try_join!(
+        db::boards::find(db, Some(ctx.user()), args.board_id),
+        db::spaces::list(db, args.board_id, ctx.user()),
+        db::boards::settings(db, args.board_id),
+    )?;
+    let Some(board) = board else {
         return refused("no such board");
     };
-    let spaces = db::spaces::list(db, args.board_id, ctx.user()).await?;
-    let members = db::boards::settings(db, args.board_id).await?.map(|settings| settings.members).unwrap_or_default();
+    let members = settings.map(|settings| settings.members).unwrap_or_default();
     Ok(json!({
         "id": board.id,
         "name": board.name,
@@ -235,12 +195,17 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct CreateSpace {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    #[schemars(schema_with = "slugs::<SpaceKind>")]
     kind: String,
+    #[schemars(length(max = Space::MAX_TITLE))]
     title: Option<String>,
+    /// One emoji shown in place of the kind's icon.
     emoji: Option<String>,
+    /// Only you see it; any member can add one. Default false (shared with the board).
     #[serde(default)]
     private: bool,
 }
@@ -264,9 +229,12 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SearchArgs {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    /// Text to look for.
+    #[schemars(length(min = 1))]
     query: String,
 }
 
@@ -277,8 +245,10 @@ async fn search(ctx: &Ctx<'_>, args: SearchArgs) -> ToolResult {
         return refused("search for something");
     }
     let db = &ctx.state.db;
-    let pages = db::pages::search(db, args.board_id, ctx.user(), query, 25).await?;
-    let items = db::work_items::search(db, args.board_id, ctx.user(), query, 25).await?;
+    let (pages, items) = tokio::try_join!(
+        db::pages::search(db, args.board_id, ctx.user(), query, 25),
+        db::work_items::search(db, args.board_id, ctx.user(), query, 25),
+    )?;
     Ok(json!({
         "pages": pages.iter().map(|page| json!({
             "id": page.id,
@@ -306,11 +276,15 @@ fn space_json(ctx: &Ctx<'_>, space: &Space) -> Value {
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct UpdateSpace {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    /// The space. Space ids come from get_board.
     space_id: Uuid,
+    #[schemars(length(min = 1, max = Space::MAX_TITLE))]
     title: Option<String>,
+    /// One emoji, or "" for the kind's icon.
     emoji: Option<String>,
 }
 
@@ -355,10 +329,13 @@ async fn set_space_visibility(ctx: &Ctx<'_>, args: SetSpaceVisibility) -> ToolRe
     Ok(space_json(ctx, &space))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct MoveSpace {
+    /// The board's id, from list_boards.
     board_id: Uuid,
+    /// The space to move. Space ids come from get_board.
     space_id: Uuid,
+    /// The space to put it just before; left out, it goes last. Space ids come from get_board.
     before: Option<Uuid>,
 }
 
@@ -397,9 +374,15 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     let db = &ctx.state.db;
     let user = ctx.user();
 
+    let (docs, items, spaces) = tokio::try_join!(
+        db::space_docs::trashed(db, board, user),
+        db::work_items::trashed(db, board, user),
+        db::spaces::trashed(db, board, user),
+    )?;
+
     // (when, entry), sorted newest first below.
     let mut trash = Vec::new();
-    for doc in db::space_docs::trashed(db, board, user).await? {
+    for doc in docs {
         let mut entry = json!({
             "kind": doc.kind.name(),
             "id": doc.id,
@@ -417,7 +400,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
         }
         trash.push((doc.trashed_at, entry));
     }
-    for item in db::work_items::trashed(db, board, user).await? {
+    for item in items {
         trash.push((
             item.trashed_at,
             json!({
@@ -432,7 +415,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
             }),
         ));
     }
-    for space in db::spaces::trashed(db, board, user).await? {
+    for space in spaces {
         trash.push((
             space.trashed_at,
             json!({

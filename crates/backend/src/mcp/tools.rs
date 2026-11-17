@@ -19,6 +19,7 @@
 //! `TOOLS`, joined by `GROUPS`.
 
 use futures_util::future::BoxFuture;
+use schemars::{JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -123,18 +124,34 @@ struct Tool {
     run: Handler,
     title: &'static str,
     description: &'static str,
-    /// Whether it changes anything (left out for read-only tokens).
-    writes: bool,
-    /// Whether what it changes is hard to take back (it trashes or deletes).
-    destructive: bool,
+    effect: Effect,
     schema: fn() -> Value,
+}
+
+/// What a tool does to the board.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    /// Only reads.
+    Read,
+    /// Changes something (left out for read-only tokens).
+    Write,
+    /// Changes something in a way that's hard to take back: it trashes or
+    /// deletes.
+    Destructive,
+}
+
+impl Effect {
+    /// Whether it changes anything.
+    fn writes(self) -> bool {
+        self != Effect::Read
+    }
 }
 
 /// The tools a token can use: all, or for a read-only one, those that only
 /// read.
 pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
     all_tools()
-        .filter(|tool| !tool.writes || bearer.access == TokenAccess::Write)
+        .filter(|tool| !tool.effect.writes() || bearer.access == TokenAccess::Write)
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -143,9 +160,9 @@ pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
                 "inputSchema": (tool.schema)(),
                 "annotations": {
                     "title": tool.title,
-                    "readOnlyHint": !tool.writes,
-                    "destructiveHint": tool.destructive,
-                    "idempotentHint": !tool.writes,
+                    "readOnlyHint": !tool.effect.writes(),
+                    "destructiveHint": tool.effect == Effect::Destructive,
+                    "idempotentHint": !tool.effect.writes(),
                     "openWorldHint": false,
                 },
             })
@@ -165,14 +182,14 @@ pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> R
         Some(args) => args.clone(),
     };
     let ctx = Ctx { state, bearer, actor: Actor::mcp(state, bearer) };
-    let result = if tool.writes && bearer.access != TokenAccess::Write {
+    let result = if tool.effect.writes() && bearer.access != TokenAccess::Write {
         refused("this token is read only; make one that can write on your SandHouse account page")
     } else {
         (tool.run)(&ctx, &args).await
     };
     match result {
         Ok(data) => {
-            if tool.writes {
+            if tool.effect.writes() {
                 let token = bearer.token_id.map_or_else(|| "browser session (WebMCP)".to_owned(), |id| id.to_string());
                 tracing::info!(tool = name, user = %bearer.user_id, %token, "MCP change");
             }
@@ -294,6 +311,35 @@ fn by(user: &Option<PublicUser>) -> Option<String> {
 
 // --- Schemas ------------------------------------------------------------------
 
+/// The input schema of a tool whose arguments are `T`, made from its type
+/// (`#[derive(JsonSchema)]`, each field's doc comment its description): an
+/// object, every subschema inline (no `$ref`s, which some clients don't
+/// follow), its `required` fields listed even when there are none, and no
+/// other properties. The way new tools' schemas are written; the rest are
+/// still `object(...)`.
+fn schema_of<T: JsonSchema>() -> Value {
+    let generator = SchemaSettings::draft2020_12()
+        .with(|settings| {
+            settings.inline_subschemas = true;
+            settings.meta_schema = None;
+        })
+        .into_generator();
+    let mut schema = generator.into_root_schema_for::<T>().to_value();
+    if let Some(root) = schema.as_object_mut() {
+        // The type's name, which says nothing to an assistant.
+        root.remove("title");
+        root.entry("required").or_insert_with(|| json!([]));
+        root.insert("additionalProperties".into(), Value::Bool(false));
+    }
+    schema
+}
+
+/// For `#[schemars(schema_with = "slugs::<T>")]` on a field that takes one
+/// of `T`'s slugs as a string (`enum_schema`).
+fn slugs<T: Slugged>(_: &mut SchemaGenerator) -> Schema {
+    Schema::try_from(enum_schema::<T>()).unwrap_or_default()
+}
+
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
@@ -361,6 +407,31 @@ mod tests {
                 assert!(schema["properties"].get(required.as_str().unwrap()).is_some(), "{}: {required}", tool.name);
             }
         }
+    }
+
+    #[test]
+    fn schemas_made_from_types_are_plain_objects() {
+        #[derive(Deserialize, JsonSchema)]
+        #[allow(dead_code)]
+        struct Args {
+            /// The board's id, from list_boards.
+            board_id: Uuid,
+            #[schemars(schema_with = "slugs::<SpaceKind>")]
+            kind: String,
+            note: Option<String>,
+        }
+        let schema = schema_of::<Args>();
+        assert_eq!(schema["type"], "object");
+        let mut required: Vec<&str> =
+            schema["required"].as_array().unwrap().iter().map(|field| field.as_str().unwrap()).collect();
+        required.sort();
+        assert_eq!(required, ["board_id", "kind"]);
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["board_id"]["format"], "uuid");
+        assert_eq!(schema["properties"]["board_id"]["description"], "The board's id, from list_boards.");
+        assert_eq!(schema["properties"]["kind"]["enum"], enum_schema::<SpaceKind>()["enum"]);
+        assert!(schema.get("$schema").is_none() && schema.get("title").is_none());
+        assert!(!schema.to_string().contains("$ref"));
     }
 
     #[test]

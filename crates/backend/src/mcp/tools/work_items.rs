@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Ctx, Tool, ToolError, ToolResult, board_id, by, enum_schema, members_named, number_schema, object, one_of, refused,
-    space_id, spaces_of, subitems,
+    Ctx, Effect, Tool, ToolError, ToolResult, board_id, by, enum_schema, members_named, number_schema, object, one_of,
+    refused, space_id, spaces_of, subitems,
 };
 use crate::{
     actions::{self, Need},
@@ -28,8 +28,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(list_work_items),
         title: "List work items",
         description: "Work items on a board's todo boards (or one of them): number, title, state, priority, assignee, due date, and how many sub-items are done. Done and cancelled ones only if asked.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(
                 json!({
@@ -47,8 +46,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(get_work_item),
         title: "Get a work item",
         description: "A work item in full, with its Markdown description, its labels, its checklists (each with its sub-items and their ids) and its comments, by its number (#12 is 12).",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id(), "number": number_schema() }), &["board_id", "number"]),
     },
     Tool {
@@ -56,8 +54,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(create_work_item),
         title: "Add a work item",
         description: "Adds a work item to a todo board (the board's first, unless space_id says). Assign it by username; the assignee must be on the board. Labels are by name, from list_labels.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(work_item_fields(true), &["board_id", "title"]),
     },
     Tool {
@@ -65,8 +62,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(update_work_item),
         title: "Change a work item",
         description: "Changes any of a work item's title, description, state, priority, assignee (a username, or \"\" for nobody), due date (YYYY-MM-DD, or \"\" for none) and labels (all of them, by name; [] for none).",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(work_item_fields(false), &["board_id", "number"]),
     },
     Tool {
@@ -74,8 +70,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(trash_work_item),
         title: "Move a work item to the trash",
         description: "Moves a work item to the board's trash, where members can restore it.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || object(json!({ "board_id": board_id(), "number": number_schema() }), &["board_id", "number"]),
     },
     Tool {
@@ -84,8 +79,7 @@ pub(super) const TOOLS: &[Tool] = &[
         title: "Move a work item",
         description: "Moves a work item on its todo board: into another state's column, and to a place in it, just before another work item (by number), or last there if `before` is left out. \
 Leave out `state` to reorder it within its column. To only change its state (putting it on top of the new column), update_work_item does that too.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -103,8 +97,7 @@ Leave out `state` to reorder it within its column. To only change its state (put
         run: handler!(restore_work_item),
         title: "Restore a work item from the trash",
         description: "Takes a work item out of the board's trash, back onto its todo board, on top of its state's column.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(json!({ "board_id": board_id(), "number": number_schema() }), &["board_id", "number"]),
     },
     Tool {
@@ -112,8 +105,7 @@ Leave out `state` to reorder it within its column. To only change its state (put
         run: handler!(list_labels),
         title: "List labels",
         description: "The labels on a board's todo boards (or one of them), by name, with their colors. Each todo board has its own; a work item carries any of its own todo board's.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(json!({ "board_id": board_id(), "space_id": space_id("Only this todo board.") }), &["board_id"])
         },
@@ -123,8 +115,7 @@ Leave out `state` to reorder it within its column. To only change its state (put
         run: handler!(create_label),
         title: "Add a label",
         description: "Adds a label to a todo board (the board's first, unless space_id says). Names are unique on a todo board, whatever their case. Put it on work items with update_work_item's `labels`.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -142,8 +133,7 @@ Leave out `state` to reorder it within its column. To only change its state (put
         run: handler!(add_work_item_comment),
         title: "Comment on a work item",
         description: "Adds a comment (Markdown) to a work item, as you. Whoever it @mentions by username, and whoever the item is assigned to, hear of it in their inbox.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({

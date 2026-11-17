@@ -14,16 +14,14 @@ use models::{
 #[cfg(feature = "server")]
 use axum::Extension;
 #[cfg(feature = "server")]
-use axum_extra::extract::CookieJar;
-#[cfg(feature = "server")]
 use backend::{
     auth::{
         apple, password,
-        session::{self, CurrentUser, MaybeUser, SESSION_COOKIE},
+        session::{CurrentSession, CurrentUser, MaybeUser},
         verification,
     },
     db,
-    error::{OrInternal, bad_request},
+    error::{OrInternal, bad_request, server_error},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -114,7 +112,7 @@ pub async fn save_profile(username: Option<String>, profile: Option<ProfileInput
 /// gets a verification link.
 #[post("/api/auth/email", user: CurrentUser, state: Extension<AppState>)]
 pub async fn change_email(email: String, current_password: Option<String>) -> Result<User, HttpError> {
-    let email = auth::clean_email(&email).map_err(|err| bad_request(err.message().into()))?;
+    let email = auth::clean_email(&email).map_err(|err| bad_request(err.message()))?;
     confirm_password(&state, user.0.id, current_password).await?;
 
     let updated = db::users::set_email(&state.db, user.0.id, email).await.or_internal()?;
@@ -134,7 +132,7 @@ pub async fn change_email(email: String, current_password: Option<String>) -> Re
 pub async fn resend_verification() -> Result<(), HttpError> {
     let user = user.0;
     if user.email_verified {
-        return Err(bad_request("your email is already confirmed".into()));
+        return Err(bad_request("your email is already confirmed"));
     }
     let recent =
         db::email_verifications::sent_within(&state.db, user.id, verification::RESEND_SECONDS).await.or_internal()?;
@@ -149,22 +147,23 @@ pub async fn resend_verification() -> Result<(), HttpError> {
 
 /// Change your password, or set one on an account that signs in with Google
 /// only. Signs out every other device.
-#[post("/api/auth/password", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
+#[post("/api/auth/password", session: CurrentSession, state: Extension<AppState>)]
 pub async fn change_password(current_password: Option<String>, new_password: String) -> Result<(), HttpError> {
-    auth::check_password(&new_password).map_err(|err| bad_request(err.message().into()))?;
-    confirm_password(&state, user.0.id, current_password).await?;
+    auth::check_password(&new_password).map_err(|err| bad_request(err.message()))?;
+    let user_id = session.user.id;
+    confirm_password(&state, user_id, current_password).await?;
 
-    let hash = password::hash(new_password).await.map_err(|_| internal())?;
-    db::passwords::set(&state.db, user.0.id, &hash).await.or_internal()?;
-    sign_out_others(&state, user.0.id, &jar).await?;
-    tracing::info!(user_id = %user.0.id, "changed password");
+    let hash = password::hash(new_password).await.map_err(|_| server_error())?;
+    db::passwords::set(&state.db, user_id, &hash).await.or_internal()?;
+    sign_out_others(&state, &session).await?;
+    tracing::info!(%user_id, "changed password");
     Ok(())
 }
 
 /// Ends every session but this one. Returns how many it ended.
-#[post("/api/auth/sessions/others", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
+#[post("/api/auth/sessions/others", session: CurrentSession, state: Extension<AppState>)]
 pub async fn sign_out_other_devices() -> Result<u64, HttpError> {
-    sign_out_others(&state, user.0.id, &jar).await
+    sign_out_others(&state, &session).await
 }
 
 /// How recently an account without a password must have signed in to
@@ -184,21 +183,17 @@ pub const DELETE_SIGN_IN_MINUTES: i32 = 10;
 ///
 /// The session cookie isn't cleared here, but its session is gone with the
 /// account, so it no longer signs anyone in.
-#[post("/api/auth/account/delete", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
+#[post("/api/auth/account/delete", session: CurrentSession, state: Extension<AppState>)]
 pub async fn delete_account(confirm_email: String, current_password: Option<String>) -> Result<(), HttpError> {
-    let user = user.0;
+    let user = &session.user;
     if !user.is_email(&confirm_email) {
-        return Err(bad_request("type your account's email to confirm".into()));
+        return Err(bad_request("type your account's email to confirm"));
     }
 
     if db::account::has_password(&state.db, user.id).await.or_internal()? {
         confirm_password(&state, user.id, current_password).await?;
     } else {
-        // CurrentUser already found this cookie's session, so it's there.
-        let token = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned()).unwrap_or_default();
-        let recent = db::sessions::is_recent(&state.db, &session::hash_token(&token), DELETE_SIGN_IN_MINUTES)
-            .await
-            .or_internal()?;
+        let recent = db::sessions::is_recent(&state.db, &session.hash, DELETE_SIGN_IN_MINUTES).await.or_internal()?;
         if !recent {
             return Err(HttpError::new(
                 StatusCode::FORBIDDEN,
@@ -237,11 +232,6 @@ fn revoke_apple(state: &AppState, user_id: uuid::Uuid, tokens: Vec<db::identitie
     });
 }
 
-#[cfg(feature = "server")]
-fn internal() -> HttpError {
-    HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
-}
-
 /// Ok when the account has no password, or `current` is it.
 #[cfg(feature = "server")]
 async fn confirm_password(state: &AppState, user_id: uuid::Uuid, current: Option<String>) -> Result<(), HttpError> {
@@ -253,7 +243,7 @@ async fn confirm_password(state: &AppState, user_id: uuid::Uuid, current: Option
     if current.chars().count() > auth::PASSWORD_MAX_CHARS {
         return Err(wrong());
     }
-    if password::verify(current, Some(hash)).await.map_err(|_| internal())? {
+    if password::verify(current, Some(hash)).await.map_err(|_| server_error())? {
         Ok(())
     } else {
         tracing::info!(%user_id, "wrong current password on an account change");
@@ -262,8 +252,6 @@ async fn confirm_password(state: &AppState, user_id: uuid::Uuid, current: Option
 }
 
 #[cfg(feature = "server")]
-async fn sign_out_others(state: &AppState, user_id: uuid::Uuid, jar: &CookieJar) -> Result<u64, HttpError> {
-    // CurrentUser already found this cookie's session, so it's there.
-    let token = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned()).unwrap_or_default();
-    db::sessions::delete_others(&state.db, user_id, &session::hash_token(&token)).await.or_internal()
+async fn sign_out_others(state: &AppState, session: &CurrentSession) -> Result<u64, HttpError> {
+    db::sessions::delete_others(&state.db, session.user.id, &session.hash).await.or_internal()
 }

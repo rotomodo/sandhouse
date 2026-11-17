@@ -9,7 +9,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BoardArgs, Ctx, Tool, ToolError, ToolResult, board_id, by, enum_schema, object, one_of, refused, uuid};
+use super::{
+    BoardArgs, Ctx, Effect, Tool, ToolError, ToolResult, board_id, by, enum_schema, object, one_of, refused, uuid,
+};
 use crate::{
     actions::{self, Need},
     db,
@@ -26,8 +28,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(list_meetings),
         title: "List upcoming meetings",
         description: "A board's meetings on now and coming up, soonest first, with their times in UTC.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
     },
     Tool {
@@ -37,8 +38,7 @@ pub(super) const TOOLS: &[Tool] = &[
         description: "Schedules a meeting on a board, once or repeating weekly or every two weeks, optionally in one of the board's voice channels, and tells the board's members. \
 Meetings are for the whole board; there's no invite list. Give starts_at as RFC 3339 with its offset (2026-11-03T15:00:00-05:00) and the IANA time zone it's set in (America/New_York): \
 repeats keep their wall-clock time there when the clocks change. Needs a role that may schedule meetings.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(meeting_fields(true), &["board_id", "title", "starts_at", "time_zone"]),
     },
     Tool {
@@ -47,8 +47,7 @@ repeats keep their wall-clock time there when the clocks change. Needs a role th
         title: "Change a meeting",
         description: "Changes any of a meeting's title, notes, start (moving every time it happens), length, time zone, repeat, end of repeats (\"\" for none) and voice channel (\"\" for none); \
 what's left out stays. meeting_id comes from list_meetings. To call off one time of a series use skip_meeting; to stop it repeating, stop_meeting. Needs a role that may schedule meetings.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(meeting_fields(false), &["board_id", "meeting_id"]),
     },
     Tool {
@@ -56,8 +55,7 @@ what's left out stays. meeting_id comes from list_meetings. To call off one time
         run: handler!(skip_meeting),
         title: "Skip one time of a meeting",
         description: "Calls off one time of a repeating meeting, keeping the rest. starts_at is that time's start, as list_meetings gives it. Needs a role that may schedule meetings.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "meeting_id": meeting_id(), "starts_at": time("When the time to skip starts, from list_meetings.") }),
@@ -71,8 +69,7 @@ what's left out stays. meeting_id comes from list_meetings. To call off one time
         title: "Stop a meeting repeating",
         description: "Ends a repeating meeting after one of its times: that one still happens, none after it do. last_starts_at is that time's start, as list_meetings gives it. \
 To call the whole meeting off, use cancel_meeting. Needs a role that may schedule meetings.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "meeting_id": meeting_id(), "last_starts_at": time("When the last time to keep starts, from list_meetings.") }),
@@ -85,8 +82,7 @@ To call the whole meeting off, use cancel_meeting. Needs a role that may schedul
         run: handler!(cancel_meeting),
         title: "Cancel a meeting",
         description: "Cancels a meeting, every time it happens, with everyone's answers: one you scheduled, or anyone's if your role may delete things. This can't be undone.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || object(json!({ "board_id": board_id(), "meeting_id": meeting_id() }), &["board_id", "meeting_id"]),
     },
     Tool {
@@ -95,8 +91,7 @@ To call the whole meeting off, use cancel_meeting. Needs a role that may schedul
         title: "Say whether you're going",
         description: "Says whether you're going to one time of a meeting (going, maybe or not_going), or takes your answer back (none). starts_at is that time's start, as list_meetings gives it; \
 times that are over, or skipped, can't be answered.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
