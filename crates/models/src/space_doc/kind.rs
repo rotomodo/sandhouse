@@ -168,6 +168,16 @@ pub fn object_uuid(id: &str) -> Uuid {
     Uuid::parse_str(id).unwrap_or_else(|_| Uuid::new_v5(&NAMES, id.as_bytes()))
 }
 
+/// `object_uuid` as text, for an object written with `id`: from its own id
+/// if it has one, or else from `fallback` (its place, say), so one written
+/// without an id gets the same one each time its file is written.
+pub fn stable_id(id: &str, fallback: impl FnOnce() -> String) -> String {
+    match id.trim() {
+        "" => object_uuid(fallback().trim()).to_string(),
+        id => object_uuid(id).to_string(),
+    }
+}
+
 /// Gives every list item that has no id one (`new_id`): an assistant
 /// adding a card needn't make one up.
 pub fn fill_ids(shape: &Shape, value: &mut Value) {

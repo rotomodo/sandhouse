@@ -852,13 +852,11 @@ impl crate::space_doc::Kind for WorkItemKind {
             for (i, list) in body.checklists.iter_mut().enumerate() {
                 trim_in_place(&mut list.title);
                 filled(&list.title, Checklist::MAX_TITLE, "a checklist's title")?;
-                let name = if list.id.trim().is_empty() { format!("checklist {i}") } else { list.id.clone() };
-                list.id = object_uuid(name.trim()).to_string();
+                list.id = stable_id(&list.id, || format!("checklist {i}"));
                 for (j, item) in list.items.iter_mut().enumerate() {
                     trim_in_place(&mut item.title);
                     filled(&item.title, SubItem::MAX_TITLE, "a sub-item's title")?;
-                    let name = if item.id.trim().is_empty() { format!("item {i} {j}") } else { item.id.clone() };
-                    item.id = object_uuid(name.trim()).to_string();
+                    item.id = stable_id(&item.id, || format!("item {i} {j}"));
                 }
             }
             for id in body
