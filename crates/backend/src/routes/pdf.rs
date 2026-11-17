@@ -9,6 +9,8 @@
 //!
 //! Plain routes rather than server functions, since they answer a file.
 
+use std::collections::HashMap;
+
 use axum::{
     Router,
     extract::{Path, State},
@@ -112,17 +114,19 @@ async fn item_links(state: &AppState, page: &Page, public: bool) -> Result<Vec<P
 /// PDF service can't fetch them itself. One that can't be read, or past
 /// the limits, shows as its name.
 async fn uploads(state: &AppState, body: &str, viewer: Option<Uuid>) -> Vec<PdfUpload> {
-    let ids = study::card_images_in(body);
-    let found: Vec<(Uuid, Vec<u8>)> = stream::iter(ids.into_iter().take(MAX_UPLOADS))
-        .map(|id| async move {
-            let key = match db::study::card_image(&state.db, id, viewer).await {
-                Ok(Some((_, key))) => key,
-                Ok(None) => return None,
-                Err(err) => {
-                    tracing::warn!(%id, %err, "couldn't look up a picture for a PDF");
-                    return None;
-                }
-            };
+    let ids: Vec<Uuid> = study::card_images_in(body).into_iter().take(MAX_UPLOADS).collect();
+    // Which they may see, and where each is, in one query.
+    let mut objects: HashMap<Uuid, String> = match db::study::card_image_objects(&state.db, &ids, viewer).await {
+        Ok(objects) => objects.into_iter().collect(),
+        Err(err) => {
+            tracing::warn!(%err, "couldn't look up the pictures for a PDF");
+            HashMap::new()
+        }
+    };
+    // In the order the page shows them.
+    let shown: Vec<(Uuid, String)> = ids.into_iter().filter_map(|id| Some((id, objects.remove(&id)?))).collect();
+    let found: Vec<(Uuid, Vec<u8>)> = stream::iter(shown)
+        .map(|(id, key)| async move {
             match state.files.get(&key).await {
                 Ok(data) => data.map(|data| (id, data)),
                 Err(err) => {

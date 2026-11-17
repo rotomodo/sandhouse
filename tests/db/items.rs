@@ -438,11 +438,23 @@ async fn pictures_in_public_things_show_to_anyone(pool: PgPool) {
     assert!(study::card_image(&pool, shown, Some(fred.id)).await.unwrap().is_some());
     assert!(study::card_image(&pool, shown, Some(ray.id)).await.unwrap().is_none());
     assert!(study::card_image(&pool, shown, None).await.unwrap().is_none());
+    // All at once, the same.
+    let both = [shown, unused, Uuid::new_v4()];
+    let ids = |found: Vec<(Uuid, String)>| {
+        let mut ids: Vec<Uuid> = found.into_iter().map(|(id, _)| id).collect();
+        ids.sort();
+        ids
+    };
+    let mut members = vec![shown, unused];
+    members.sort();
+    assert_eq!(ids(study::card_image_objects(&pool, &both, Some(fred.id)).await.unwrap()), members);
+    assert!(study::card_image_objects(&pool, &both, Some(ray.id)).await.unwrap().is_empty());
     // Public: the picture on a card shows to anyone; one on nothing doesn't.
     assert!(spaces::set_public(&pool, board, words, true).await.unwrap());
     assert!(study::card_image(&pool, shown, None).await.unwrap().is_some());
     assert!(study::card_image(&pool, shown, Some(ray.id)).await.unwrap().is_some());
     assert!(study::card_image(&pool, unused, None).await.unwrap().is_none());
+    assert_eq!(ids(study::card_image_objects(&pool, &both, None).await.unwrap()), [shown]);
 }
 
 #[sqlx::test]
