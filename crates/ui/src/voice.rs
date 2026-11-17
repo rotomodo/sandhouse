@@ -329,9 +329,10 @@ pub(crate) fn use_voice_provider() -> VoiceState {
     let notice = use_signal(|| None::<String>);
     let label = use_signal(String::new);
     let session = use_hook(Uuid::new_v4);
-    let commands = use_coroutine(move |rx: UnboundedReceiver<Command>| {
-        let signals = Signals { current, changed, call, notice, session, label };
-        run_calls(signals, rx)
+    // First polled after this render, by when the state below is
+    // provided.
+    let commands = use_coroutine(move |rx: UnboundedReceiver<Command>| async move {
+        run_calls(consume_context::<VoiceState>(), rx).await
     });
     let provided = use_context_provider(|| VoiceState {
         current,
@@ -376,19 +377,7 @@ pub(crate) fn use_voice() -> VoiceState {
 const MOVED: &str = "You're connected on another device now.";
 const GONE: &str = "You're no longer in this call.";
 
-/// The voice state's signals, for the coroutine, which starts before the
-/// state itself exists.
-#[derive(Clone, Copy)]
-struct Signals {
-    current: Signal<Option<VoiceConnection>>,
-    changed: Signal<u64>,
-    call: Signal<Call>,
-    notice: Signal<Option<String>>,
-    session: Uuid,
-    label: Signal<String>,
-}
-
-impl Signals {
+impl VoiceState {
     /// Out of the call for `why`, and out of the channel too, if this is
     /// still the app or tab in it.
     fn end(mut self, why: String) {
@@ -462,7 +451,7 @@ fn stop_engine() {
 
 /// The call coroutine: one call at a time, until you leave or join another.
 /// The engine's eval lasts as long as it does.
-async fn run_calls(state: Signals, mut rx: UnboundedReceiver<Command>) {
+async fn run_calls(state: VoiceState, mut rx: UnboundedReceiver<Command>) {
     let mut engine = None;
     let mut next = None;
     loop {
@@ -498,7 +487,7 @@ enum Ran {
 /// Runs the call in `conn`'s channel, connecting again if it drops, until
 /// you leave or join another channel (that one).
 async fn run_call(
-    state: Signals,
+    state: VoiceState,
     mut engine: document::Eval,
     conn: VoiceConnection,
     ticket: VoiceTicket,
@@ -592,7 +581,7 @@ async fn run_call(
 /// often. `Some` once there's no more trying: you left, joined another
 /// channel, or the server said no.
 async fn reconnect(
-    state: Signals,
+    state: VoiceState,
     engine: document::Eval,
     conn: &VoiceConnection,
     tries: &mut u32,
@@ -651,7 +640,7 @@ async fn reconnect(
 }
 
 /// Tells the engine whether you're muted, deafened and sharing.
-fn sync(state: Signals, engine: document::Eval) {
+fn sync(state: VoiceState, engine: document::Eval) {
     let (deafened, sharing) = {
         let call = state.call.peek();
         (call.deafened, call.sharing)
