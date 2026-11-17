@@ -64,13 +64,7 @@ pub async fn compile(config: &Config, request: &CompileRequest) -> anyhow::Resul
                 status: CompileStatus::Invalid,
                 pdf: None,
                 synctex: None,
-                diagnostics: vec![Diagnostic {
-                    severity: Severity::Error,
-                    file: None,
-                    line: None,
-                    message: why,
-                    details: String::new(),
-                }],
+                diagnostics: vec![error(why)],
                 log: String::new(),
                 output: String::new(),
                 took_ms: 0,
@@ -119,8 +113,27 @@ async fn run(
     cache_writable: bool,
 ) -> anyhow::Result<CompileResult> {
     let job = tempfile::Builder::new().prefix("job-").tempdir_in(&config.work).context("making the job's folder")?;
-    let src = job.path().join("src");
-    let out = job.path().join("out");
+    let result = run_in(config, project, options, cache_writable, job.path()).await;
+    // Deleting it (up to `LATEX_FILE_MB` of output) blocks: not on a
+    // runtime thread.
+    match tokio::task::spawn_blocking(move || job.close()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => tracing::warn!(%err, "couldn't delete a job's folder"),
+        Err(err) => tracing::warn!(%err, "deleting a job's folder panicked"),
+    }
+    result
+}
+
+/// The compile itself, in `job`'s folder.
+async fn run_in(
+    config: &Config,
+    project: &Project,
+    options: Options,
+    cache_writable: bool,
+    job: &Path,
+) -> anyhow::Result<CompileResult> {
+    let src = job.join("src");
+    let out = job.join("out");
     tokio::fs::create_dir(&src).await?;
     tokio::fs::create_dir(&out).await?;
     project.write(&src).await.context("writing the document's files")?;
