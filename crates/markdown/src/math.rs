@@ -17,14 +17,14 @@
 
 use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, mathml::push_mathml};
 
-use super::escape;
+use models::web::html_escape;
 
 /// `tex` for a page: its MathML (`to_mathml`), in a `span.md-math` that
 /// carries the LaTeX for KaTeX to set again in the browser (`md-math-block`
 /// for one on its own).
 pub fn to_html(tex: &str, display: bool) -> String {
     let class = if display { "md-math md-math-block" } else { "md-math" };
-    format!(r#"<span class="{class}" data-tex="{}">{}</span>"#, escape(tex), to_mathml(tex, display))
+    format!(r#"<span class="{class}" data-tex="{}">{}</span>"#, html_escape(tex), to_mathml(tex, display))
 }
 
 /// `tex` as MathML, inline or as a block of its own (`display`).
@@ -42,7 +42,7 @@ pub fn to_mathml(tex: &str, display: bool) -> String {
         return clean(&raw.replace("&amp;nbsp;", "&#160;"));
     }
     let class = if display { "math-error math-error-block" } else { "math-error" };
-    format!(r#"<code class="{class}" title="This equation doesn't read as LaTeX">{}</code>"#, escape(tex))
+    format!(r#"<code class="{class}" title="This equation doesn't read as LaTeX">{}</code>"#, html_escape(tex))
 }
 
 /// The MathML elements kept; any other tag becomes text.

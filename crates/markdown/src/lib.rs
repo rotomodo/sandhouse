@@ -51,6 +51,7 @@ use models::{
     channel::{bare_urls, mentions_in},
     item::{ItemRef, MAX_EMBEDS},
     user::{link_domain, link_icon_url},
+    web::{html_escape, is_link_scheme, scheme},
     wiki::{self, Piece},
 };
 
@@ -206,7 +207,7 @@ fn push_chat_text<'a>(out: &mut Vec<Event<'a>>, text: String, plain: bool, peopl
         push_mentions(out, &text[from..range.start], people);
         let url = &text[range.clone()];
         let shown = url.split_once("://").map_or(url, |(_, rest)| rest);
-        out.push(Event::InlineHtml(format!("{}{}</a>", web_link_open(url, glyph), escape(shown)).into()));
+        out.push(Event::InlineHtml(format!("{}{}</a>", web_link_open(url, glyph), html_escape(shown)).into()));
         from = range.end;
     }
     push_mentions(out, &text[from..], people);
@@ -225,7 +226,7 @@ fn push_mentions<'a>(out: &mut Vec<Event<'a>>, text: &str, people: Mentionable<'
         }
         let mine = people.me.is_some_and(|me| me.eq_ignore_ascii_case(name));
         let class = if mine { "mention mention-me" } else { "mention" };
-        out.push(Event::InlineHtml(format!(r#"<span class="{class}">@{}</span>"#, escape(known)).into()));
+        out.push(Event::InlineHtml(format!(r#"<span class="{class}">@{}</span>"#, html_escape(known)).into()));
         from = range.end;
     }
     if from < text.len() {
@@ -239,8 +240,8 @@ fn web_link_open(url: &str, glyph: &str) -> String {
     let icon = link_domain(url).map_or_else(|| glyph.to_owned(), |domain| link_icon_url(&domain));
     format!(
         r#"<a class="chat-link" href="{}" target="_blank" rel="noopener noreferrer nofollow"><img class="link-icon" src="{}" alt="" width="14" height="14" loading="lazy">"#,
-        escape(url),
-        escape(&icon),
+        html_escape(url),
+        html_escape(&icon),
     )
 }
 
@@ -285,13 +286,16 @@ fn picture_names<'a>(events: impl Iterator<Item = Event<'a>>) -> Vec<Event<'a>> 
                 let words = models::files::picture_alt(words);
                 match size {
                     Some((width, height)) if !dest_url.is_empty() => {
-                        let title =
-                            if title.is_empty() { String::new() } else { format!(r#" title="{}""#, escape(&title)) };
+                        let title = if title.is_empty() {
+                            String::new()
+                        } else {
+                            format!(r#" title="{}""#, html_escape(&title))
+                        };
                         out.push(Event::InlineHtml(
                             format!(
                                 r#"<img src="{}" alt="{}"{title} width="{width}" height="{height}">"#,
-                                escape(&dest_url),
-                                escape(&words),
+                                html_escape(&dest_url),
+                                html_escape(&words),
                             )
                             .into(),
                         ));
@@ -399,7 +403,7 @@ fn item_links<'a>(events: impl IntoIterator<Item = Event<'a>>, items: Option<&It
             let found = items.map(|items| items.0.iter().find(|(linked, _)| *linked == item).map(|(_, target)| target));
             let (html, close, fallback) = match found {
                 Some(Some(Some((title, href)))) => {
-                    (format!(r#"<a class="item-link" href="{}">"#, escape(href)), "</a>", title.clone())
+                    (format!(r#"<a class="item-link" href="{}">"#, html_escape(href)), "</a>", title.clone())
                 }
                 Some(Some(None)) => (
                     format!(r#"<span class="item-gone" title="{NOT_VISIBLE_HINT}">"#),
@@ -497,8 +501,8 @@ fn push_linked(events: &mut Vec<Event<'_>>, text: String, links: &[(String, Stri
                     None => events.push(Event::InlineHtml(
                         format!(
                             r#"<span class="wiki-missing" title="No page is called &quot;{}&quot; yet">{}</span>"#,
-                            escape(target),
-                            escape(label)
+                            html_escape(target),
+                            html_escape(label)
                         )
                         .into(),
                     )),
@@ -506,22 +510,6 @@ fn push_linked(events: &mut Vec<Event<'_>>, text: String, links: &[(String, Stri
             }
         }
     }
-}
-
-/// `text`, safe inside HTML text or a quoted attribute.
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 /// One event, made safe to render: raw HTML as text, and unsafe link and
@@ -609,7 +597,7 @@ fn equation(tex: &str, display: bool) -> String {
 #[cfg(not(feature = "mathml"))]
 fn equation(tex: &str, display: bool) -> String {
     let class = if display { "md-math md-math-block" } else { "md-math" };
-    format!(r#"<span class="{class}" data-tex="{}">{}</span>"#, escape(tex), escape(tex))
+    format!(r#"<span class="{class}" data-tex="{}">{}</span>"#, html_escape(tex), html_escape(tex))
 }
 
 /// Web and mail links, and links within the site (`/…`, `#…`, relative);
@@ -617,7 +605,7 @@ fn equation(tex: &str, display: bool) -> String {
 fn safe_link(url: CowStr<'_>) -> CowStr<'_> {
     match scheme(&url) {
         None => url,
-        Some(scheme) if ["http", "https", "mailto"].contains(&scheme.as_str()) => url,
+        Some(scheme) if is_link_scheme(&scheme) => url,
         Some(_) => CowStr::Borrowed("#"),
     }
 }
@@ -636,19 +624,6 @@ fn safe_image(url: CowStr<'_>) -> CowStr<'_> {
 
 fn is_card_image(url: &str) -> bool {
     models::study::card_image_id(url).is_some()
-}
-
-/// The URL's scheme, lowercased, if it has one: what comes before a `:`
-/// that's ahead of any `/`, `?` or `#`. Browsers ignore whitespace and
-/// control characters in a scheme (`java\tscript:`), so those are skipped
-/// here too, and anything else odd counts as a scheme to refuse.
-fn scheme(url: &str) -> Option<String> {
-    let end = url.find([':', '/', '?', '#'])?;
-    if !url[end..].starts_with(':') {
-        return None;
-    }
-    let scheme: String = url[..end].chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
-    Some(scheme.to_ascii_lowercase())
 }
 
 /// `src`, a piece of a page's Markdown (an equation, a picture, a link to

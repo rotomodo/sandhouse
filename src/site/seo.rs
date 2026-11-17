@@ -15,11 +15,8 @@ use axum::{
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use uuid::Uuid;
 
-use models::{
-    blog::BlogPostInfo,
-    post::PostKind,
-};
 use backend::{blog, db, error::ApiError, features, state::AppState};
+use models::{blog::BlogPostInfo, post::PostKind, web::html_escape};
 use ui::{BLOG_DESCRIPTION, public_paths};
 
 /// Both change as boards and posts do, but needn't be fresh to the minute.
@@ -72,7 +69,7 @@ pub async fn blog_feed(State(state): State<AppState>) -> Response {
 /// each entry's overrides.
 fn atom(site: &str, posts: &[BlogPostInfo]) -> String {
     let stamp = |date: NaiveDate| midnight(date).format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let blog = escape(&format!("{site}{}", public_paths::blog()));
+    let blog = html_escape(&format!("{site}{}", public_paths::blog()));
     let updated = posts.iter().map(BlogPostInfo::changed).max().map(stamp).unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
     let mut out = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -85,18 +82,18 @@ fn atom(site: &str, posts: &[BlogPostInfo]) -> String {
   <updated>{updated}</updated>
   <author><name>SandHouse</name></author>
 "#,
-        escape(BLOG_DESCRIPTION),
-        escape(&format!("{site}/blog/feed.xml")),
+        html_escape(BLOG_DESCRIPTION),
+        html_escape(&format!("{site}/blog/feed.xml")),
     );
     for post in posts {
-        let url = escape(&format!("{site}{}", public_paths::blog_post(&post.slug)));
+        let url = html_escape(&format!("{site}{}", public_paths::blog_post(&post.slug)));
         out.push_str(&format!(
             "  <entry>\n    <title>{}</title>\n    <link href=\"{url}\"/>\n    <id>{url}</id>\n    <author><name>{}</name></author>\n    <published>{}</published>\n    <updated>{}</updated>\n    <summary>{}</summary>\n  </entry>\n",
-            escape(&post.title),
-            escape(&post.author),
+            html_escape(&post.title),
+            html_escape(&post.author),
             stamp(post.published),
             stamp(post.changed()),
-            escape(&post.description),
+            html_escape(&post.description),
         ));
     }
     out.push_str("</feed>\n");
@@ -165,7 +162,7 @@ fn sitemap_xml(site: &str, entries: &[(String, Option<DateTime<Utc>>)]) -> Strin
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 "#);
     for (path, changed) in entries {
-        out.push_str(&format!("  <url><loc>{}</loc>", escape(&format!("{site}{path}"))));
+        out.push_str(&format!("  <url><loc>{}</loc>", html_escape(&format!("{site}{path}"))));
         if let Some(changed) = changed {
             out.push_str(&format!("<lastmod>{}</lastmod>", changed.format("%Y-%m-%dT%H:%M:%SZ")));
         }
@@ -173,10 +170,6 @@ fn sitemap_xml(site: &str, entries: &[(String, Option<DateTime<Utc>>)]) -> Strin
     }
     out.push_str("</urlset>\n");
     out
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
 #[cfg(test)]

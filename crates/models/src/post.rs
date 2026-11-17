@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::safety::check_text;
 use crate::text::{Invalid, filled, trim_in_place};
+use crate::web::WebUrl;
 use uuid::Uuid;
 
 use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
@@ -209,10 +210,14 @@ impl Comment {
     }
 }
 
-/// Image and attachment links must at least be https.
+/// Image and attachment links must at least be whole https addresses.
 // TODO: once uploads go through R2, accept only URLs on our CDN.
 pub(crate) fn check_url(url: &str) -> Result<(), Invalid> {
-    if url.starts_with("https://") && url.len() <= 2048 { Ok(()) } else { Err("links must start with https://".into()) }
+    if url.len() <= 2048 && WebUrl::parse(url).is_some_and(|url| url.is_https()) {
+        Ok(())
+    } else {
+        Err("links must start with https://".into())
+    }
 }
 
 #[cfg(test)]
@@ -255,7 +260,14 @@ mod tests {
 
     #[test]
     fn rejects_other_image_urls() {
-        for url in ["/api/post-images/nope", "/api/users/x/avatar", "javascript:alert(1)", "http://x.test/a.png"] {
+        for url in [
+            "/api/post-images/nope",
+            "/api/users/x/avatar",
+            "javascript:alert(1)",
+            "http://x.test/a.png",
+            "https://x.test/a b.png",
+            "https://x.test/\"onerror=\"x",
+        ] {
             assert!(input(url).validate().is_err(), "{url}");
         }
     }

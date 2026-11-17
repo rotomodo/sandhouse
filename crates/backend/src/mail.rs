@@ -9,6 +9,7 @@ use lettre::{
     message::{Mailbox, MultiPart},
     transport::smtp::authentication::Credentials,
 };
+use models::web::html_escape;
 
 pub struct Mailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -138,7 +139,7 @@ fn html(text: &str) -> String {
 fn linkify(line: &str) -> String {
     line.split(' ')
         .map(|word| {
-            let escaped = escape(word);
+            let escaped = html_escape(word);
             if word.starts_with("https://") || word.starts_with("http://") {
                 format!("<a href=\"{escaped}\" style=\"color:#2563eb\">{escaped}</a>")
             } else {
@@ -147,21 +148,6 @@ fn linkify(line: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

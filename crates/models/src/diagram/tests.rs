@@ -396,6 +396,7 @@ fn links_and_sources_are_checked() {
         ("javascript:alert(1)", false),
         ("https://", false),
         ("ftp://x", false),
+        ("https://example.com/a b", false),
     ] {
         let doc = DiagramDoc { shapes: vec![Shape { link: Some(link.into()), ..rect(0.0, 0.0) }], edges: vec![] };
         assert_eq!(doc.validate().is_ok(), ok, "{link}");
@@ -412,6 +413,9 @@ fn links_and_sources_are_checked() {
     };
     assert!(picture("/api/board-files/abc").validate().is_ok());
     assert!(picture("javascript:x").validate().is_err());
+    assert!(picture("https://example.com/a.png").validate().is_ok());
+    assert!(picture("http://example.com/a.png").validate().is_err());
+    assert!(picture("https://example.com/a b.png").validate().is_err());
     // Only item links go to the database's list.
     let doc = DiagramDoc {
         shapes: vec![

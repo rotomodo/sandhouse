@@ -41,7 +41,10 @@ use tokio::{
 use sqlx::PgPool;
 
 use crate::{db, files::R2, jobs, mail::Mailer, state::AppState};
-use models::health::{Check, Level, Report};
+use models::{
+    health::{Check, Level, Report},
+    web::html_escape,
+};
 
 /// How long one check may take before it counts as down.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -345,13 +348,13 @@ fn page(report: &Report) -> String {
                     Level::Red => "red",
                 },
                 emoji = check.status,
-                name = escape(&check.name),
-                detail = escape(&check.detail),
+                name = html_escape(&check.name),
+                detail = html_escape(&check.detail),
                 ms = check.ms,
             )
         })
         .collect();
-    let instance = report.instance.as_deref().map(|name| format!(" · {}", escape(name))).unwrap_or_default();
+    let instance = report.instance.as_deref().map(|name| format!(" · {}", html_escape(name))).unwrap_or_default();
     format!(
         r#"<!DOCTYPE html>
 <html lang="en">
@@ -382,12 +385,8 @@ fn page(report: &Report) -> String {
 "#,
         emoji = report.status,
         at = report.checked_at.format("%Y-%m-%d %H:%M:%S"),
-        version = escape(&report.version),
+        version = html_escape(&report.version),
     )
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 #[cfg(test)]

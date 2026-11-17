@@ -122,12 +122,9 @@ pub enum Check {
 }
 
 impl Check {
+    /// The cell's checkbox, if it's one (`models::page::table_check`).
     pub fn of(cell: &str) -> Option<Check> {
-        match cell.trim() {
-            "[ ]" => Some(Check::Unchecked),
-            "[x]" | "[X]" => Some(Check::Checked),
-            _ => None,
-        }
+        models::page::table_check(cell).map(|ticked| if ticked { Check::Checked } else { Check::Unchecked })
     }
 
     pub fn text(self) -> &'static str {

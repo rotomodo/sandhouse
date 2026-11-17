@@ -29,6 +29,7 @@ use uuid::Uuid;
 use super::space_doc::{Field, Shape as DocShape};
 use super::{item::ItemRef, merge, slug::slug_enum};
 use crate::text::{Invalid, at_most};
+use crate::web::WebUrl;
 
 mod drawio;
 mod file;
@@ -881,12 +882,10 @@ pub fn check_link(link: &str) -> Result<(), Invalid> {
     }
 }
 
-/// `http://` or `https://` and something after it: never `javascript:` or
-/// the like, which a link would run.
+/// A whole `http://` or `https://` address (`WebUrl`): never `javascript:`
+/// or the like, which a link would run.
 pub fn is_web_address(link: &str) -> bool {
-    let lower = link.to_ascii_lowercase();
-    let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"));
-    rest.is_some_and(|rest| !rest.is_empty() && !link.chars().any(|c| c.is_whitespace() || c.is_control()))
+    WebUrl::parse(link).is_some()
 }
 
 /// A picture's address: one of the board's (`/api/…`), or a web address.
@@ -895,7 +894,11 @@ fn check_picture(src: &str) -> Result<(), Invalid> {
         return Err("a picture's address is too long".into());
     }
     let ours = src.starts_with("/api/") && !src.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"');
-    if ours || src.starts_with("https://") { Ok(()) } else { Err("a picture's address isn't one we can show".into()) }
+    if ours || WebUrl::parse(src).is_some_and(|url| url.is_https()) {
+        Ok(())
+    } else {
+        Err("a picture's address isn't one we can show".into())
+    }
 }
 
 /// Where someone else's pointer is on a diagram, for showing it.

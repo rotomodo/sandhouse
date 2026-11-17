@@ -62,6 +62,7 @@ use crate::{
 use models::{
     oauth::{SCOPE_READ, SCOPE_WRITE, scope_for},
     token::{NewToken, TokenAccess},
+    web::html_escape,
 };
 
 /// What an OAuth access token looks like: `sh_oat_` and 43 URL-safe
@@ -699,7 +700,7 @@ fn server_error() -> Response {
 /// A plain page saying why a sign-in stopped, for when there's nowhere safe
 /// to send the browser back to.
 fn error_page(message: &str) -> Response {
-    let message = escape_html(message);
+    let message = html_escape(message);
     let page = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>Couldn't connect the app · SandHouse</title>\
@@ -715,10 +716,6 @@ fn error_page(message: &str) -> Response {
         ),
     ];
     (StatusCode::BAD_REQUEST, headers, Html(page)).into_response()
-}
-
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 #[cfg(test)]

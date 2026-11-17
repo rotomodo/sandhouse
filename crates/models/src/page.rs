@@ -180,6 +180,17 @@ pub fn display_title(title: &str) -> &str {
     if title.is_empty() { "Untitled" } else { title }
 }
 
+/// A table cell that's just `[ ]` or `[x]` (or `[X]`) is a checkbox:
+/// whether it's ticked, the same in the editor's grid, rendered pages and
+/// PDFs (`markdown::table::Check`).
+pub fn table_check(cell: &str) -> Option<bool> {
+    match cell.trim() {
+        "[ ]" => Some(false),
+        "[x]" | "[X]" => Some(true),
+        _ => None,
+    }
+}
+
 /// A version of a page (`space_doc::VersionView`) as its history shows
 /// it.
 #[derive(Clone, Debug, PartialEq)]
