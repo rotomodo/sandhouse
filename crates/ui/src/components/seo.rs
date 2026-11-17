@@ -8,6 +8,7 @@
 //! own: a page without `PageMeta` has none, rather than two.
 
 use dioxus::prelude::*;
+use serde_json::{Value, json};
 
 #[cfg(not(feature = "native"))]
 use models::{
@@ -101,28 +102,74 @@ pub fn PageMeta(
     }
 }
 
+/// Schema.org data, as the `<script type="application/ld+json">` search
+/// engines read.
+#[component]
+fn JsonLd(data: Value) -> Element {
+    let json = script_json(&data);
+    rsx! {
+        document::Script { r#type: "application/ld+json", "{json}" }
+    }
+}
+
+/// `data` as JSON safe inside `<script>`: Dioxus writes a script's contents
+/// as they are, so `<` is escaped too (it's only ever inside a string), or
+/// a `</script>` in one would end the tag.
+fn script_json(data: &Value) -> String {
+    data.to_string().replace('<', "\\u003c")
+}
+
+/// Where a page sits, as a `BreadcrumbList`: `(name, url)` from the top.
+#[cfg(not(feature = "native"))]
+fn breadcrumbs(id: Option<String>, crumbs: &[(&str, &str)]) -> Value {
+    let items: Vec<Value> = crumbs
+        .iter()
+        .enumerate()
+        .map(|(at, (name, url))| json!({ "@type": "ListItem", "position": at + 1, "name": name, "item": url }))
+        .collect();
+    let mut list = json!({ "@type": "BreadcrumbList", "itemListElement": items });
+    if let Some(id) = id {
+        list["@id"] = json!(id);
+    }
+    list
+}
+
 /// What SandHouse is, as schema.org data search engines read for the site's
 /// name and logo: `Organization` and `WebSite`. On Discover only, since
 /// it's the home page (`/` redirects there).
 #[component]
 pub fn StructuredData() -> Element {
     let site = use_context::<SiteUrl>().0;
-    let json = site_json(&site, &absolute(&site, &super::LOGO.to_string()));
     rsx! {
-        document::Script { r#type: "application/ld+json", "{json}" }
+        JsonLd { data: site_json(&site, &absolute(&site, &super::LOGO.to_string())) }
     }
 }
 
-fn site_json(site: &str, logo: &str) -> String {
+fn site_json(site: &str, logo: &str) -> Value {
     let home = format!("{site}/");
-    let org = json_string(&format!("{home}#organization"));
-    let web = json_string(&format!("{home}#website"));
-    let (home, logo) = (json_string(&home), json_string(logo));
-    let (name, description) = (json_string("SandHouse"), json_string(super::DESCRIPTION));
-    let parent = json_string("Rotomodo");
-    format!(
-        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"Organization","@id":{org},"name":{name},"url":{home},"logo":{logo},"description":{description},"parentOrganization":{{"@type":"Organization","name":{parent}}}}},{{"@type":"WebSite","@id":{web},"name":{name},"url":{home},"description":{description},"publisher":{{"@id":{org}}}}}]}}"#
-    )
+    let org = format!("{home}#organization");
+    json!({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": org,
+                "name": "SandHouse",
+                "url": home,
+                "logo": logo,
+                "description": super::DESCRIPTION,
+                "parentOrganization": { "@type": "Organization", "name": "Rotomodo" },
+            },
+            {
+                "@type": "WebSite",
+                "@id": format!("{home}#website"),
+                "name": "SandHouse",
+                "url": home,
+                "description": super::DESCRIPTION,
+                "publisher": { "@id": org },
+            },
+        ],
+    })
 }
 
 /// A blog post as schema.org data (`BlogPosting`, and where it sits:
@@ -132,9 +179,8 @@ fn site_json(site: &str, logo: &str) -> String {
 #[component]
 pub fn BlogPostData(post: BlogPostInfo) -> Element {
     let site = use_context::<SiteUrl>().0;
-    let json = blog_post_json(&site, &absolute(&site, &super::LOGO.to_string()), &post);
     rsx! {
-        document::Script { r#type: "application/ld+json", "{json}" }
+        JsonLd { data: blog_post_json(&site, &absolute(&site, &super::LOGO.to_string()), &post) }
     }
 }
 
@@ -143,56 +189,72 @@ pub fn BlogPostData(post: BlogPostInfo) -> Element {
 #[component]
 pub fn BlogData(posts: Vec<BlogPostInfo>) -> Element {
     let site = use_context::<SiteUrl>().0;
-    let json = blog_json(&site, &absolute(&site, &super::LOGO.to_string()), &posts);
     rsx! {
-        document::Script { r#type: "application/ld+json", "{json}" }
+        JsonLd { data: blog_json(&site, &absolute(&site, &super::LOGO.to_string()), &posts) }
     }
 }
 
 /// SandHouse as the publisher, the same `@id` as on Discover
 /// (`site_json`), with its logo, which `BlogPosting` asks for.
 #[cfg(not(feature = "native"))]
-fn publisher_json(site: &str, logo: &str) -> String {
-    let id = json_string(&format!("{site}/#organization"));
-    let (home, logo) = (json_string(&format!("{site}/")), json_string(logo));
-    format!(r#"{{"@type":"Organization","@id":{id},"name":"SandHouse","url":{home},"logo":{{"@type":"ImageObject","url":{logo}}}}}"#)
+fn publisher_json(site: &str, logo: &str) -> Value {
+    json!({
+        "@type": "Organization",
+        "@id": format!("{site}/#organization"),
+        "name": "SandHouse",
+        "url": format!("{site}/"),
+        "logo": { "@type": "ImageObject", "url": logo },
+    })
 }
 
-/// One post's headline, address and dates, as `BlogPosting` fields.
+/// One post's headline, address and dates, as a `BlogPosting`.
 #[cfg(not(feature = "native"))]
-fn post_fields(site: &str, post: &BlogPostInfo) -> String {
-    let url = json_string(&absolute(site, &crate::public_paths::blog_post(&post.slug)));
-    let headline = json_string(&post.title);
-    let (published, changed) = (post.published.format("%Y-%m-%d"), post.changed().format("%Y-%m-%d"));
-    format!(r#""headline":{headline},"url":{url},"datePublished":"{published}","dateModified":"{changed}""#)
+fn blog_posting(site: &str, post: &BlogPostInfo) -> Value {
+    json!({
+        "@type": "BlogPosting",
+        "headline": post.title,
+        "url": absolute(site, &crate::public_paths::blog_post(&post.slug)),
+        "datePublished": post.published.format("%Y-%m-%d").to_string(),
+        "dateModified": post.changed().format("%Y-%m-%d").to_string(),
+    })
 }
 
 #[cfg(not(feature = "native"))]
-fn blog_post_json(site: &str, logo: &str, post: &BlogPostInfo) -> String {
+fn blog_post_json(site: &str, logo: &str, post: &BlogPostInfo) -> Value {
     let path = crate::public_paths::blog_post(&post.slug);
-    let id = json_string(&absolute(site, &format!("{path}#article")));
-    let page = json_string(&absolute(site, &path));
-    let blog = json_string(&absolute(site, &crate::public_paths::blog()));
-    let blog_id = json_string(&absolute(site, &format!("{}#blog", crate::public_paths::blog())));
-    let home = json_string(&format!("{site}/"));
-    let description = json_string(&post.description);
-    let author = json_string(&post.author);
-    let (fields, publisher, title) = (post_fields(site, post), publisher_json(site, logo), json_string(&post.title));
-    format!(
-        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"BlogPosting","@id":{id},{fields},"description":{description},"mainEntityOfPage":{page},"inLanguage":"en","author":{{"@type":"Person","name":{author}}},"publisher":{publisher},"isPartOf":{{"@type":"Blog","@id":{blog_id},"name":"SandHouse blog","url":{blog}}}}},{{"@type":"BreadcrumbList","itemListElement":[{{"@type":"ListItem","position":1,"name":"SandHouse","item":{home}}},{{"@type":"ListItem","position":2,"name":"Blog","item":{blog}}},{{"@type":"ListItem","position":3,"name":{title},"item":{page}}}]}}]}}"#
-    )
+    let page = absolute(site, &path);
+    let blog = absolute(site, &crate::public_paths::blog());
+    let home = format!("{site}/");
+    let mut posting = blog_posting(site, post);
+    posting["@id"] = json!(absolute(site, &format!("{path}#article")));
+    posting["description"] = json!(post.description);
+    posting["mainEntityOfPage"] = json!(page);
+    posting["inLanguage"] = json!("en");
+    posting["author"] = json!({ "@type": "Person", "name": post.author });
+    posting["publisher"] = publisher_json(site, logo);
+    posting["isPartOf"] =
+        json!({ "@type": "Blog", "@id": format!("{blog}#blog"), "name": "SandHouse blog", "url": blog });
+    json!({
+        "@context": "https://schema.org",
+        "@graph": [posting, breadcrumbs(None, &[("SandHouse", home.as_str()), ("Blog", blog.as_str()), (post.title.as_str(), page.as_str())])],
+    })
 }
 
 #[cfg(not(feature = "native"))]
-fn blog_json(site: &str, logo: &str, posts: &[BlogPostInfo]) -> String {
-    let blog = json_string(&absolute(site, &crate::public_paths::blog()));
-    let blog_id = json_string(&absolute(site, &format!("{}#blog", crate::public_paths::blog())));
-    let description = json_string(BLOG_DESCRIPTION);
-    let entries: Vec<String> = posts.iter().map(|post| format!(r#"{{"@type":"BlogPosting",{}}}"#, post_fields(site, post))).collect();
-    let (entries, publisher) = (entries.join(","), publisher_json(site, logo));
-    format!(
-        r#"{{"@context":"https://schema.org","@type":"Blog","@id":{blog_id},"name":"SandHouse blog","url":{blog},"description":{description},"inLanguage":"en","publisher":{publisher},"blogPost":[{entries}]}}"#
-    )
+fn blog_json(site: &str, logo: &str, posts: &[BlogPostInfo]) -> Value {
+    let blog = absolute(site, &crate::public_paths::blog());
+    let entries: Vec<Value> = posts.iter().map(|post| blog_posting(site, post)).collect();
+    json!({
+        "@context": "https://schema.org",
+        "@type": "Blog",
+        "@id": format!("{blog}#blog"),
+        "name": "SandHouse blog",
+        "url": blog,
+        "description": BLOG_DESCRIPTION,
+        "inLanguage": "en",
+        "publisher": publisher_json(site, logo),
+        "blogPost": entries,
+    })
 }
 
 /// What the blog is, for its index's description and its data.
@@ -209,9 +271,8 @@ pub const FEATURES_DESCRIPTION: &str = "Everything in SandHouse, free: Discover,
 #[component]
 pub fn FeaturesData(features: Vec<FeatureInfo>) -> Element {
     let site = use_context::<SiteUrl>().0;
-    let json = features_json(&site, &features);
     rsx! {
-        document::Script { r#type: "application/ld+json", "{json}" }
+        JsonLd { data: features_json(&site, &features) }
     }
 }
 
@@ -223,109 +284,109 @@ pub fn FeaturesData(features: Vec<FeatureInfo>) -> Element {
 #[component]
 pub fn FeatureData(feature: Feature) -> Element {
     let site = use_context::<SiteUrl>().0;
-    let json = feature_json(&site, &feature);
     rsx! {
-        document::Script { r#type: "application/ld+json", "{json}" }
+        JsonLd { data: feature_json(&site, &feature) }
     }
 }
 
 /// SandHouse as a free app: `applicationCategory` is one Google reads, and
 /// `features` (names) its `featureList`, when there's a list to give.
 #[cfg(not(feature = "native"))]
-fn app_json(site: &str, id: &str, category: &str, description: &str, features: &[String]) -> String {
-    let (id, home) = (json_string(id), json_string(&format!("{site}/")));
-    let org = json_string(&format!("{site}/#organization"));
-    let (category, description) = (json_string(category), json_string(description));
-    let list = if features.is_empty() {
-        String::new()
-    } else {
-        let names: Vec<String> = features.iter().map(|name| json_string(name)).collect();
-        format!(r#","featureList":[{}]"#, names.join(","))
-    };
-    format!(
-        r#"{{"@type":"SoftwareApplication","@id":{id},"name":"SandHouse","url":{home},"applicationCategory":{category},"operatingSystem":"Web, macOS, Windows, Linux","description":{description},"offers":{{"@type":"Offer","price":"0","priceCurrency":"USD"}},"publisher":{{"@id":{org}}}{list}}}"#
-    )
+fn app_json(site: &str, id: &str, category: &str, description: &str, features: &[String]) -> Value {
+    let mut app = json!({
+        "@type": "SoftwareApplication",
+        "@id": id,
+        "name": "SandHouse",
+        "url": format!("{site}/"),
+        "applicationCategory": category,
+        "operatingSystem": "Web, macOS, Windows, Linux",
+        "description": description,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "publisher": { "@id": format!("{site}/#organization") },
+    });
+    if !features.is_empty() {
+        app["featureList"] = json!(features);
+    }
+    app
 }
 
 #[cfg(not(feature = "native"))]
-fn features_json(site: &str, features: &[FeatureInfo]) -> String {
-    let path = crate::public_paths::features();
-    let page = absolute(site, &path);
-    let (page_id, list_id) = (json_string(&format!("{page}#page")), json_string(&format!("{page}#list")));
-    let website = json_string(&format!("{site}/#website"));
-    let description = json_string(FEATURES_DESCRIPTION);
-    let items: Vec<String> = features
+fn features_json(site: &str, features: &[FeatureInfo]) -> Value {
+    let page = absolute(site, &crate::public_paths::features());
+    let list_id = format!("{page}#list");
+    let items: Vec<Value> = features
         .iter()
         .enumerate()
-        .map(|(at, feature)| {
-            let url = json_string(&absolute(site, &crate::public_paths::feature(&feature.slug)));
-            format!(r#"{{"@type":"ListItem","position":{},"name":{},"url":{url}}}"#, at + 1, json_string(&feature.name))
+        .map(|(at, info)| {
+            json!({
+                "@type": "ListItem",
+                "position": at + 1,
+                "name": info.name,
+                "url": absolute(site, &crate::public_paths::feature(&info.slug)),
+            })
         })
         .collect();
-    let names: Vec<String> = features.iter().map(|feature| feature.name.clone()).collect();
+    let names: Vec<String> = features.iter().map(|info| info.name.clone()).collect();
     let app = app_json(site, &format!("{site}/#app"), "SocialNetworkingApplication", super::DESCRIPTION, &names);
-    let (page, items) = (json_string(&page), items.join(","));
-    format!(
-        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"CollectionPage","@id":{page_id},"url":{page},"name":"SandHouse features","description":{description},"inLanguage":"en","isPartOf":{{"@id":{website}}},"mainEntity":{{"@id":{list_id}}}}},{{"@type":"ItemList","@id":{list_id},"itemListElement":[{items}]}},{app}]}}"#
-    )
+    json!({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "CollectionPage",
+                "@id": format!("{page}#page"),
+                "url": page,
+                "name": "SandHouse features",
+                "description": FEATURES_DESCRIPTION,
+                "inLanguage": "en",
+                "isPartOf": { "@id": format!("{site}/#website") },
+                "mainEntity": { "@id": list_id },
+            },
+            { "@type": "ItemList", "@id": list_id, "itemListElement": items },
+            app,
+        ],
+    })
 }
 
 #[cfg(not(feature = "native"))]
-fn feature_json(site: &str, feature: &Feature) -> String {
+fn feature_json(site: &str, feature: &Feature) -> Value {
     let info = &feature.info;
     let page = absolute(site, &crate::public_paths::feature(&info.slug));
-    let (page_id, app_id) = (format!("{page}#page"), format!("{page}#app"));
-    let crumbs_id = json_string(&format!("{page}#breadcrumb"));
-    let website = json_string(&format!("{site}/#website"));
-    let app = app_json(site, &app_id, &feature.category, &info.description, &[]);
-    let (page_id, app_id) = (json_string(&page_id), json_string(&app_id));
-    let index = json_string(&absolute(site, &crate::public_paths::features()));
-    let home = json_string(&format!("{site}/"));
-    let (title, name, description) =
-        (json_string(&info.title), json_string(&info.name), json_string(&info.description));
-    let questions: Vec<String> = feature
-        .questions
-        .iter()
-        .map(|question| {
-            format!(
-                r#"{{"@type":"Question","name":{},"acceptedAnswer":{{"@type":"Answer","text":{}}}}}"#,
-                json_string(&question.question),
-                json_string(&question.answer)
-            )
-        })
-        .collect();
-    let faq = if questions.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#",{{"@type":"FAQPage","@id":{},"mainEntity":[{}]}}"#,
-            json_string(&format!("{page}#questions")),
-            questions.join(",")
-        )
-    };
-    let page = json_string(&page);
-    format!(
-        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"WebPage","@id":{page_id},"url":{page},"name":{title},"description":{description},"inLanguage":"en","isPartOf":{{"@id":{website}}},"about":{{"@id":{app_id}}},"breadcrumb":{{"@id":{crumbs_id}}}}},{app},{{"@type":"BreadcrumbList","@id":{crumbs_id},"itemListElement":[{{"@type":"ListItem","position":1,"name":"SandHouse","item":{home}}},{{"@type":"ListItem","position":2,"name":"Features","item":{index}}},{{"@type":"ListItem","position":3,"name":{name},"item":{page}}}]}}{faq}]}}"#
-    )
-}
-
-/// `text` as a JSON string, safe inside `<script>`: Dioxus writes a
-/// script's contents as they are, so `<` is escaped too, or a `</script>`
-/// in it would end the tag.
-fn json_string(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '<' => out.push_str("\\u003c"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
+    let (app_id, crumbs_id) = (format!("{page}#app"), format!("{page}#breadcrumb"));
+    let home = format!("{site}/");
+    let index = absolute(site, &crate::public_paths::features());
+    let mut graph = vec![
+        json!({
+            "@type": "WebPage",
+            "@id": format!("{page}#page"),
+            "url": page,
+            "name": info.title,
+            "description": info.description,
+            "inLanguage": "en",
+            "isPartOf": { "@id": format!("{site}/#website") },
+            "about": { "@id": app_id },
+            "breadcrumb": { "@id": crumbs_id },
+        }),
+        app_json(site, &app_id, &feature.category, &info.description, &[]),
+        breadcrumbs(
+            Some(crumbs_id),
+            &[("SandHouse", home.as_str()), ("Features", index.as_str()), (info.name.as_str(), page.as_str())],
+        ),
+    ];
+    if !feature.questions.is_empty() {
+        let questions: Vec<Value> = feature
+            .questions
+            .iter()
+            .map(|question| {
+                json!({
+                    "@type": "Question",
+                    "name": question.question,
+                    "acceptedAnswer": { "@type": "Answer", "text": question.answer },
+                })
+            })
+            .collect();
+        graph.push(json!({ "@type": "FAQPage", "@id": format!("{page}#questions"), "mainEntity": questions }));
     }
-    out.push('"');
-    out
+    json!({ "@context": "https://schema.org", "@graph": graph })
 }
 
 /// For a page whose thing isn't there (a deleted post, a mistyped
@@ -346,23 +407,38 @@ pub fn Missing(title: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, absolute, json_string, site_json};
+    use serde_json::{Value, json};
+
+    use super::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, absolute, script_json, site_json};
+
+    /// What a page writes, read back: the same data, and no `</script>`.
+    fn written(data: &Value) -> Value {
+        let json = script_json(data);
+        assert!(!json.contains('<'));
+        serde_json::from_str(&json).expect("valid JSON")
+    }
 
     #[test]
-    fn site_data_is_json_that_cant_end_its_script() {
-        assert_eq!(json_string("a\"b\\c</script>\n"), r#""a\"b\\c\u003c/script>\u000a""#);
-        let json = site_json("https://sandhouse.app", "https://sandhouse.app/assets/logo.svg");
-        assert!(json.contains(r#""@id":"https://sandhouse.app/#organization""#));
-        assert!(json.contains(r#""url":"https://sandhouse.app/""#));
-        assert!(json.contains(r#""publisher":{"@id":"https://sandhouse.app/#organization"}"#));
-        #[cfg(feature = "server")]
-        serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+    fn data_is_json_that_cant_end_its_script() {
+        let data = json!({ "name": "a\"b\\c</script>\n" });
+        assert_eq!(script_json(&data), r#"{"name":"a\"b\\c\u003c/script>\n"}"#);
+        assert_eq!(written(&data), data);
+    }
+
+    #[test]
+    fn site_data_has_the_organization_and_website() {
+        let data = site_json("https://sandhouse.app", "https://sandhouse.app/assets/logo.svg");
+        let graph = &data["@graph"];
+        assert_eq!(graph[0]["@id"], "https://sandhouse.app/#organization");
+        assert_eq!(graph[0]["url"], "https://sandhouse.app/");
+        assert_eq!(graph[1]["publisher"], json!({ "@id": "https://sandhouse.app/#organization" }));
+        assert_eq!(written(&data), data);
     }
 
     // The blog isn't in the apps (`pages::website`).
     #[cfg(not(feature = "native"))]
     #[test]
-    fn blog_data_is_json_with_dates_and_where_the_post_is() {
+    fn blog_data_has_dates_and_where_the_post_is() {
         use chrono::NaiveDate;
         use models::blog::BlogPostInfo;
 
@@ -378,16 +454,22 @@ mod tests {
         };
         let logo = "https://sandhouse.app/assets/logo.svg";
         let one = blog_post_json("https://sandhouse.app", logo, &post);
-        assert!(one.contains(r#""@type":"BlogPosting","@id":"https://sandhouse.app/blog/how-to#article""#));
-        assert!(one.contains(r#""datePublished":"2026-11-02","dateModified":"2026-12-01""#));
-        assert!(one.contains(r#""author":{"@type":"Person","name":"Ray Malgioglio"}"#));
-        assert!(one.contains(r#""publisher":{"@type":"Organization","@id":"https://sandhouse.app/#organization""#));
-        assert!(!one.contains("</script>"));
+        let article = &one["@graph"][0];
+        assert_eq!(article["@type"], "BlogPosting");
+        assert_eq!(article["@id"], "https://sandhouse.app/blog/how-to#article");
+        assert_eq!(article["datePublished"], "2026-11-02");
+        assert_eq!(article["dateModified"], "2026-12-01");
+        assert_eq!(article["author"], json!({ "@type": "Person", "name": "Ray Malgioglio" }));
+        assert_eq!(article["publisher"]["@id"], "https://sandhouse.app/#organization");
+        let crumbs = &one["@graph"][1]["itemListElement"];
+        assert_eq!(
+            crumbs[2],
+            json!({ "@type": "ListItem", "position": 3, "name": post.title, "item": article["url"] })
+        );
         let all = blog_json("https://sandhouse.app", logo, &[post.clone(), post]);
-        assert!(all.contains(r#""@id":"https://sandhouse.app/blog#blog""#));
-        #[cfg(feature = "server")]
-        for json in [one, all] {
-            serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+        assert_eq!(all["@id"], "https://sandhouse.app/blog#blog");
+        for data in [one, all] {
+            assert_eq!(written(&data), data);
         }
     }
 
@@ -405,7 +487,7 @@ mod tests {
     // The feature pages aren't in the apps either.
     #[cfg(not(feature = "native"))]
     #[test]
-    fn feature_data_is_json_with_a_free_app_and_its_questions() {
+    fn feature_data_has_a_free_app_and_its_questions() {
         use models::feature::{Feature, FeatureInfo, Question};
 
         use super::{feature_json, features_json};
@@ -427,20 +509,33 @@ mod tests {
             next: None,
         };
         let one = feature_json("https://sandhouse.app", &feature);
-        assert!(one.contains(r#""@type":"WebPage","@id":"https://sandhouse.app/features/diagrams#page""#));
-        assert!(one.contains(r#""applicationCategory":"DesignApplication""#));
-        assert!(one.contains(r#""offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}"#));
-        assert!(one.contains(r#""@type":"Question","name":"Free?","acceptedAnswer":{"@type":"Answer","text":"Yes."}"#));
-        assert!(one.contains(r#""name":"Features","item":"https://sandhouse.app/features""#));
-        assert!(!one.contains("</script>"));
+        let graph = &one["@graph"];
+        assert_eq!(graph[0]["@type"], "WebPage");
+        assert_eq!(graph[0]["@id"], "https://sandhouse.app/features/diagrams#page");
+        assert_eq!(graph[1]["applicationCategory"], "DesignApplication");
+        assert_eq!(graph[1]["offers"], json!({ "@type": "Offer", "price": "0", "priceCurrency": "USD" }));
+        assert_eq!(graph[2]["@id"], "https://sandhouse.app/features/diagrams#breadcrumb");
+        assert_eq!(
+            graph[2]["itemListElement"][1],
+            json!({ "@type": "ListItem", "position": 2, "name": "Features", "item": "https://sandhouse.app/features" })
+        );
+        assert_eq!(
+            graph[3]["mainEntity"][0],
+            json!({ "@type": "Question", "name": "Free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes." } })
+        );
         let all = features_json("https://sandhouse.app", &[info]);
-        assert!(all.contains(
-            r#""@type":"ListItem","position":1,"name":"Diagrams","url":"https://sandhouse.app/features/diagrams""#
-        ));
-        assert!(all.contains(r#""featureList":["Diagrams"]"#));
-        #[cfg(feature = "server")]
-        for json in [one, all] {
-            serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+        assert_eq!(
+            all["@graph"][1]["itemListElement"][0],
+            json!({
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Diagrams",
+                "url": "https://sandhouse.app/features/diagrams",
+            })
+        );
+        assert_eq!(all["@graph"][2]["featureList"], json!(["Diagrams"]));
+        for data in [one, all] {
+            assert_eq!(written(&data), data);
         }
     }
 

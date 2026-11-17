@@ -300,6 +300,12 @@ public wiki's pages) does. `share::copy_text(text)` copies anything else
 (a token, a command, a cite key); don't write `navigator.clipboard`
 scripts of your own.
 
+## Search data
+
+A public page's schema.org data goes through `JsonLd` and `breadcrumbs`
+in `components/seo.rs`, built with `serde_json::json!`: see
+[Search engines](search-engines.md).
+
 ## Downloads
 
 `components::download`: `download(href, name)` for a file on the server,

@@ -43,6 +43,12 @@ one anyone can read without signing in.
   show only to the signed out; signed in, the `<h1>` is `visually-hidden`.
   A new kind of post gets its words in `heading.rs` (the match there is
   exhaustive, so the compiler asks).
+- **Structured data is built, not written.** Each `…Data` component
+  builds a `serde_json::json!` value and hands it to `JsonLd`, which
+  writes the `<script type="application/ld+json">` with every `<` escaped
+  (`script_json`), so a `</script>` in a title can't end it. Where a page
+  sits is `breadcrumbs(id, &[(name, url), …])`. No `format!` templates of
+  JSON. Its keys come out in alphabetical order, which JSON-LD doesn't mind.
 - **Two lengths of what the site is.** `TAGLINE` is for shared links (a
   page's `share`, Discover's preview) and stays short; `DESCRIPTION` is
   for results and says what SandHouse is in one sentence. Change the words
