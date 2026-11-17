@@ -345,7 +345,8 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Result<O
 /// text (not a whole HTML page from a proxy).
 fn error_message(body: &str) -> Option<String> {
     if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
-        return json.get("error").and_then(|error| error.as_str()).map(str::to_owned);
+        let message = json.get("error").and_then(|error| error.as_str()).map(str::trim);
+        return message.filter(|message| !message.is_empty()).map(str::to_owned);
     }
     let line = body.trim();
     (!line.is_empty() && line.len() <= 200 && !line.contains('<') && !line.contains('\n')).then(|| line.to_owned())
@@ -556,6 +557,7 @@ mod tests {
         assert_eq!(error_message("Payload too large").as_deref(), Some("Payload too large"));
         assert_eq!(error_message("<html><body>502 Bad Gateway</body></html>"), None);
         assert_eq!(error_message(r#"{"other":1}"#), None);
+        assert_eq!(error_message(r#"{"error":" "}"#), None);
         assert_eq!(error_message(""), None);
     }
 

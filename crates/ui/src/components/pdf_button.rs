@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     DropdownAction,
-    download::download,
+    download::{download, unsafe_in_names},
     icon::{self, Icon},
 };
 
@@ -97,17 +97,7 @@ fn export(href: String, title: String, before: Option<Before>, onerror: EventHan
 
 /// `<title>.pdf`, without what file names can't hold.
 fn file_name(title: &str) -> String {
-    let name: String =
-        title
-            .chars()
-            .map(|c| {
-                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                    ' '
-                } else {
-                    c
-                }
-            })
-            .collect();
+    let name: String = title.chars().map(|c| if unsafe_in_names(c) { ' ' } else { c }).collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() { "Untitled.pdf".into() } else { format!("{name}.pdf") }
 }

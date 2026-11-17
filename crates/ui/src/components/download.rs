@@ -15,6 +15,12 @@
 
 use dioxus::prelude::*;
 
+/// What a file name can't hold on one system or another: folders' slashes,
+/// what Windows refuses, and control characters.
+pub(crate) fn unsafe_in_names(c: char) -> bool {
+    c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+}
+
 /// Fetches `href` (`/api/...`) and saves it as `name` (in the apps, the
 /// server's name for it comes first).
 pub async fn download(href: &str, name: &str) -> Result<(), String> {
