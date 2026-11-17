@@ -347,7 +347,7 @@ fn page(report: &Report) -> String {
                     Level::Yellow => "yellow",
                     Level::Red => "red",
                 },
-                emoji = check.status,
+                emoji = check.level.emoji(),
                 name = html_escape(&check.name),
                 detail = html_escape(&check.detail),
                 ms = check.ms,
@@ -383,7 +383,7 @@ fn page(report: &Report) -> String {
 </body>
 </html>
 "#,
-        emoji = report.status,
+        emoji = report.level.emoji(),
         at = report.checked_at.format("%Y-%m-%d %H:%M:%S"),
         version = html_escape(&report.version),
     )
