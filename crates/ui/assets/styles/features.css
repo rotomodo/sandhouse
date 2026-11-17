@@ -1,0 +1,86 @@
+/* The feature pages (ui::pages::features): the index's grid of features,
+   and a feature in a readable column (its body is Markdown, markdown.css),
+   with its questions, where to start, and the features either side. */
+
+.features-index { max-width: 960px; margin: 0 auto; padding: 48px 0 72px; }
+.feature-page { max-width: 720px; margin: 0 auto; padding: 32px 0 72px; }
+
+.features-head { margin-bottom: 32px; max-width: 720px; }
+.feature-head { margin-bottom: 28px; }
+.features-eyebrow { margin: 0 0 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
+.features-eyebrow a { color: var(--accent); }
+.features-head h1, .feature-title { margin: 0 0 12px; font-size: clamp(1.75rem, 4.5vw, 2.375rem); line-height: 1.2; }
+.features-lead { margin: 0 0 20px; font-size: var(--fs-lg); line-height: 1.55; color: var(--text-2); }
+.features-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.features-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.features-grid > li { display: flex; }
+.features-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+.features-card:hover { border-color: var(--border-strong); }
+.features-card:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.features-card-name { margin: 0; font-size: 1.0625rem; font-weight: 600; line-height: 1.35; }
+.features-card-text { margin: 0; font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); }
+
+.feature-body .markdown { font-size: var(--fs-lg); line-height: 1.65; }
+.feature-body .markdown h2 { margin-top: 36px; font-size: 1.375rem; }
+.feature-body .markdown h3 { margin-top: 24px; font-size: 1.0625rem; }
+
+.feature-questions { margin-top: 40px; }
+.feature-questions h2 { margin: 0 0 4px; font-size: 1.375rem; }
+.feature-questions h3 { margin: 20px 0 6px; font-size: 1.0625rem; }
+.feature-questions p { margin: 0; font-size: var(--fs-lg); line-height: 1.65; color: var(--text-2); }
+
+.feature-cta {
+  margin-top: 48px;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.feature-cta-title { margin: 0 0 6px; font-size: 1.0625rem; font-weight: 600; }
+.feature-cta-text { margin: 0 0 14px; font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); }
+
+.feature-pager { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.feature-pager-link {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+.feature-pager-link:hover { border-color: var(--border-strong); }
+.feature-pager-link:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.feature-pager-all { justify-content: center; text-align: center; }
+.feature-pager-next { text-align: right; }
+.feature-pager-dir { font-size: var(--fs-xs); color: var(--muted); }
+.feature-pager-all .feature-pager-dir { font-size: var(--fs-sm); color: var(--text-2); }
+.feature-pager-name { font-weight: 600; }
+
+.feature-missing h1 { margin: 0 0 8px; }
+.feature-missing a { color: var(--accent); }
+
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .features-index, .feature-page { padding: 24px var(--gutter) 56px; }
+}

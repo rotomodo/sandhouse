@@ -10,11 +10,14 @@ mod boards;
 #[cfg(not(feature = "native"))]
 mod docs;
 // The website's pages for newcomers and search engines (these, About, the
-// blog, the help centre): on the web only. The apps link to them on the
-// website instead, and stand in for them at their addresses (`website`).
+// blog, the feature pages, the help centre): on the web only. The apps link
+// to them on the website instead, and stand in for them at their addresses
+// (`website`).
 // Support and the policies are in the apps too.
 #[cfg(not(feature = "native"))]
 mod download;
+#[cfg(not(feature = "native"))]
+mod features;
 mod feed;
 mod inbox;
 mod messages;
@@ -53,6 +56,8 @@ pub use docs::{Docs, DocsArticle};
 #[cfg(not(feature = "native"))]
 pub use download::Download;
 #[cfg(not(feature = "native"))]
+pub use features::{FeaturePage, Features};
+#[cfg(not(feature = "native"))]
 pub(crate) use docs::slugs as help_slugs;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
@@ -73,6 +78,6 @@ pub use public_wiki::{PublicWiki, PublicWikiPage};
 pub use support::Support;
 pub use terms::Terms;
 #[cfg(feature = "native")]
-pub use website::{About, Blog, BlogArticle, Docs, DocsArticle, Download};
+pub use website::{About, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;

@@ -94,6 +94,9 @@ second doc of a new kind shows up.
   - [Search engines](guides/search-engines.md): page titles,
     descriptions and canonical addresses, 404s, robots.txt and the
     sitemap, and what a new public page needs.
+  - [Feature pages](guides/feature-pages.md): `/features`, a page per
+    feature for people searching for a tool like it: where the text
+    lives, the structured data, what links in, and how to change one.
   - [The blog](guides/blog.md): guides written to be found and quoted
     by search and answer engines, kept on the server so the apps don't
     carry them, and how to add and write a post.

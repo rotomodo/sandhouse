@@ -10,7 +10,10 @@
 use dioxus::prelude::*;
 
 #[cfg(not(feature = "native"))]
-use models::blog::BlogPostInfo;
+use models::{
+    blog::BlogPostInfo,
+    feature::{Feature, FeatureInfo},
+};
 
 /// Where the site lives (`api::public_url`), without a trailing slash,
 /// for the absolute addresses canonical links and Open Graph need.
@@ -193,8 +196,118 @@ fn blog_json(site: &str, logo: &str, posts: &[BlogPostInfo]) -> String {
 }
 
 /// What the blog is, for its index's description and its data.
-pub const BLOG_DESCRIPTION: &str =
-    "Guides from SandHouse on finding collaborators and cofounders, and on working on projects together: research papers, apps, games and AI assistants.";
+pub const BLOG_DESCRIPTION: &str = "Guides from SandHouse on finding collaborators and cofounders, and on working on projects together: research papers, apps, games and AI assistants.";
+
+/// What the feature pages are, for their index's description and its data.
+#[cfg(not(feature = "native"))]
+pub const FEATURES_DESCRIPTION: &str = "Everything in SandHouse, free: Discover, boards with chat and voice, live co-edited pages and wikis, todos, flash cards, diagrams, slides, LaTeX and MCP.";
+
+/// The feature pages' index as schema.org data: the page, the list of
+/// features on it, and SandHouse as a free `SoftwareApplication` with
+/// every feature in its `featureList`.
+#[cfg(not(feature = "native"))]
+#[component]
+pub fn FeaturesData(features: Vec<FeatureInfo>) -> Element {
+    let site = use_context::<SiteUrl>().0;
+    let json = features_json(&site, &features);
+    rsx! {
+        document::Script { r#type: "application/ld+json", "{json}" }
+    }
+}
+
+/// A feature's page as schema.org data: the `WebPage`, SandHouse as a free
+/// `SoftwareApplication` in the feature's category, where the page sits
+/// (`BreadcrumbList`), and its questions (`FAQPage`), which answer engines
+/// quote.
+#[cfg(not(feature = "native"))]
+#[component]
+pub fn FeatureData(feature: Feature) -> Element {
+    let site = use_context::<SiteUrl>().0;
+    let json = feature_json(&site, &feature);
+    rsx! {
+        document::Script { r#type: "application/ld+json", "{json}" }
+    }
+}
+
+/// SandHouse as a free app: `applicationCategory` is one Google reads, and
+/// `features` (names) its `featureList`, when there's a list to give.
+#[cfg(not(feature = "native"))]
+fn app_json(site: &str, id: &str, category: &str, description: &str, features: &[String]) -> String {
+    let (id, home) = (json_string(id), json_string(&format!("{site}/")));
+    let org = json_string(&format!("{site}/#organization"));
+    let (category, description) = (json_string(category), json_string(description));
+    let list = if features.is_empty() {
+        String::new()
+    } else {
+        let names: Vec<String> = features.iter().map(|name| json_string(name)).collect();
+        format!(r#","featureList":[{}]"#, names.join(","))
+    };
+    format!(
+        r#"{{"@type":"SoftwareApplication","@id":{id},"name":"SandHouse","url":{home},"applicationCategory":{category},"operatingSystem":"Web, macOS, Windows, Linux","description":{description},"offers":{{"@type":"Offer","price":"0","priceCurrency":"USD"}},"publisher":{{"@id":{org}}}{list}}}"#
+    )
+}
+
+#[cfg(not(feature = "native"))]
+fn features_json(site: &str, features: &[FeatureInfo]) -> String {
+    let path = crate::public_paths::features();
+    let page = absolute(site, &path);
+    let (page_id, list_id) = (json_string(&format!("{page}#page")), json_string(&format!("{page}#list")));
+    let website = json_string(&format!("{site}/#website"));
+    let description = json_string(FEATURES_DESCRIPTION);
+    let items: Vec<String> = features
+        .iter()
+        .enumerate()
+        .map(|(at, feature)| {
+            let url = json_string(&absolute(site, &crate::public_paths::feature(&feature.slug)));
+            format!(r#"{{"@type":"ListItem","position":{},"name":{},"url":{url}}}"#, at + 1, json_string(&feature.name))
+        })
+        .collect();
+    let names: Vec<String> = features.iter().map(|feature| feature.name.clone()).collect();
+    let app = app_json(site, &format!("{site}/#app"), "SocialNetworkingApplication", super::DESCRIPTION, &names);
+    let (page, items) = (json_string(&page), items.join(","));
+    format!(
+        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"CollectionPage","@id":{page_id},"url":{page},"name":"SandHouse features","description":{description},"inLanguage":"en","isPartOf":{{"@id":{website}}},"mainEntity":{{"@id":{list_id}}}}},{{"@type":"ItemList","@id":{list_id},"itemListElement":[{items}]}},{app}]}}"#
+    )
+}
+
+#[cfg(not(feature = "native"))]
+fn feature_json(site: &str, feature: &Feature) -> String {
+    let info = &feature.info;
+    let page = absolute(site, &crate::public_paths::feature(&info.slug));
+    let (page_id, app_id) = (format!("{page}#page"), format!("{page}#app"));
+    let crumbs_id = json_string(&format!("{page}#breadcrumb"));
+    let website = json_string(&format!("{site}/#website"));
+    let app = app_json(site, &app_id, &feature.category, &info.description, &[]);
+    let (page_id, app_id) = (json_string(&page_id), json_string(&app_id));
+    let index = json_string(&absolute(site, &crate::public_paths::features()));
+    let home = json_string(&format!("{site}/"));
+    let (title, name, description) =
+        (json_string(&info.title), json_string(&info.name), json_string(&info.description));
+    let questions: Vec<String> = feature
+        .questions
+        .iter()
+        .map(|question| {
+            format!(
+                r#"{{"@type":"Question","name":{},"acceptedAnswer":{{"@type":"Answer","text":{}}}}}"#,
+                json_string(&question.question),
+                json_string(&question.answer)
+            )
+        })
+        .collect();
+    let faq = if questions.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#",{{"@type":"FAQPage","@id":{},"mainEntity":[{}]}}"#,
+            json_string(&format!("{page}#questions")),
+            questions.join(",")
+        )
+    };
+    let page = json_string(&page);
+    format!(
+        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"WebPage","@id":{page_id},"url":{page},"name":{title},"description":{description},"inLanguage":"en","isPartOf":{{"@id":{website}}},"about":{{"@id":{app_id}}},"breadcrumb":{{"@id":{crumbs_id}}}}},{app},{{"@type":"BreadcrumbList","@id":{crumbs_id},"itemListElement":[{{"@type":"ListItem","position":1,"name":"SandHouse","item":{home}}},{{"@type":"ListItem","position":2,"name":"Features","item":{index}}},{{"@type":"ListItem","position":3,"name":{name},"item":{page}}}]}}{faq}]}}"#
+    )
+}
 
 /// `text` as a JSON string, safe inside `<script>`: Dioxus writes a
 /// script's contents as they are, so `<` is escaped too, or a `</script>`
@@ -281,6 +394,54 @@ mod tests {
     #[test]
     fn the_blogs_description_fits() {
         assert!(BLOG_DESCRIPTION.chars().count() <= DESCRIPTION_CHARS);
+    }
+
+    #[cfg(not(feature = "native"))]
+    #[test]
+    fn the_feature_pages_description_fits() {
+        assert!(super::FEATURES_DESCRIPTION.chars().count() <= DESCRIPTION_CHARS);
+    }
+
+    // The feature pages aren't in the apps either.
+    #[cfg(not(feature = "native"))]
+    #[test]
+    fn feature_data_is_json_with_a_free_app_and_its_questions() {
+        use models::feature::{Feature, FeatureInfo, Question};
+
+        use super::{feature_json, features_json};
+
+        let info = FeatureInfo {
+            slug: "diagrams".into(),
+            name: "Diagrams".into(),
+            title: "Free \"diagram\" editor </script>".into(),
+            description: "Draw.".into(),
+        };
+        let feature = Feature {
+            info: info.clone(),
+            heading: "Draw".into(),
+            lead: "Together.".into(),
+            category: "DesignApplication".into(),
+            body: "## Draw".into(),
+            questions: vec![Question { question: "Free?".into(), answer: "Yes.".into() }],
+            previous: None,
+            next: None,
+        };
+        let one = feature_json("https://sandhouse.app", &feature);
+        assert!(one.contains(r#""@type":"WebPage","@id":"https://sandhouse.app/features/diagrams#page""#));
+        assert!(one.contains(r#""applicationCategory":"DesignApplication""#));
+        assert!(one.contains(r#""offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}"#));
+        assert!(one.contains(r#""@type":"Question","name":"Free?","acceptedAnswer":{"@type":"Answer","text":"Yes."}"#));
+        assert!(one.contains(r#""name":"Features","item":"https://sandhouse.app/features""#));
+        assert!(!one.contains("</script>"));
+        let all = features_json("https://sandhouse.app", &[info]);
+        assert!(all.contains(
+            r#""@type":"ListItem","position":1,"name":"Diagrams","url":"https://sandhouse.app/features/diagrams""#
+        ));
+        assert!(all.contains(r#""featureList":["Diagrams"]"#));
+        #[cfg(feature = "server")]
+        for json in [one, all] {
+            serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+        }
     }
 
     #[test]

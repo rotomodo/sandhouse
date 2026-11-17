@@ -6,7 +6,7 @@ SandHouse is a collaborative platform where people can discover interesting open
 
 1. **Search for interesting projects.** On the discover page, filter by project type or search projects with a natural language query. Browse posts by kind, search for skills, interests or places, or look through people.
 2. **Post your own project board.** If you have a unique idea, create a board and post it on [Discover](/discover). If your board is public it will be discoverable through search engines, and you can share a link on other platforms to find collaborators. 
-3. **Work on it together.** A board is the group's shared space: text and voice channels, meetings, and project spaces for notes, todo boards, wikis, flash cards, diagrams, slide decks, and small apps.
+3. **Work on it together.** A board is the group's shared space: text and voice channels, meetings, and project spaces for notes, todo boards, wikis, flash cards, diagrams, slide decks, and small apps. See [everything a board can do](/features).
 
 ## Public or private
 

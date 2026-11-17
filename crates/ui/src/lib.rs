@@ -26,7 +26,7 @@ use models::{
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
-    DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
+    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -89,6 +89,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/privacy.css"),
     asset!("/assets/styles/docs.css"),
     asset!("/assets/styles/blog.css"),
+    asset!("/assets/styles/features.css"),
     asset!("/assets/styles/download.css"),
 ];
 
@@ -261,6 +262,12 @@ enum Route {
         Blog {},
         #[route("/blog/:slug")]
         BlogArticle { slug: String },
+        // What SandHouse does, a page per feature (`pages::features`). Only
+        // on the website, like the blog.
+        #[route("/features")]
+        Features {},
+        #[route("/features/:slug")]
+        FeaturePage { slug: String },
         // What SandHouse is, for newcomers and search engines.
         #[route("/about")]
         About {},
@@ -376,7 +383,7 @@ impl Route {
 
     /// Pages for reading, which visitors often land on from outside (a
     /// search, a shared link): About, the policies, the downloads, the help
-    /// centre, the blog and public spaces. They get the simple top bar (the brand,
+    /// centre, the blog, the feature pages and public spaces. They get the simple top bar (the brand,
     /// then Discover, your boards and your account, `components::TopBar`),
     /// and visitors who aren't signed in get only the brand and Sign in.
     fn is_simple(&self) -> bool {
@@ -391,6 +398,8 @@ impl Route {
                 | Route::DocsArticle { .. }
                 | Route::Blog {}
                 | Route::BlogArticle { .. }
+                | Route::Features {}
+                | Route::FeaturePage { .. }
                 | Route::PublicWiki { .. }
                 | Route::PublicWikiPage { .. }
                 | Route::PublicDiagramPage { .. }
@@ -540,9 +549,20 @@ pub mod public_paths {
         address(&Route::BlogArticle { slug: slug.to_owned() })
     }
 
+    /// The feature pages' index.
+    pub fn features() -> String {
+        address(&Route::Features {})
+    }
+
+    /// A feature's page (`backend::features`).
+    pub fn feature(slug: &str) -> String {
+        address(&Route::FeaturePage { slug: slug.to_owned() })
+    }
+
     /// What's always there: Discover, the help centre and its articles,
-    /// About, the policies. (The blog's posts are listed by the server,
-    /// which has them: `blog`, `blog_post`.)
+    /// About, the policies. (The blog's posts and the feature pages are
+    /// listed by the server, which has them: `blog`, `blog_post`,
+    /// `features`, `feature`.)
     pub fn fixed() -> Vec<String> {
         let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));

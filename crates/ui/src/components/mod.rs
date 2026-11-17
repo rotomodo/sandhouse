@@ -86,7 +86,7 @@ pub use report_button::ReportButton;
 pub use screen_bar::ScreenBar;
 pub use search_box::SearchBox;
 #[cfg(not(feature = "native"))]
-pub use seo::{BlogData, BlogPostData};
+pub use seo::{BlogData, BlogPostData, FEATURES_DESCRIPTION, FeatureData, FeaturesData};
 pub use shortcuts::use_shortcuts;
 pub use state::{EmptyState, LoadError, Loading, LoadingBoundary, LoadingInline, NotHere, not_found};
 /// The apps' sign-in gate shows it on its own (`native::gate`).

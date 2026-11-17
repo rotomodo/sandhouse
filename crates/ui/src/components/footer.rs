@@ -36,9 +36,10 @@ pub fn Footer() -> Element {
                 // browser (`WebsiteLink`).
                 WebsiteLink { class: "footer-link", to: Route::About {}, "About" }
                 WebsiteLink { class: "footer-link", to: Route::Docs {}, "Help" }
-                // Already in the app: no point offering it, nor the blog,
-                // which is for search engines.
+                // Already in the app: no point offering it, nor the blog
+                // and the feature pages, which are for search engines.
                 if !cfg!(feature = "native") {
+                    Link { class: "footer-link", to: Route::Features {}, "Features" }
                     Link { class: "footer-link", to: Route::Blog {}, "Blog" }
                     Link { class: "footer-link", to: Route::Download {}, "Get the app" }
                 }

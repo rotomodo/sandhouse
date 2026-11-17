@@ -1,6 +1,6 @@
 //! The website's pages for newcomers and search engines, as the apps have
-//! them: not at all. Every link to About, the help centre, Download or the
-//! blog in the apps opens the website in the system's browser
+//! them: not at all. Every link to About, the help centre, Download, the
+//! blog or the feature pages in the apps opens the website in the system's browser
 //! (`components::WebsiteLink`). These stand in for them at the same
 //! addresses, for a link that lands on one anyway (from a post, say): a
 //! line saying where it is, and a button to open it there. Support and the
@@ -57,4 +57,14 @@ pub fn Blog() -> Element {
 #[component]
 pub fn BlogArticle(slug: String) -> Element {
     rsx! { OnTheWebsite { route: Route::BlogArticle { slug }, title: "Blog" } }
+}
+
+#[component]
+pub fn Features() -> Element {
+    rsx! { OnTheWebsite { route: Route::Features {}, title: "Features" } }
+}
+
+#[component]
+pub fn FeaturePage(slug: String) -> Element {
+    rsx! { OnTheWebsite { route: Route::FeaturePage { slug }, title: "Features" } }
 }

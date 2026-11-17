@@ -79,6 +79,11 @@ pub fn Feed(query: FeedQuery) -> Element {
                 if home && !signed_in {
                     p {
                         WebsiteLink { to: Route::About {}, "How SandHouse works" }
+                        // The feature pages are the website's alone.
+                        if !cfg!(feature = "native") {
+                            " · "
+                            Link { to: Route::Features {}, "What you can do here" }
+                        }
                     }
                 }
             }

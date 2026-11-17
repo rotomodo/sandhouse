@@ -27,6 +27,7 @@ pub mod contact;
 pub mod conversations;
 pub mod diagrams;
 pub mod events;
+pub mod features;
 pub mod friends;
 pub mod gateway;
 pub mod history;

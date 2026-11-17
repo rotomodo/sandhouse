@@ -13,6 +13,7 @@ pub mod doc_stream;
 pub mod embed;
 pub mod equations;
 pub mod error;
+pub mod features;
 pub mod files;
 pub mod gateway;
 pub mod history;

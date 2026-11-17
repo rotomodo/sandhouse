@@ -1,6 +1,6 @@
-//! `/robots.txt` and `/sitemap.xml`, for search engines, and the blog's
-//! Atom feed (`/blog/feed.xml`), for feed readers and the crawlers that
-//! follow them. Without these the router's catch-all answered them with
+//! `/robots.txt` and `/sitemap.xml` (with the blog and the feature pages),
+//! for search engines, and the blog's Atom feed (`/blog/feed.xml`), for
+//! feed readers and the crawlers that follow them. Without these the router's catch-all answered them with
 //! the "not found" page.
 //!
 //! robots.txt keeps crawlers off pages that are only for the signed in, and
@@ -19,7 +19,7 @@ use models::{
     blog::BlogPostInfo,
     post::PostKind,
 };
-use backend::{blog, db, error::ApiError, state::AppState};
+use backend::{blog, db, error::ApiError, features, state::AppState};
 use ui::{BLOG_DESCRIPTION, public_paths};
 
 /// Both change as boards and posts do, but needn't be fresh to the minute.
@@ -38,6 +38,7 @@ pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError
     entries.extend(public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))));
     entries.extend(public.items.into_iter().filter_map(|(kind, id, at)| Some((public_paths::item(kind, id)?, Some(at)))));
     entries.extend(blog_entries());
+    entries.extend(feature_entries());
     Ok(text("application/xml; charset=utf-8", sitemap_xml(&state.public_url, &entries)))
 }
 
@@ -47,6 +48,14 @@ fn blog_entries() -> Vec<(String, Option<DateTime<Utc>>)> {
     let newest = posts.iter().map(|post| midnight(post.changed())).max();
     let mut entries = vec![(public_paths::blog(), newest)];
     entries.extend(posts.iter().map(|post| (public_paths::blog_post(&post.slug), Some(midnight(post.changed())))));
+    entries
+}
+
+/// The feature pages' index and each feature. They change with the
+/// release, not on their own, so no `lastmod`.
+fn feature_entries() -> Vec<(String, Option<DateTime<Utc>>)> {
+    let mut entries = vec![(public_paths::features(), None)];
+    entries.extend(features::features().into_iter().map(|feature| (public_paths::feature(&feature.slug), None)));
     entries
 }
 
@@ -212,15 +221,24 @@ mod tests {
         assert!(feed.trim_end().ends_with("</feed>"));
     }
 
-    /// A post's links to the site go to pages that are there: Discover,
-    /// the help centre's articles, About, the policies, another post, or
-    /// signing up.
     #[test]
-    fn blog_links_go_somewhere() {
+    fn the_feature_pages_are_in_the_sitemap() {
+        let paths: Vec<String> = feature_entries().into_iter().map(|(path, _)| path).collect();
+        assert_eq!(paths[0], "/features");
+        assert_eq!(paths.len(), features::features().len() + 1);
+        assert!(paths.contains(&"/features/flash-cards".to_owned()));
+    }
+
+    /// A post's or feature page's links to the site go to pages that are
+    /// there: Discover, the help centre's articles, About, the policies,
+    /// the downloads, a post, a feature, or signing up.
+    #[test]
+    fn blog_and_feature_links_go_somewhere() {
         let mut known = public_paths::fixed();
         known.extend(blog_entries().into_iter().map(|(path, _)| path));
+        known.extend(feature_entries().into_iter().map(|(path, _)| path));
         known.extend(["/signup".to_owned(), "/signin".to_owned()]);
-        for (slug, body) in blog::bodies() {
+        for (slug, body) in blog::bodies().chain(features::bodies()) {
             for piece in body.split("](/").skip(1) {
                 let link = format!("/{}", &piece[..piece.find(')').unwrap()]);
                 let path = link.split(['#', '?']).next().unwrap();
