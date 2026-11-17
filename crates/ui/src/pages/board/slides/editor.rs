@@ -16,9 +16,9 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownLabel, DropdownSeparator,
+        Dropdown, DropdownAction, DropdownLabel, DropdownSeparator, ErrorLine,
         icon::{self, Icon},
-        take_picked_files,
+        take_picked_files, use_mutation,
     },
     device_docs::{SaveLine, use_device_docs, use_synced},
     error_text,
@@ -337,30 +337,31 @@ fn SlidePanel(ed: Ed, board: Uuid, presentation: Uuid, slide: Slide) -> Element 
     let id = slide.id;
     let layout = slide.layout;
     let disabled = !ed.can_edit;
-    let mut uploading = use_signal(|| false);
-    let mut upload_error = use_signal(|| None::<String>);
+    let uploading = use_mutation();
     // Bumped after each pick, so picking the same file again still counts.
     let mut picks = use_signal(|| 0u32);
 
-    let mut add_picture = move |file: dioxus::html::FileData| {
+    let add_picture = move |file: dioxus::html::FileData| {
         if file.size() > POST_IMAGE_MAX_BYTES as u64 {
             let mb = POST_IMAGE_MAX_BYTES / (1024 * 1024);
-            upload_error.set(Some(format!("That file is too big; pictures can be up to {mb} MB")));
+            uploading.fail(format!("That file is too big; pictures can be up to {mb} MB"));
             return;
         }
-        uploading.set(true);
-        upload_error.set(None);
-        spawn(async move {
-            match api::slides::upload_slide_image(board, presentation, file.into()).await {
-                Ok(url) => ed.change(id, |slide| {
+        uploading.clear();
+        uploading.run_with(
+            api::slides::upload_slide_image(board, presentation, file.into()),
+            move |url| {
+                ed.change(id, |slide| {
                     let gap = if slide.body.trim().is_empty() { "" } else { "\n\n" };
                     slide.body = format!("{}{gap}![]({url})", slide.body.trim_end());
-                }),
-                Err(err) => upload_error.set(Some(format!("Couldn't add the picture: {}", error_text(&err)))),
-            }
-            uploading.set(false);
-            picks += 1;
-        });
+                });
+                picks += 1;
+            },
+            move |err| {
+                picks += 1;
+                Some(format!("Couldn't add the picture: {}", error_text(&err)))
+            },
+        );
     };
 
     rsx! {
@@ -404,15 +405,15 @@ fn SlidePanel(ed: Ed, board: Uuid, presentation: Uuid, slide: Slide) -> Element 
             }
             if ed.can_edit {
                 div { class: "sl-field-row",
-                    label { class: "button button-ghost button-small sl-file-button", "aria-disabled": uploading(),
+                    label { class: "button button-ghost button-small sl-file-button", "aria-disabled": uploading.busy(),
                         Icon { paths: icon::IMAGE, size: 14 }
-                        if uploading() { "Uploading…" } else { "Picture" }
+                        if uploading.busy() { "Uploading…" } else { "Picture" }
                         input {
                             key: "{picks}",
                             class: "sl-file",
                             r#type: "file",
                             accept: "image/png,image/jpeg,image/webp,image/gif",
-                            disabled: uploading(),
+                            disabled: uploading.busy(),
                             onchange: move |event| {
                                 take_picked_files(&event, move |files| {
                                     if let Some(file) = files.into_iter().next() {
@@ -422,9 +423,7 @@ fn SlidePanel(ed: Ed, board: Uuid, presentation: Uuid, slide: Slide) -> Element 
                             },
                         }
                     }
-                    if let Some(err) = upload_error() {
-                        span { class: "form-error sl-field-error", role: "alert", "{err}" }
-                    }
+                    ErrorLine { error: uploading.error(), class: "form-error sl-field-error", inline: true }
                 }
             }
             if layout.has_aside() {

@@ -11,8 +11,9 @@ use serde::Deserialize;
 use super::{Ed, Overlay, Presence, ed::FLOWS, focus_canvas, keys::SHORTCUTS, panels::ShapeButton};
 use crate::{
     components::{
+        ErrorLine,
         icon::{self, Icon},
-        take_picked_files,
+        take_picked_files, use_mutation,
     },
     error_text, item_route,
     pages::board::diagram::icons,
@@ -319,15 +320,15 @@ return { cells };
 #[component]
 pub(super) fn ImportDialog(ed: Ed) -> Element {
     let mut source = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut busy = use_signal(|| false);
+    // Reading a draw.io file; what's wrong with what's brought in.
+    let reading = use_mutation();
     let add_mermaid = move |_| match from_mermaid(&source.peek()) {
         Ok(doc) => {
             ed.bring_in(doc);
             ed.open(None);
             focus_canvas(ed.uid);
         }
-        Err(err) => error.set(Some(crate::components::download::sentence(&err))),
+        Err(err) => reading.fail(crate::components::download::sentence(&err)),
     };
     let read_drawio = move |event: FormEvent| {
         take_picked_files(&event, move |files| {
@@ -335,31 +336,22 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
                 return;
             };
             if file.size() > 20 * 1024 * 1024 {
-                return error.set(Some("That file is too big to bring in.".into()));
+                return reading.fail("That file is too big to bring in.");
             }
-            busy.set(true);
-            spawn(async move {
-                let result: Result<_, String> = async {
-                    let text = file.read_string().await.map_err(|_| "Couldn't read that file.".to_owned())?;
-                    let script = document::eval(DRAWIO_JS);
-                    script.send(text).map_err(|_| "Couldn't read that file.".to_owned())?;
-                    let read: DrawioRead = script.join().await.map_err(|_| "Couldn't read that file.".to_owned())?;
-                    if let Some(err) = read.error {
-                        return Err(err);
-                    }
-                    from_drawio(&read.cells.unwrap_or_default())
-                        .map_err(|err| crate::components::download::sentence(&err))
+            let read = async move {
+                let text = file.read_string().await.map_err(|_| "Couldn't read that file.".to_owned())?;
+                let script = document::eval(DRAWIO_JS);
+                script.send(text).map_err(|_| "Couldn't read that file.".to_owned())?;
+                let read: DrawioRead = script.join().await.map_err(|_| "Couldn't read that file.".to_owned())?;
+                if let Some(err) = read.error {
+                    return Err(err);
                 }
-                .await;
-                busy.set(false);
-                match result {
-                    Ok(doc) => {
-                        ed.bring_in(doc);
-                        ed.open(None);
-                        focus_canvas(ed.uid);
-                    }
-                    Err(err) => error.set(Some(err)),
-                }
+                from_drawio(&read.cells.unwrap_or_default()).map_err(|err| crate::components::download::sentence(&err))
+            };
+            reading.run(read, move |doc| {
+                ed.bring_in(doc);
+                ed.open(None);
+                focus_canvas(ed.uid);
             });
         })
     };
@@ -374,7 +366,7 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
                 initial_value: source.peek().clone(),
                 oninput: move |event| {
                     source.set(event.value());
-                    error.set(None);
+                    reading.clear();
                 },
                 onkeydown: move |event| event.stop_propagation(),
             }
@@ -384,12 +376,10 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
             p { class: "dg-panel-label", "draw.io file" }
             label { class: "button button-ghost button-small dg-flyout-upload",
                 Icon { paths: icon::UPLOAD, size: 14 }
-                if busy() { "Reading it…" } else { "Choose a .drawio file…" }
-                input { r#type: "file", accept: ".drawio,.xml,application/xml,text/xml", hidden: true, disabled: busy(), onchange: read_drawio }
+                if reading.busy() { "Reading it…" } else { "Choose a .drawio file…" }
+                input { r#type: "file", accept: ".drawio,.xml,application/xml,text/xml", hidden: true, disabled: reading.busy(), onchange: read_drawio }
             }
-            if let Some(err) = error() {
-                p { class: "dg-import-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: reading.error(), class: "dg-import-error" }
             p { class: "dg-sheet-note", "What comes in is added beside your drawing, selected, so you can move it or undo it." }
         }
     }

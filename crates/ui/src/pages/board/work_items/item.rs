@@ -23,7 +23,7 @@ use crate::{
     components::{
         Dropdown, DropdownAction, DropdownSeparator, ErrorLine, TitleField,
         icon::{self, Icon},
-        open_menu,
+        open_menu, use_mutation,
     },
 };
 use models::{
@@ -325,28 +325,15 @@ pub(super) fn QuickAdd(state: WorkItemState) -> Element {
     let ctx = use_items();
     let mut adding = ctx.adding;
     let mut draft = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let label = format!("New work item in {}", state.label());
 
     let add = move |event: FormEvent| {
         event.prevent_default();
-        // Not disabled while busy: that would take the focus away.
-        if busy() {
-            return;
-        }
+        // Not disabled while busy, which would take the focus away: a
+        // second Enter meanwhile is let go.
         let title = draft.read().clone();
-        busy.set(true);
-        spawn(async move {
-            match ctx.create(title, state).await {
-                Ok(()) => {
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(err)),
-            }
-            busy.set(false);
-        });
+        saving.run(ctx.create(title, state), move |()| draft.set(String::new()));
     };
 
     rsx! {
@@ -366,18 +353,18 @@ pub(super) fn QuickAdd(state: WorkItemState) -> Element {
                 onkeydown: move |event| {
                     // Not while adding: closing would drop the item on
                     // its way in.
-                    if event.key() == Key::Named(NamedKey::Escape) && !busy() {
+                    if event.key() == Key::Named(NamedKey::Escape) && !saving.busy() {
                         adding.set(None);
                     }
                 },
                 onblur: move |_| {
-                    if draft.read().trim().is_empty() && !busy() {
+                    if draft.read().trim().is_empty() && !saving.busy() {
                         adding.set(None);
                     }
                 },
             }
-            span { class: "wi-quick-hint", if busy() { "Adding…" } else { "Enter to add" } }
-            ErrorLine { error: error(), class: "wi-quick-error" }
+            span { class: "wi-quick-hint", if saving.busy() { "Adding…" } else { "Enter to add" } }
+            ErrorLine { error: saving.error(), class: "wi-quick-error" }
         }
     }
 }
