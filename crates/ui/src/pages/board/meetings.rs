@@ -528,15 +528,15 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
                 None => input.validate_new(Utc::now()),
                 Some(_) => input.validate(),
             };
-            match checked {
+            let result = match checked {
                 Err(err) => Err(err),
                 Ok(()) => match editing {
                     None => api::meetings::create_meeting(board, input).await.map(|_| ()),
                     Some(meeting) => api::meetings::update_meeting(board, meeting, input).await,
                 }
                 .map_err(|err| error_text(&err)),
-            }
-            .map_err(|err| capitalized(&err))
+            };
+            result.map_err(|err| capitalized(&err))
         };
         saving.run(call, move |()| {
             popover::hide(DIALOG);

@@ -207,19 +207,14 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
 
     use_drop(save_title);
 
-    // Its icon, in the board's icon dialog: here and in the side panel at
-    // once.
-    let summary = PageSummary {
-        id: page_id,
-        space_id,
-        parent_id: meta.parent,
-        title: file.title.clone(),
-        emoji: file.emoji.clone(),
-        is_template: file.template,
-        updated_at: meta.updated_at,
-        folder: false,
+    // Its icon, in the board's icon dialog as its ⋯ menu opens it: changed
+    // here and in the side panel at once.
+    let change_icon = move |_| {
+        let found = ctx.pages.peek().iter().find(|page| page.id == page_id).cloned();
+        if let Some(page) = found {
+            ctx.icon.open(IconFor::Page(page));
+        }
     };
-    let change_icon = move |_| ctx.icon.open(IconFor::Page(summary.clone()));
 
     // Once the title box is there: fitted to its title, and on a new, empty
     // page, focused, to go straight to the title.
@@ -451,7 +446,7 @@ fn PageHeadActions(
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
             PdfMenuItem {
                 href: board_page_pdf(board, page),
-                title,
+                title: title.clone(),
                 onerror: move |err| error.set(Some(err)),
                 before: Some(flush_draft),
             }
