@@ -421,7 +421,7 @@ fn ItemView(page: ItemPage, stale: bool) -> Element {
                         }
                     }
                 }
-                TitleField { editor, saved_title: item_title.clone() }
+                ItemTitle { editor, saved_title: item_title.clone() }
                 Description { editor, text, editable: editor.can_edit && current.trashed_at.is_none() }
                 SubItems { state: subitems, space, editable: editor.can_edit && current.trashed_at.is_none() }
                 Comments { state: comments, space, editable: editor.can_edit && current.trashed_at.is_none() }
@@ -437,7 +437,7 @@ const TITLE_ID: &str = "wi-title";
 /// The title, big and borderless, written in place: saved on Enter or on
 /// leaving it, put back on Esc.
 #[component]
-fn TitleField(editor: Editor, saved_title: String) -> Element {
+fn ItemTitle(editor: Editor, saved_title: String) -> Element {
     let mut draft = use_signal(|| saved_title.clone());
     let mut focused = use_signal(|| false);
     // Picks up the title as saved (or put back), unless you're typing.

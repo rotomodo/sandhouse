@@ -79,7 +79,7 @@ mod web {
                 BlogData { posts: posts.clone() }
                 ul { class: "blog-list",
                     for post in posts.iter() {
-                        li { key: "{post.slug}", PostCard { post: post.clone(), heading: true } }
+                        li { key: "{post.slug}", BlogPostCard { post: post.clone(), heading: true } }
                     }
                 }
             },
@@ -88,7 +88,7 @@ mod web {
 
     /// A post in a list: its title, what it's about, and when.
     #[component]
-    fn PostCard(post: BlogPostInfo, heading: bool) -> Element {
+    fn BlogPostCard(post: BlogPostInfo, heading: bool) -> Element {
         let to = Route::BlogArticle { slug: post.slug.clone() };
         rsx! {
             article { class: "blog-card",
@@ -177,7 +177,7 @@ mod web {
                             h2 { "More from the blog" }
                             ul { class: "blog-list",
                                 for other in post.more.iter() {
-                                    li { key: "{other.slug}", PostCard { post: other.clone(), heading: false } }
+                                    li { key: "{other.slug}", BlogPostCard { post: other.clone(), heading: false } }
                                 }
                             }
                         }
