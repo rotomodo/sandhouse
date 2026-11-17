@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO api_tokens (user_id, name, token_hash, prefix, access, board_ids, kind, client_id, grant_id, expires_at)\n         SELECT g.user_id, left(c.name, 60), $2, $3, g.access, g.board_ids, 'oauth', g.client_id, g.id,\n                now() + make_interval(secs => $4::float8)\n         FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id\n         WHERE g.id = $1\n         RETURNING access AS \"access: TokenAccess\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "access: TokenAccess",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b1efacb4b2c73adb41d84aed68211931b53ae8195b5df35a9bcc28a5bbf715f7"
+}

@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH t AS (\n               INSERT INTO api_tokens (user_id, name, token_hash, prefix, access, board_ids, expires_at)\n               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(days => $7::int))\n               RETURNING id, name, prefix, access, created_at, last_used_at, expires_at, board_ids\n           )\n           SELECT t.id AS \"id!\", t.name AS \"name!\", t.prefix AS \"prefix!\", t.access AS \"access!: TokenAccess\",\n                  t.created_at AS \"created_at!\", t.last_used_at AS \"last_used_at?\", t.expires_at AS \"expires_at?\",\n                  t.board_ids AS \"board_ids?\",\n                  (SELECT array_agg(b.name ORDER BY i.n) FROM unnest(t.board_ids) WITH ORDINALITY AS i (id, n)\n                   LEFT JOIN boards b ON b.id = i.id) AS \"board_names?: Vec<Option<String>>\"\n           FROM t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "prefix!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "access!: TokenAccess",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_used_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "board_ids?",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 8,
+        "name": "board_names?: Vec<Option<String>>",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Text",
+        "Text",
+        "UuidArray",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "7682424f1e3d2b502e047305d6508a77e12aaee0838302df3eed4db7b9717ee5"
+}

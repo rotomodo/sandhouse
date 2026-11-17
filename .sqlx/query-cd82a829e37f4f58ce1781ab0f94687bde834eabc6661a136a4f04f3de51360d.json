@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM work_item_labels WHERE space_id = $1) AS \"labels!\",\n                  (SELECT count(*) FROM work_item_cycles WHERE space_id = $1) AS \"cycles!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "labels!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "cycles!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "cd82a829e37f4f58ce1781ab0f94687bde834eabc6661a136a4f04f3de51360d"
+}

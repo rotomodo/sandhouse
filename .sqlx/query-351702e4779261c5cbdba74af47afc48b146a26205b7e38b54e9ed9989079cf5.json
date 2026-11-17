@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spaces SET private_to = $3, members_only = $4, is_public = $5\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL\n           AND (NOT $5 OR kind = ANY($6))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Bool",
+        {
+          "Custom": {
+            "name": "space_kind[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "space_kind",
+                  "kind": {
+                    "Enum": [
+                      "pages",
+                      "todo",
+                      "wiki",
+                      "study",
+                      "diagram",
+                      "slides",
+                      "app",
+                      "latex"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "351702e4779261c5cbdba74af47afc48b146a26205b7e38b54e9ed9989079cf5"
+}

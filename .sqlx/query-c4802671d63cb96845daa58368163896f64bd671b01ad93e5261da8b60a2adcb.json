@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id, t.name, t.prefix, t.access AS \"access: TokenAccess\", t.created_at, t.last_used_at,\n                  t.expires_at, t.board_ids,\n                  (SELECT array_agg(b.name ORDER BY i.n) FROM unnest(t.board_ids) WITH ORDINALITY AS i (id, n)\n                   LEFT JOIN boards b ON b.id = i.id) AS \"board_names: Vec<Option<String>>\"\n           FROM api_tokens t\n           WHERE t.user_id = $1 AND t.revoked_at IS NULL AND t.kind = 'personal'\n           ORDER BY t.created_at DESC, t.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "prefix",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "access: TokenAccess",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_used_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "board_ids",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 8,
+        "name": "board_names: Vec<Option<String>>",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "c4802671d63cb96845daa58368163896f64bd671b01ad93e5261da8b60a2adcb"
+}

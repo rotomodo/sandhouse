@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id AS \"id!\", i.object_key AS \"object_key!\"\n           FROM unnest($1::uuid[], $3::text[]) AS w (id, shown)\n           JOIN card_images i ON i.id = w.id\n           WHERE EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)\n              OR EXISTS (SELECT 1 FROM space_docs d JOIN spaces s ON s.id = d.space_id\n                         WHERE d.board_id = i.board_id AND d.kind = ANY($4) AND s.is_public\n                           AND s.trashed_at IS NULL AND d.trashed_at IS NULL AND d.plain_text LIKE w.shown)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "object_key!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fb54babdd87df7a1236c4851ec0d863f4e8ca0fbc83445f56944bff55182f55a"
+}

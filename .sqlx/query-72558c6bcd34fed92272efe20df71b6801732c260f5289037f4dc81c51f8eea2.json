@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.title, d.summary->>'emoji' AS emoji, d.plain_text\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           WHERE d.space_id = $1 AND d.kind = $5 AND d.trashed_at IS NULL AND s.trashed_at IS NULL\n             AND d.plain_text ILIKE $2\n             AND CASE WHEN $3::uuid IS NULL THEN s.is_public ELSE d.board_id = $3 END\n           ORDER BY d.title ILIKE $2 DESC, d.updated_at DESC, d.id\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "plain_text",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "72558c6bcd34fed92272efe20df71b6801732c260f5289037f4dc81c51f8eea2"
+}

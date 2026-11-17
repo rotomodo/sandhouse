@@ -1,0 +1,133 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.user_id, p.created_at,\n                  COALESCE(actor.username, friend.username, author.username) AS who,\n                  (n.read_at IS NOT NULL\n                   OR (p.friend_id IS NOT NULL AND f.accepted_at IS NOT NULL)\n                   OR COALESCE(CASE WHEN chm.thread_id IS NULL THEN cr.read_at ELSE tr.read_at END >= chm.created_at, false))\n                      AS \"read!\",\n                  (CASE WHEN ch.board_id IS NULL THEN ch.id END) AS \"conversation_id?\", chm.body AS \"message?\",\n                  (dm.user_id IS NOT NULL AND dm.accepted_at IS NULL) AS \"request!\",\n                  n.kind AS \"kind?\", b.id AS \"board_id?\", b.name AS \"board_name?\",\n                  wi.number AS \"work_item_number?\", wi.title AS \"work_item_title?\", mt.title AS \"meeting_title?\",\n                  (p.friend_id IS NOT NULL) AS \"friend!\",\n                  ch.id AS \"channel_id?\", ch.name AS \"channel_name?\", COALESCE(ch.is_chat, false) AS \"channel_is_chat!\",\n                  chm.thread_id AS \"channel_thread_id?\"\n           FROM push_notices p\n           LEFT JOIN notifications n ON n.id = p.notification_id\n           LEFT JOIN users actor ON actor.id = n.actor_id\n           LEFT JOIN channel_messages chm ON chm.id = p.channel_message_id\n           LEFT JOIN users author ON author.id = chm.author_id\n           LEFT JOIN board_channels ch ON ch.id = chm.channel_id\n           LEFT JOIN channel_members dm ON ch.board_id IS NULL AND dm.channel_id = ch.id AND dm.user_id = p.user_id\n           LEFT JOIN channel_reads cr ON cr.channel_id = chm.channel_id AND cr.user_id = p.user_id\n           LEFT JOIN thread_reads tr ON tr.thread_id = chm.thread_id AND tr.user_id = p.user_id\n           LEFT JOIN boards b ON b.id = COALESCE(n.board_id, ch.board_id)\n           LEFT JOIN work_items wi ON wi.id = n.work_item_id\n           LEFT JOIN board_meetings mt ON mt.id = n.meeting_id\n           LEFT JOIN users friend ON friend.id = p.friend_id\n           LEFT JOIN friendships f\n               ON f.user_low = LEAST(p.user_id, p.friend_id) AND f.user_high = GREATEST(p.user_id, p.friend_id)\n           WHERE p.id IN (\n               (SELECT id FROM push_notices\n                WHERE $1::uuid IS NULL AND pushed_at IS NULL\n                ORDER BY id LIMIT $4)\n               UNION ALL\n               (SELECT id FROM push_notices\n                WHERE user_id = $1 AND id > $2 AND created_at > now() - make_interval(mins => $3)\n                ORDER BY id LIMIT $4)\n           )\n           ORDER BY p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "who",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "read!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "conversation_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "message?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "request!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "kind?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "board_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "board_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "work_item_number?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 12,
+        "name": "work_item_title?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "meeting_title?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "friend!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 15,
+        "name": "channel_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 16,
+        "name": "channel_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "channel_is_chat!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 18,
+        "name": "channel_thread_id?",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false,
+      null,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      false,
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "c944ee01b531f5fcaf3c534b1b5302186f68443fa1fe2c1343eaeedb6e841550"
+}

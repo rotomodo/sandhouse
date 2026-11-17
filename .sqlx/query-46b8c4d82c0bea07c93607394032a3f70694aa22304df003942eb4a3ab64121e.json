@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_cluster_kinds (model, number, kind, share)\n         SELECT $1, t.number, t.kind::space_kind, t.share\n         FROM unnest($2::smallint[], $3::text[], $4::real[]) AS t(number, kind, share)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int2Array",
+        "TextArray",
+        "Float4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46b8c4d82c0bea07c93607394032a3f70694aa22304df003942eb4a3ab64121e"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_clusters (model, number, centroid, boards)\n         SELECT $1, c.number, string_to_array(c.centroid, ',')::real[], c.boards\n         FROM unnest($2::smallint[], $3::text[], $4::int[]) AS c(number, centroid, boards)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int2Array",
+        "TextArray",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0f417801a960c3566c86f53374965eeeffa372f87728a0f781b84916591e9ce"
+}

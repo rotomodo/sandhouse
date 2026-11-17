@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spaces s SET home_page_id = $3\n         WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'wiki' AND s.trashed_at IS NULL\n           AND ($3::uuid IS NULL\n                OR EXISTS (SELECT 1 FROM space_docs p\n                           WHERE p.id = $3 AND p.space_id = s.id AND p.kind = $4 AND p.trashed_at IS NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ecac786fc7e6afb950249b44335095d3fca8d58dc002c35fbe933d6184df97e5"
+}

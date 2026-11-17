@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_channels SET members_only = false\n           WHERE board_id = $1 AND id = $2 AND members_only AND NOT is_chat\n           RETURNING id, board_id, kind AS \"kind: ChannelKind\", name, NULL::uuid[] AS members, is_chat, created_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: ChannelKind",
+        "type_info": {
+          "Custom": {
+            "name": "channel_kind",
+            "kind": {
+              "Enum": [
+                "text",
+                "voice"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "members",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_chat",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_by",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "6c49018122c1878a67c21052b38995642ec80ae410a8a5057fabc8fc7d43639b"
+}

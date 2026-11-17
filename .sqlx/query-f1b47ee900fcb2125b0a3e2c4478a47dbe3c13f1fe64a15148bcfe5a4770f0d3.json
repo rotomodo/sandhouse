@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.content_type, i.object_key FROM card_images i\n           WHERE i.id = $1\n             AND (EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)\n                  OR EXISTS (SELECT 1 FROM space_docs d JOIN spaces s ON s.id = d.space_id\n                             WHERE d.board_id = i.board_id AND d.kind = ANY($4) AND s.is_public\n                               AND s.trashed_at IS NULL AND d.trashed_at IS NULL AND d.plain_text LIKE $3))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "content_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "object_key",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f1b47ee900fcb2125b0a3e2c4478a47dbe3c13f1fe64a15148bcfe5a4770f0d3"
+}

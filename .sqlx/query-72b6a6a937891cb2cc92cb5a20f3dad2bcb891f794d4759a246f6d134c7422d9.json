@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM spaces\n                          WHERE id = $2 AND board_id = $1 AND kind = ANY($4) AND trashed_at IS NULL)\n                  AND ($3::uuid IS NULL\n                       OR EXISTS (SELECT 1 FROM space_docs\n                                  WHERE id = $3 AND space_id = $2 AND kind = ANY($5) AND trashed_at IS NULL))\n                  AS \"takes!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "takes!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "space_kind[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "space_kind",
+                  "kind": {
+                    "Enum": [
+                      "pages",
+                      "todo",
+                      "wiki",
+                      "study",
+                      "diagram",
+                      "slides",
+                      "app",
+                      "latex"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "72b6a6a937891cb2cc92cb5a20f3dad2bcb891f794d4759a246f6d134c7422d9"
+}
