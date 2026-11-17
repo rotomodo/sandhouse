@@ -27,13 +27,11 @@ use uuid::Uuid;
 
 use super::{
     BoardCtx, PaneHeader,
-    doc_space::{create_doc, rename_doc, space_docs},
+    doc_space::{NewButton, SpaceHead, create_doc, rename_doc, space_docs},
     folders::{self, FolderBar},
     new_page,
     page::SpaceCrumb,
     pages_space::{tree_rows, when_edited},
-    space::SpaceIcon,
-    space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
@@ -98,9 +96,7 @@ pub fn StudySpace(space: Space, folder: Option<Uuid>) -> Element {
     let space_id = space.id;
     let mut tab = use_signal(|| Tab::Decks);
     let mut adding = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
     let can_edit = ctx.can_in(space_id, Permission::Edit);
-    let board_name = ctx.board.read().name.clone();
 
     // The decks and quizzes as they are on this device; your standing on
     // each from the server, when it can be reached.
@@ -110,125 +106,48 @@ pub fn StudySpace(space: Space, folder: Option<Uuid>) -> Element {
     let records = use_resource(use_reactive!(|(board, space_id)| async move {
         api::study::space_records(board, space_id).await.ok()
     }));
-    let records = records.read().clone();
+    let records = records.read();
+    let records = &*records;
     let known = records.as_ref().map(Option::is_some);
-    let records = records.flatten();
-    // The decks' ⋯: what goes wrong, what's being copied, and what was.
+    let records = records.as_ref().and_then(Option::as_ref);
+    // What goes wrong (the decks' ⋯, the space's, adding a note), what's
+    // being copied, and what was.
     let menu = use_mutation();
     let copying = use_signal(|| None::<Copying>);
     let mut copied = use_signal(|| None::<String>);
-    // Those in the folder open, with the pages under them.
-    let notes: Vec<(PageSummary, usize)> = {
-        let mine: Vec<PageSummary> =
-            ctx.pages.read().iter().filter(|page| page.space_id == space_id).cloned().collect();
-        let here: Vec<PageSummary> = mine
+    // The notes in the folder open, and the pages under them.
+    let notes: Vec<PageSummary> = {
+        let pages = ctx.pages.read();
+        pages
             .iter()
-            .filter(|page| !page.folder && folders::folder_of(&mine, page.parent_id) == folder)
+            .filter(|page| page.space_id == space_id && !page.folder)
+            .filter(|page| folders::folder_of(&pages, page.parent_id) == folder)
             .cloned()
-            .collect();
-        tree_rows(&here).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
+            .collect()
     };
     let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
     let standing =
-        |deck: &DocMeta| records.as_ref().and_then(|records| records.decks.iter().find(|s| s.deck == deck.id).copied());
-    let all_decks: Vec<DeckEntry> =
+        |deck: &DocMeta| records.and_then(|records| records.decks.iter().find(|s| s.deck == deck.id).copied());
+    let decks: Vec<DeckEntry> =
         entries.decks.iter().map(|meta| DeckEntry { meta: meta.clone(), standing: standing(meta) }).collect();
     let quizzes: Vec<QuizSummary> = entries
         .quizzes
         .iter()
-        .map(|meta| quiz_summary(meta, records.as_ref().map_or(&[][..], |records| &records.quizzes)))
+        .map(|meta| quiz_summary(meta, records.map_or(&[][..], |records| &records.quizzes)))
         .collect();
-    let deck_count = all_decks.len();
-    let note_count = notes.len();
-    let here: Vec<DeckEntry> = all_decks.iter().filter(|deck| deck.meta.parent == folder).cloned().collect();
-
-    let decks = if !listed {
-        rsx! { Loading {} }
-    } else if all_decks.is_empty() && !adding() && bare {
-        rsx! {
-            EmptyState { icon: icon::DECK, title: "No decks yet",
-                action: rsx! {
-                    if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button", onclick: move |_| adding.set(true),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "New deck"
-                        }
-                    }
-                },
-                "A deck is a stack of flash cards: a question or term on the front, the answer on the back. "
-                "Everyone on the board studies the same cards, each at their own pace: cards you know come "
-                "back less often, ones you miss come back soon. There's a quiz for each deck, too."
-            }
-        }
-    } else {
-        rsx! {
-            div { class: "st-decks",
-                for deck in here {
-                    DeckCard { key: "{deck.meta.id}", deck, menu, copying, on_change: move |_| docs.refresh(board) }
-                }
-            }
-        }
-    };
-
-    let notes_body = if notes.is_empty() && bare {
-        rsx! {
-            EmptyState { icon: icon::PAGE, title: "No notes yet",
-                action: rsx! {
-                    if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button",
-                            onclick: move |_| add_note(ctx, space_id, folder, error),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "New note"
-                        }
-                    }
-                },
-                "Notes are pages for what you're studying: summaries, worked examples, past questions, "
-                "who's covering which chapter. They're written in Markdown and nest, like any page."
-            }
-        }
-    } else {
-        rsx! {
-            ul { class: "wk-list", "aria-label": "Notes",
-                for (page, depth) in notes {
-                    li { key: "{page.id}", class: "wk-row",
-                        Link {
-                            class: "wk-row-link",
-                            to: Route::PageView { id: board, page: page.id },
-                            style: "padding-left: {20 + depth * INDENT_PX}px;",
-                            PageIcon { emoji: page.emoji.clone() }
-                            span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
-                                "{page.display_title()}"
-                            }
-                            span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
-                        }
-                    }
-                }
-            }
-        }
-    };
+    let deck_count = decks.len();
+    let note_count = tree_rows(&notes).len();
 
     rsx! {
-        document::Title { "{space.title} · {board_name} · SandHouse" }
-        PaneHeader {
+        SpaceHead { space: space.clone(), errors: menu,
             actions: rsx! {
-                SpaceActions { space: space.clone(), place: "head", onerror: move |err| error.set(Some(err)) }
                 if can_edit && tab() == Tab::Decks {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: adding(),
-                        onclick: move |_| adding.set(true),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New deck"
-                    }
+                    NewButton { label: "New deck", disabled: adding(), onclick: move |_| adding.set(true) }
                 }
                 if can_edit && tab() == Tab::Notes {
-                    button { class: "button button-primary button-small", r#type: "button",
-                        onclick: move |_| add_note(ctx, space_id, folder, error),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New note"
-                    }
+                    NewButton { label: "New note", onclick: move |_| add_note(ctx, space_id, folder, menu) }
                 }
             },
-            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
-            span { "{space.title}" }
         }
         div { class: "bw-scroll",
             div { class: "dm-tabs st-tabs", role: "tablist",
@@ -250,28 +169,114 @@ pub fn StudySpace(space: Space, folder: Option<Uuid>) -> Element {
                     }
                 }
             }
-            ErrorLine { error: error(), class: "form-error wk-list-error" }
             ErrorLine { error: menu.error(), class: "form-error wk-list-error" }
             if let Some(done) = copied() {
                 p { class: "st-hint st-copied", role: "status", "{done}" }
             }
             match tab() {
-                Tab::Decks => rsx! {
-                    FolderBar { space: space.clone(), folder, onerror: move |err| error.set(Some(err)) }
-                    if adding() {
-                        NewDeck { space: space_id, folder, on_cancel: move |_| adding.set(false) }
-                    }
-                    {decks}
-                },
-                Tab::Notes => rsx! {
-                    FolderBar { space: space.clone(), folder, onerror: move |err| error.set(Some(err)) }
-                    {notes_body}
-                },
-                Tab::Quizzes => rsx! { SpaceQuizzes { space: space_id, decks: all_decks, quizzes, menu, copying } },
-                Tab::Progress => rsx! { SpaceProgress { decks: all_decks, known } },
+                Tab::Decks => rsx! { DecksTab { space: space.clone(), folder, decks, listed, bare, adding, menu, copying } },
+                Tab::Notes => rsx! { NotesTab { space: space.clone(), folder, notes, bare, menu } },
+                Tab::Quizzes => rsx! { SpaceQuizzes { space: space_id, decks, quizzes, menu, copying } },
+                Tab::Progress => rsx! { SpaceProgress { decks, known } },
             }
         }
         CopyDialog { copying, on_copied: move |done| copied.set(Some(done)) }
+    }
+}
+
+/// The Decks tab: those in `folder` (`decks` are all the space's), with the
+/// form for a new one while `adding`.
+#[component]
+fn DecksTab(
+    space: Space,
+    folder: Option<Uuid>,
+    decks: Vec<DeckEntry>,
+    listed: bool,
+    bare: bool,
+    adding: Signal<bool>,
+    menu: Mutation,
+    copying: Signal<Option<Copying>>,
+) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let docs = use_device_docs();
+    let mut adding = adding;
+    let can_edit = ctx.can_in(space.id, Permission::Edit);
+    let body = if !listed {
+        rsx! { Loading {} }
+    } else if decks.is_empty() && !adding() && bare {
+        rsx! {
+            EmptyState { icon: icon::DECK, title: "No decks yet",
+                action: rsx! {
+                    if can_edit {
+                        NewButton { label: "New deck", onclick: move |_| adding.set(true) }
+                    }
+                },
+                "A deck is a stack of flash cards: a question or term on the front, the answer on the back. "
+                "Everyone on the board studies the same cards, each at their own pace: cards you know come "
+                "back less often, ones you miss come back soon. There's a quiz for each deck, too."
+            }
+        }
+    } else {
+        rsx! {
+            div { class: "st-decks",
+                for deck in decks.into_iter().filter(|deck| deck.meta.parent == folder) {
+                    DeckCard { key: "{deck.meta.id}", deck, menu, copying, on_change: move |_| docs.refresh(board) }
+                }
+            }
+        }
+    };
+    rsx! {
+        FolderBar { space: space.clone(), folder, onerror: move |err| menu.fail(err) }
+        if adding() {
+            NewDeck { space: space.id, folder, on_cancel: move |_| adding.set(false) }
+        }
+        {body}
+    }
+}
+
+/// The Notes tab: `notes` (those in `folder`), as a tree.
+#[component]
+fn NotesTab(space: Space, folder: Option<Uuid>, notes: Vec<PageSummary>, bare: bool, menu: Mutation) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let space_id = space.id;
+    let can_edit = ctx.can_in(space_id, Permission::Edit);
+    let body = if notes.is_empty() && bare {
+        rsx! {
+            EmptyState { icon: icon::PAGE, title: "No notes yet",
+                action: rsx! {
+                    if can_edit {
+                        NewButton { label: "New note", onclick: move |_| add_note(ctx, space_id, folder, menu) }
+                    }
+                },
+                "Notes are pages for what you're studying: summaries, worked examples, past questions, "
+                "who's covering which chapter. They're written in Markdown and nest, like any page."
+            }
+        }
+    } else {
+        rsx! {
+            ul { class: "wk-list", "aria-label": "Notes",
+                for (page, depth) in tree_rows(&notes) {
+                    li { key: "{page.id}", class: "wk-row",
+                        Link {
+                            class: "wk-row-link",
+                            to: Route::PageView { id: board, page: page.id },
+                            style: "padding-left: {20 + depth * INDENT_PX}px;",
+                            PageIcon { emoji: page.emoji.clone() }
+                            span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
+                                "{page.display_title()}"
+                            }
+                            span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    rsx! {
+        FolderBar { space, folder, onerror: move |err| menu.fail(err) }
+        {body}
     }
 }
 
@@ -439,11 +444,11 @@ fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> El
     }
 }
 
-/// `new_page` for the Notes tab.
-fn add_note(ctx: BoardCtx, space: Uuid, folder: Option<Uuid>, mut error: Signal<Option<String>>) {
-    error.set(None);
+/// `new_page` for the Notes tab, failing into `menu`.
+fn add_note(ctx: BoardCtx, space: Uuid, folder: Option<Uuid>, menu: Mutation) {
+    menu.clear();
     if let Err(err) = new_page(ctx, space, folder) {
-        error.set(Some(format!("Couldn't add a note: {err}")));
+        menu.fail(format!("Couldn't add a note: {err}"));
     }
 }
 
