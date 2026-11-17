@@ -15,7 +15,9 @@ name: CI
 # Everything runs side by side, each job on its own runner: the image is built
 # while the checks run, pushed as `candidate-<commit>`, and only tagged
 # `latest` and `sha-<commit>` (what gets deployed) once every check has
-# passed (`release`), then deployed to the droplet (`deploy`). See
+# passed (`release`), then deployed to the droplet (`deploy`). A check that
+# fails cancels the whole run, as nothing will be deployed: the app and image
+# builds would otherwise carry on for another ~15 minutes. See
 # docs/guides/ci-and-deploy.md.
 #
 #   lint ───────┐
@@ -56,6 +58,10 @@ jobs:
   lint:
     name: Lint (server) and .sqlx/
     runs-on: ubuntu-24.04
+    # actions: write, to cancel the run when this check fails.
+    permissions:
+      contents: read
+      actions: write
     services:
       # Same image as build/dev/Dockerfile.db: the schema the queries are
       # checked against.
@@ -127,11 +133,22 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+      # A failed check means nothing gets deployed: stop the rest of the run
+      # (the app and image builds, ~15 minutes) instead of letting it finish.
+      - name: Cancel the run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   # The crates that go into the wasm bundle; a target of its own, so it
   # shares nothing with the other jobs' builds.
   lint-web:
     name: Lint (browser build)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v6
 
@@ -145,9 +162,19 @@ jobs:
       - name: Lint (browser build)
         run: cargo lint-web -- -D warnings
 
+      # As in `lint`: a failed check stops the run.
+      - name: Cancel the run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   test:
     name: Unit and database tests
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
     services:
       # The database tests make a throwaway database per test here, with
       # every migration applied by #[sqlx::test].
@@ -205,9 +232,19 @@ jobs:
       - name: Unit and database tests
         run: cargo test --workspace --features db-tests
 
+      # As in `lint`: a failed check stops the run.
+      - name: Cancel the run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v6
 
@@ -220,6 +257,13 @@ jobs:
       # .cargo/audit.toml.
       - name: Audit Cargo.lock
         run: cargo audit
+
+      # As in `lint`: a failed check stops the run.
+      - name: Cancel the run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # The server binary and the wasm bundle with its assets, into dist/.
   app:

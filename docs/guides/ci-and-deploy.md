@@ -13,7 +13,11 @@ the app shows are Markdown under `crates/`, so changing those still runs it.
 
 Every job runs on its own runner, side by side: the image is built while the
 checks run, only tagged for deploying once they've all passed, and then
-deployed.
+deployed. A check that fails (`lint`, `lint-web`, `test`, `audit`) cancels
+the whole run from its last step (`gh run cancel`, hence those jobs'
+`actions: write`): nothing will be deployed, and the app and image builds
+would otherwise carry on for another ~15 minutes. The failed job keeps its
+red mark; the others show as cancelled.
 
 ```
 lint ───────┐

@@ -10,6 +10,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Without a psql of its own, use the dev database container's.
+if ! command -v psql >/dev/null; then
+  psql() { docker exec -i ant_dev_db psql "$@"; }
+fi
+
 server=${SQLX_PREPARE_SERVER:-postgres://ant:ant@127.0.0.1:5432}
 db=sqlx_prepare_$$
 admin="$server/ant"
@@ -31,7 +36,7 @@ trap cleanup EXIT
 
 # Plain psql, in name order, as CI applies them.
 for f in migrations/*.sql; do
-  psql "$server/$db" -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null
+  psql "$server/$db" -v ON_ERROR_STOP=1 -q <"$f" >/dev/null
 done
 
 rm -f .sqlx/*.json
