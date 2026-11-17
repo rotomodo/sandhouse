@@ -23,7 +23,8 @@ use models::{
 };
 use crate::{
     Route,
-    components::{Brand, ErrorLine, LoadError, Loading, LoadingBoundary, Redirect, use_mutation},
+    cache::loaded,
+    components::{Brand, ErrorLine, LoadingBoundary, Redirect, use_mutation},
     error_text,
     pages::{FeedQuery, FeedView},
 };
@@ -52,11 +53,10 @@ fn WelcomeLoader() -> Element {
         api::onboarding::onboarding_status().await.map_err(|err| error_text(&err))
     })?;
 
-    match &*status.read() {
-        None => rsx! { Loading {} },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
-        Some(Ok(Some(status))) => rsx! { Wizard { status: status.clone() } },
-        Some(Err(err)) => rsx! { LoadError { what: "load this page", err } },
+    match loaded(status, "load this page") {
+        Ok(None) => rsx! { Redirect { to: Route::sign_in() } },
+        Ok(Some(status)) => rsx! { Wizard { status } },
+        Err(shown) => shown,
     }
 }
 

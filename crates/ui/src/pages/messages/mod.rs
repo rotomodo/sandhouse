@@ -37,7 +37,7 @@ use models::{
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cache, use_cached},
+    cache::{Key as CacheKey, loaded, use_cache, use_cached},
     components::{Avatar, LoadError, Loading, LoadingBoundary, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
     error_text,
     gateway::use_topic,
@@ -314,12 +314,13 @@ fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
 #[component]
 pub(crate) fn MessagesPanel() -> Element {
     let me = use_me().map(|user| user.id);
-    let mut loaded = use_resource(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) });
+    let mut conversations =
+        use_resource(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) });
     let news = use_topic(me.map(Topic::Inbox));
     use_future(move || async move {
         loop {
             news.changed(LIST_POLL_MS).await;
-            loaded.restart();
+            conversations.restart();
         }
     });
     let mut folder = use_signal(|| Folder::Messages);
@@ -332,10 +333,9 @@ pub(crate) fn MessagesPanel() -> Element {
             }
         };
     };
-    let list = match &*loaded.read() {
-        None => return rsx! { Loading {} },
-        Some(Err(err)) => return rsx! { LoadError { what: "load your messages", err } },
-        Some(Ok(list)) => list.clone(),
+    let list = match loaded(conversations, "load your messages") {
+        Ok(list) => list,
+        Err(shown) => return shown,
     };
     let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();
     let rows: Vec<ConversationSummary> = list.into_iter().filter(|row| row.folder == folder()).collect();

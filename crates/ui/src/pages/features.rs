@@ -15,10 +15,10 @@ use models::feature::{Feature, FeatureInfo};
 
 use crate::{
     Route, address,
-    cache::use_reloaded,
+    cache::{loaded, use_reloaded},
     components::{
-        FEATURES_DESCRIPTION, FeatureData, FeaturesData, Footer, LoadError, Loading, LoadingBoundary, Missing,
-        PageMeta, TopBar, markdown::WikiMarkdown,
+        FEATURES_DESCRIPTION, FeatureData, FeaturesData, Footer, LoadingBoundary, Missing, PageMeta, TopBar,
+        markdown::WikiMarkdown,
     },
 };
 
@@ -61,11 +61,9 @@ pub fn Features() -> Element {
 /// Every feature, in order.
 #[component]
 fn FeatureList() -> Element {
-    let loaded = use_server_future(api::features::features)?;
-    match &*loaded.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load the features", err: err.to_string() } },
-        Some(Ok(features)) => rsx! {
+    match loaded(use_server_future(api::features::features)?, "load the features") {
+        Err(shown) => shown,
+        Ok(features) => rsx! {
             FeaturesData { features: features.clone() }
             ul { class: "features-grid",
                 for feature in features.iter() {
@@ -100,13 +98,9 @@ pub fn FeaturePage(slug: String) -> Element {
 /// The feature itself, once it's loaded.
 #[component]
 fn Article(slug: String) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|slug| api::features::feature(slug)))? else {
-        return rsx! { Loading {} };
-    };
-    match &*loaded.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open this page", err: err.to_string() } },
-        Some(Ok(None)) => rsx! {
+    match loaded(use_reloaded(use_reactive!(|slug| api::features::feature(slug)))?, "open this page") {
+        Err(shown) => shown,
+        Ok(None) => rsx! {
             Missing { title: "Not found · SandHouse" }
             div { class: "feature-missing",
                 h1 { "No such page" }
@@ -116,7 +110,7 @@ fn Article(slug: String) -> Element {
                 }
             }
         },
-        Some(Ok(Some(feature))) => rsx! { FeatureView { feature: feature.clone() } },
+        Ok(Some(feature)) => rsx! { FeatureView { feature } },
     }
 }
 

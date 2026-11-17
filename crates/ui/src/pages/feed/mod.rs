@@ -29,9 +29,10 @@ pub use query::{FeedQuery, FeedView};
 
 use crate::{
     Route, address,
+    cache::loaded,
     components::{
-        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, LoadingBoundary, PageMeta, PostCard,
-        SearchBox, StructuredData, TopBar, WebsiteLink,
+        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, LoadingBoundary, PageMeta, PostCard, SearchBox,
+        StructuredData, TopBar, WebsiteLink,
         icon::{self, Icon},
     },
     history, keyed,
@@ -233,10 +234,9 @@ fn FreshPosts(query: FeedQuery) -> Element {
     let just_posted = use_hook(|| memory.just_posted());
     use_effect(move || memory.shown_just_posted());
 
-    let (mut first, ranked) = match &*first.read() {
-        None => return rsx! { Loading {} },
-        Some(Err(err)) => return rsx! { LoadError { what: "load posts", err } },
-        Some(Ok(page)) => page.clone(),
+    let (mut first, ranked) = match loaded(first, "load posts") {
+        Ok(page) => page,
+        Err(shown) => return shown,
     };
     if let Some(post) = just_posted.filter(|_| !query.is_filtered()) {
         first.retain(|other| other.id != post.id);

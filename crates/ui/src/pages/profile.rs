@@ -12,8 +12,8 @@ use crate::{
     Route,
     cache::{loaded, use_reloaded},
     components::{
-        Avatar, BlockButton, DESCRIPTION_CHARS, Dropdown, Footer, FriendButton, InviteItems, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
-        ReportButton, TopBar, joined,
+        Avatar, BlockButton, DESCRIPTION_CHARS, Dropdown, Footer, FriendButton, InviteItems, LoadingBoundary, Missing,
+        PageMeta, PostCard, ProfileCard, ProfileLinks, ReportButton, TopBar, joined,
     },
     address, error_text,
     shell::use_me,
@@ -45,7 +45,7 @@ fn ProfileLoader(handle: String) -> Element {
     // Rendered on the server like the feed, so a shared profile link
     // arrives filled in. What's between you and them is asked at once,
     // together, and only when there's a you.
-    let Some(loaded) = use_reloaded(use_reactive!(|handle, signed_in| async move {
+    let found = use_reloaded(use_reactive!(|handle, signed_in| async move {
         let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
             return Ok(None);
         };
@@ -58,15 +58,11 @@ fn ProfileLoader(handle: String) -> Element {
             false => (false, None),
         };
         Ok::<_, String>(Some(Loaded { profile, blocked, friendship }))
-    }))?
-    else {
-        return rsx! { Loading {} };
-    };
+    }))?;
 
-    match &*loaded.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load this profile", err } },
-        Some(Ok(None)) => rsx! {
+    match loaded(found, "load this profile") {
+        Err(shown) => shown,
+        Ok(None) => rsx! {
             Missing { title: "No such person · SandHouse" }
             div { class: "feed-empty",
                 p { "Nobody here goes by that name." }
@@ -74,11 +70,11 @@ fn ProfileLoader(handle: String) -> Element {
             }
         },
         // Keyed, so another profile doesn't keep this one's Block clicks.
-        Some(Ok(Some(loaded))) => rsx! {
+        Ok(Some(found)) => rsx! {
             PublicProfile {
-                key: "{loaded.profile.user.id}",
-                loaded: loaded.clone(),
-                mine: my_id == Some(loaded.profile.user.id),
+                key: "{found.profile.user.id}",
+                mine: my_id == Some(found.profile.user.id),
+                loaded: found.clone(),
                 signed_in,
             }
         },

@@ -7,7 +7,8 @@ use dioxus::prelude::*;
 use super::FeedQuery;
 use crate::{
     Route,
-    components::{BoardTile, JoinButton, LoadError, Loading, LoadingBoundary},
+    cache::loaded,
+    components::{BoardTile, JoinButton, LoadingBoundary},
     error_text,
 };
 use models::discovery::{FindBoards, ListedBoard};
@@ -21,7 +22,7 @@ pub(super) fn BoardsList(query: FeedQuery) -> Element {
 
 #[component]
 fn FoundBoards(query: FeedQuery) -> Element {
-    let loaded = {
+    let found = {
         let query = query.clone();
         use_server_future(move || {
             let query = query.clone();
@@ -32,10 +33,9 @@ fn FoundBoards(query: FeedQuery) -> Element {
         })?
     };
 
-    let FindBoards { boards, .. } = match &*loaded.read() {
-        None => return rsx! { Loading {} },
-        Some(Err(err)) => return rsx! { LoadError { what: "load boards", err } },
-        Some(Ok(found)) => found.clone(),
+    let FindBoards { boards, .. } = match loaded(found, "load boards") {
+        Ok(found) => found,
+        Err(shown) => return shown,
     };
 
     if boards.is_empty() {

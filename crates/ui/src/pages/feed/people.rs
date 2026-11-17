@@ -13,8 +13,9 @@ use models::{
 };
 use crate::{
     Route,
+    cache::loaded,
     components::{
-        Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, InviteItems, LoadError, Loading, LoadingBoundary,
+        Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, InviteItems, LoadingBoundary,
         icon::{self, Icon},
     },
     error_text,
@@ -30,7 +31,7 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
 
 #[component]
 fn FoundPeople(query: FeedQuery) -> Element {
-    let loaded = {
+    let found = {
         let query = query.clone();
         use_server_future(move || {
             let query = query.clone();
@@ -42,10 +43,9 @@ fn FoundPeople(query: FeedQuery) -> Element {
     };
     let signed_in = use_my_boards().boards.read().is_some();
 
-    let FindPeople { people, ranked, filtered, you } = match &*loaded.read() {
-        None => return rsx! { Loading {} },
-        Some(Err(err)) => return rsx! { LoadError { what: "load people", err } },
-        Some(Ok(found)) => found.clone(),
+    let FindPeople { people, ranked, filtered, you } = match loaded(found, "load people") {
+        Ok(found) => found,
+        Err(shown) => return shown,
     };
 
     rsx! {

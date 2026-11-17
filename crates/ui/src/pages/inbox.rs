@@ -13,8 +13,9 @@ use dioxus::prelude::*;
 
 use crate::{
     Route,
+    cache::loaded,
     components::{
-        Avatar, BoardTile, ErrorLine, Footer, LoadError, Loading, Mutation, RequireSignIn, ScreenBar, TopBar, ago,
+        Avatar, BoardTile, ErrorLine, Footer, Mutation, RequireSignIn, ScreenBar, TopBar, ago,
         icon::{self, Icon},
     },
     error_text,
@@ -66,10 +67,9 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
         }
     };
 
-    let body = match &*feed.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load your inbox", err } },
-        Some(Ok(feed))
+    let body = match loaded(feed, "load your inbox") {
+        Err(shown) => shown,
+        Ok(feed)
             if feed.notices.is_empty()
                 && feed.comments.is_empty()
                 && feed.channels.is_empty()
@@ -82,12 +82,12 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
             }
             }
         }
-        Some(Ok(InboxFeed { notices, channels, mentions, comments })) => rsx! {
+        Ok(InboxFeed { notices, channels, mentions, comments }) => rsx! {
             ul { class: "inbox-list",
-                for channel in channels.clone() {
+                for channel in channels {
                     BusyChannelRow { key: "{channel.channel_id}", channel }
                 }
-                for entry in by_time(&[notices.as_slice(), comments.as_slice()].concat(), mentions) {
+                for entry in by_time(&[notices.as_slice(), comments.as_slice()].concat(), &mentions) {
                     match entry {
                         Entry::Notice(notice) => rsx! { NoticeRow { key: "{notice.id}", notice, error, on_change } },
                         Entry::Mention(mention) => rsx! { MentionRow { key: "{mention.message_id}", mention } },
