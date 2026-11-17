@@ -130,3 +130,6 @@ zbus-secret-service-keyring-store = { workspace = true, optional = true }
 gtk = { workspace = true, optional = true }
 notify-rust = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
+
+[lints]
+workspace = true

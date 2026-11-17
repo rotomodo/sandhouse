@@ -30,3 +30,6 @@ typst-assets.workspace = true
 typst-layout.workspace = true
 typst-pdf.workspace = true
 url.workspace = true
+
+[lints]
+workspace = true

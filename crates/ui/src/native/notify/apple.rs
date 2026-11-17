@@ -128,8 +128,13 @@ define_class!(
     #[name = "SandHouseNotificationDelegate"]
     struct Delegate;
 
+    // SAFETY: NSObjectProtocol has no requirements of its own, and NSObject
+    // already implements it.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // SAFETY: the methods below have the protocol's selectors and the
+    // argument and return types its declaration gives them, and each calls
+    // its completion handler once, as the protocol requires.
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
         /// One arriving while the app's in front: shown unless it's about
         /// the page on screen.
@@ -170,6 +175,8 @@ define_class!(
 impl Delegate {
     fn new() -> Retained<Self> {
         let this = Self::alloc().set_ivars(());
+        // SAFETY: `this` is freshly allocated with its ivars set, and
+        // NSObject's `init` takes nothing and returns the same object.
         unsafe { msg_send![super(this), init] }
     }
 }

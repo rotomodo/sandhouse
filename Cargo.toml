@@ -57,6 +57,9 @@ server = [
 name = "sandhouse"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 models = { package = "ant-models", path = "crates/models" }
 api = { package = "ant-api", path = "crates/api" }
@@ -94,6 +97,11 @@ members = ["crates/*"]
 # as the newest (api::app_version), so bump it only in the commit you tag.
 [workspace.package]
 version = "0.5.4"
+
+# Every crate takes these (`[lints] workspace = true`). CI runs clippy with
+# `-D warnings`, so every `unsafe` block needs a `// SAFETY:` comment.
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
 
 # One version of each dependency for every crate; each crate says which it
 # uses (`dep.workspace = true`) and with which extra features.

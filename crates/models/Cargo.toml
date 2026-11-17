@@ -26,3 +26,6 @@ loro.workspace = true
 
 sqlx = { workspace = true, optional = true }
 rustrict = { workspace = true, optional = true }
+
+[lints]
+workspace = true
