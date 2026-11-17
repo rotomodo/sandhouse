@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_members (channel_id, user_id, added_at)\n         SELECT $1, m.user_id, now() + make_interval(secs => i.n::float8 / 1000000)\n         FROM (SELECT user_id, min(n) AS n FROM unnest($3::uuid[]) WITH ORDINALITY AS u (user_id, n) GROUP BY user_id) i\n         JOIN board_members m ON m.board_id = $2 AND m.user_id = i.user_id AND m.joined_at IS NOT NULL\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f53ffa8759eb16df03a69e391ee1468f465ee7873cb03afee040a3679d3127d7"
+}

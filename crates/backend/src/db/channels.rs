@@ -191,11 +191,12 @@ pub async fn start_chat(
 /// Adds `members` (those on the board) to a members-only channel, after
 /// the others, in the order given.
 async fn add_in(tx: &mut sqlx::PgConnection, board: Uuid, channel: Uuid, members: &[Uuid]) -> sqlx::Result<()> {
-    // A microsecond apart, so they keep their order.
+    // A microsecond apart, so they keep their order; someone listed twice
+    // goes where they first appear.
     sqlx::query!(
         "INSERT INTO channel_members (channel_id, user_id, added_at)
          SELECT $1, m.user_id, now() + make_interval(secs => i.n::float8 / 1000000)
-         FROM unnest($3::uuid[]) WITH ORDINALITY AS i (user_id, n)
+         FROM (SELECT user_id, min(n) AS n FROM unnest($3::uuid[]) WITH ORDINALITY AS u (user_id, n) GROUP BY user_id) i
          JOIN board_members m ON m.board_id = $2 AND m.user_id = i.user_id AND m.joined_at IS NOT NULL
          ON CONFLICT DO NOTHING",
         channel,
