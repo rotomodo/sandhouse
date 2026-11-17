@@ -1,4 +1,5 @@
-//! The admin page: reviewing reports and suspending accounts. Only for
+//! The admin page: reviewing reports, suspending accounts, and the list of
+//! accounts (the Users tab). Only for
 //! accounts with `users.is_superuser`; everyone else gets a 404, as if the
 //! endpoints weren't there. Make someone an admin with SQL (see
 //! docs/guides/admin.md).
@@ -7,7 +8,11 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::{safety::ReportView, user::PublicUser};
+use models::{
+    admin::{AdminUser, UserCounts},
+    safety::ReportView,
+    user::PublicUser,
+};
 
 #[cfg(feature = "server")]
 use axum::Extension;
@@ -19,7 +24,10 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::safety::ReportStatus;
+use models::{
+    admin::{USERS_PAGE, UserSearch},
+    safety::ReportStatus,
+};
 
 /// Open reports shown at once; the oldest come first.
 pub const REPORTS_PAGE: i64 = 100;
@@ -84,6 +92,30 @@ pub async fn unsuspend_user(id: Uuid) -> Result<(), HttpError> {
     db::reports::unsuspend(&state.db, id).await.or_internal()?;
     tracing::warn!(admin = %user.0.id, user_id = %id, "lifted a suspension");
     Ok(())
+}
+
+/// Signed-up accounts, newest first, `USERS_PAGE` at a time: those that
+/// joined before `before` (the last of the page before), whose email or
+/// username contains `text`. `None` for non-admins.
+#[get("/api/admin/users?text&before", user: CurrentUser, state: Extension<AppState>)]
+pub async fn list_users(
+    text: Option<String>,
+    before: Option<DateTime<Utc>>,
+) -> Result<Option<Vec<AdminUser>>, HttpError> {
+    if !user.0.is_superuser {
+        return Ok(None);
+    }
+    let text = UserSearch::clean(text)?;
+    db::users::for_admin(&state.db, text.as_deref(), before, USERS_PAGE).await.or_internal().map(Some)
+}
+
+/// Totals over every account; `None` for non-admins.
+#[get("/api/admin/users/counts", user: CurrentUser, state: Extension<AppState>)]
+pub async fn user_counts() -> Result<Option<UserCounts>, HttpError> {
+    if !user.0.is_superuser {
+        return Ok(None);
+    }
+    db::users::counts(&state.db).await.or_internal().map(Some)
 }
 
 /// 404 for anyone but an admin.

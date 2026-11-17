@@ -220,3 +220,31 @@ async fn a_provider_sign_in_takes_over_an_unverified_password_account(pool: PgPo
     assert!(db::passwords::find_by_user(&pool, typed.id).await.unwrap().is_none());
     assert!(db::sessions::find_user(&pool, b"session").await.unwrap().is_none());
 }
+
+#[sqlx::test]
+async fn admins_list_accounts_newest_first_without_guests(pool: PgPool) {
+    let older = user(&pool, "older").await;
+    let newer = user(&pool, "newer").await;
+    db::boards::create(&pool, newer.id, "Study group").await.unwrap();
+    db::guests::create(&pool).await.unwrap();
+
+    let listed = db::users::for_admin(&pool, None, None, 10).await.unwrap();
+    assert_eq!(listed.iter().map(|row| row.user.id).collect::<Vec<_>>(), [newer.id, older.id]);
+    assert_eq!(listed[0].email, "newer@test.invalid");
+    assert_eq!(listed[0].sign_in, ["password"]);
+    assert_eq!((listed[0].boards, listed[1].boards), (1, 0));
+    assert!(listed[0].last_sign_in.is_none(), "no session yet");
+
+    // The next page goes on after the last one shown.
+    let next = db::users::for_admin(&pool, None, Some(listed[0].created_at), 10).await.unwrap();
+    assert_eq!(next.iter().map(|row| row.user.id).collect::<Vec<_>>(), [older.id]);
+
+    // By part of the email or username, in any case; LIKE's wildcards
+    // only match themselves.
+    let found = db::users::for_admin(&pool, Some("OLD"), None, 10).await.unwrap();
+    assert_eq!(found.iter().map(|row| row.user.id).collect::<Vec<_>>(), [older.id]);
+    assert!(db::users::for_admin(&pool, Some("%"), None, 10).await.unwrap().is_empty());
+
+    let counts = db::users::counts(&pool).await.unwrap();
+    assert_eq!((counts.accounts, counts.verified, counts.new_this_week, counts.guests), (2, 0, 2, 1));
+}

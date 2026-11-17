@@ -1,5 +1,10 @@
 use chrono::{DateTime, Utc};
-use models::user::{Profile, PublicUser, User};
+use models::{
+    admin::{AdminUser, UserCounts},
+    matching::Member,
+    onboarding::Intent,
+    user::{Profile, PublicUser, User},
+};
 use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::Affects;
@@ -291,4 +296,77 @@ pub async fn delete(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
     let deleted = sqlx::query!("DELETE FROM users WHERE id = $1", id).any(&mut *tx).await?;
     tx.commit().await?;
     Ok(deleted)
+}
+
+/// Signed-up accounts for the admin page, newest first: those that joined
+/// before `before` (the last one of the page before), whose email or
+/// username contains `search`. Guests aren't listed.
+pub async fn for_admin(
+    db: &PgPool,
+    search: Option<&str>,
+    before: Option<DateTime<Utc>>,
+    limit: i64,
+) -> sqlx::Result<Vec<AdminUser>> {
+    let pattern = search.map(|text| format!("%{}%", super::like_escape(text)));
+    let rows = sqlx::query!(
+        r#"SELECT u.id, u.username, u.avatar_url, u.email, u.email_verified, u.is_superuser,
+                  u.suspended_at IS NOT NULL AS "suspended!", u.created_at,
+                  EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id = u.id) AS "has_password!",
+                  ARRAY(SELECT i.provider FROM user_identities i WHERE i.user_id = u.id ORDER BY i.provider)
+                      AS "providers!",
+                  ui.intent AS "intent?: Intent",
+                  m.member AS "member?: Member",
+                  m.school AS "school?",
+                  (SELECT count(*) FROM board_members b WHERE b.user_id = u.id AND b.joined_at IS NOT NULL)
+                      AS "boards!",
+                  (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_sign_in
+           FROM users u
+           LEFT JOIN user_interests ui ON ui.user_id = u.id
+           LEFT JOIN user_match_profiles m ON m.user_id = u.id
+           WHERE NOT u.is_guest
+             AND ($1::timestamptz IS NULL OR u.created_at < $1)
+             AND ($2::text IS NULL OR u.email ILIKE $2 OR u.username ILIKE $2)
+           ORDER BY u.created_at DESC
+           LIMIT $3"#,
+        before,
+        pattern,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let password = r.has_password.then(|| "password".to_owned());
+            AdminUser {
+                user: PublicUser::new(r.id, r.username, r.avatar_url),
+                email: r.email,
+                email_verified: r.email_verified,
+                is_superuser: r.is_superuser,
+                suspended: r.suspended,
+                created_at: r.created_at,
+                sign_in: password.into_iter().chain(r.providers).collect(),
+                intent: r.intent,
+                member: r.member,
+                school: r.school.filter(|school| !school.is_empty()),
+                boards: r.boards,
+                last_sign_in: r.last_sign_in,
+            }
+        })
+        .collect())
+}
+
+/// Totals for the top of the admin page's Users tab.
+pub async fn counts(db: &PgPool) -> sqlx::Result<UserCounts> {
+    sqlx::query_as!(
+        UserCounts,
+        r#"SELECT count(*) FILTER (WHERE NOT is_guest) AS "accounts!",
+                  count(*) FILTER (WHERE NOT is_guest AND email_verified) AS "verified!",
+                  count(*) FILTER (WHERE NOT is_guest AND created_at > now() - interval '7 days') AS "new_this_week!",
+                  count(*) FILTER (WHERE NOT is_guest AND created_at > now() - interval '30 days') AS "new_this_month!",
+                  count(*) FILTER (WHERE is_guest) AS "guests!"
+           FROM users"#,
+    )
+    .fetch_one(db)
+    .await
 }

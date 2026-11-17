@@ -1,6 +1,6 @@
 # Admins and moderation
 
-Who can review reports and suspend accounts, and how.
+Who can review reports, suspend accounts and look through them, and how.
 
 ## Making someone an admin
 
@@ -42,6 +42,8 @@ UPDATE users SET is_superuser = false, email_verified = false
 
 ## What admins can do
 
+The page has two tabs, **Reports** and **Users**. On **Reports**:
+
 - **Dismiss** a report: nothing happens to the content. It closes every open
   report on the same thing.
 - **Remove** the reported post, comment or message (whoever wrote it), and
@@ -56,6 +58,24 @@ was reported can still be judged after the author edits or deletes it.
 A reported message is any chat's (a direct chat's, or a board channel's
 that the reporter sees); removing it empties it as its author deleting it
 would (`db::channels::remove`), so a thread under it stays.
+
+## The Users tab
+
+Every signed-up account, newest first, 50 at a time (**Show more** goes on
+from the oldest shown), searchable by part of the email or username. Above
+it are totals: accounts, verified emails, new this week and month, and
+guests. Guests are counted but not listed. Each row has the account's
+email, badges (admin, suspended, unverified, verified student), when it
+joined, how it signs in (password and/or providers), its onboarding answer
+and Find people "I'm a…" and school, how many boards it's in, and when its
+newest session began (blank once every session is gone).
+
+It's read-only. The queries are `db::users::for_admin` and `db::users::counts`,
+behind `api::admin::list_users` and `api::admin::user_counts`. To show
+another table, add a query to its `db` module, a server function in
+`crates/api/src/admin.rs` that answers non-admins with `None`, and a tab in
+`crates/ui/src/pages/admin.rs`. Anything that changes data goes through
+`backend::actions` like any other change, never a general table editor.
 
 ## What blocking does
 

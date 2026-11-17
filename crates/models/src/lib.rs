@@ -1,6 +1,7 @@
 //! Types that cross the wire between the server and the browser. Everything
 //! here compiles to wasm, so no sqlx, tokio or axum.
 pub mod account;
+pub mod admin;
 pub mod app;
 pub mod app_version;
 pub mod auth;
