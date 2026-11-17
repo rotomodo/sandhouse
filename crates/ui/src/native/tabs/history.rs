@@ -72,7 +72,7 @@ impl Tabs {
         self.tabs.iter().find(|tab| tab.id == self.active).expect("the open tab is one of the tabs")
     }
 
-    fn open_tab_mut(&mut self) -> &mut Tab {
+    pub(super) fn open_tab_mut(&mut self) -> &mut Tab {
         let active = self.active;
         self.tabs.iter_mut().find(|tab| tab.id == active).expect("the open tab is one of the tabs")
     }
@@ -213,6 +213,11 @@ impl TabbedHistory {
     /// A copy of the tabs as they are now, for drawing.
     pub(super) fn tabs(&self) -> Tabs {
         self.tabs.borrow().clone()
+    }
+
+    /// The open tab's id, without copying every tab's history.
+    pub(super) fn active(&self) -> u64 {
+        self.tabs.borrow().active
     }
 
     pub(super) fn wide(&self) -> bool {
