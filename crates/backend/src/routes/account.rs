@@ -52,11 +52,8 @@ async fn upload(State(state): State<AppState>, user: CurrentUser, mut form: Mult
     };
     let bytes = image.data.len();
     let avatar = Avatar { content_type: image.content_type.to_owned(), object_key: keys::avatar(user.0.id) };
-    state.files.put(&avatar.object_key, &avatar.content_type, image.data).await?;
-    if let Err(err) = db::account::save_avatar(&state.db, user.0.id, &avatar).await {
-        state.files.discard(&avatar.object_key).await;
-        return Err(err.into());
-    }
+    let record = async { db::account::save_avatar(&state.db, user.0.id, &avatar).await.map_err(ApiError::from) };
+    state.files.put_then(&avatar.object_key, &avatar.content_type, image.data, record).await?;
     tracing::info!(user_id = %user.0.id, bytes, "avatar uploaded");
 
     Ok(back_to_account(AvatarNotice::Saved))

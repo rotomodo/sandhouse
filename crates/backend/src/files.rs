@@ -253,6 +253,24 @@ impl FileStore {
         }
     }
 
+    /// Keeps `data` as the object `key`, then makes `record`, the database
+    /// write that points to it; if that fails, the object goes again, so
+    /// none is left that no row knows of.
+    pub async fn put_then<T, E: From<StoreError>>(
+        &self,
+        key: &str,
+        content_type: &str,
+        data: Vec<u8>,
+        record: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        self.put(key, content_type, data).await?;
+        let recorded = record.await;
+        if recorded.is_err() {
+            self.discard(key).await;
+        }
+        recorded
+    }
+
     /// Deletes the objects whose rows went at least `grace` ago and that
     /// nothing can bring back (`db::stored_objects::gone_due`), from
     /// Postgres and from R2; those still in use just leave the queue. One

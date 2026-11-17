@@ -184,12 +184,13 @@ pub async fn accept(file: FileStream, max: usize, fit: Fit) -> Result<Encoded, H
     Ok(images::process(upload, fit).await?)
 }
 
-/// A 429 once `recent`, someone's uploads in the last hour, reaches `limit`.
-pub fn ensure_under_hourly_limit(recent: i64, limit: i64) -> Result<(), HttpError> {
+/// A 429 once `recent`, someone's uploads in the last hour, reaches `limit`;
+/// `what` they are ("pictures") says which.
+pub fn ensure_under_hourly_limit(recent: i64, limit: i64, what: &str) -> Result<(), HttpError> {
     if recent >= limit {
         return Err(HttpError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            "that's a lot of pictures for one hour; try again later",
+            format!("that's a lot of {what} for one hour; try again later"),
         ));
     }
     Ok(())

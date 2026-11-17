@@ -165,7 +165,7 @@ pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Po
 pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
     user.require_verified()?;
     let recent = db::post_images::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
-    images::ensure_under_hourly_limit(recent, POST_IMAGE_HOURLY_LIMIT)?;
+    images::ensure_under_hourly_limit(recent, POST_IMAGE_HOURLY_LIMIT, "pictures")?;
     let image = images::accept(file, POST_IMAGE_MAX_BYTES, Fit::Within(POST_IMAGE_SIDE)).await?;
 
     let id = Uuid::new_v4();
@@ -174,11 +174,8 @@ pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
         content_type: image.content_type.to_owned(),
         object_key: backend::files::keys::post_image(user.0.id, id),
     };
-    state.files.put(&stored.object_key, &stored.content_type, image.data).await?;
-    if let Err(err) = db::post_images::create(&state.db, id, user.0.id, &stored).await {
-        state.files.discard(&stored.object_key).await;
-        return Err(backend::error::internal(err));
-    }
+    let record = async { db::post_images::create(&state.db, id, user.0.id, &stored).await.or_internal() };
+    state.files.put_then(&stored.object_key, &stored.content_type, image.data, record).await?;
     tracing::info!(user_id = %user.0.id, image_id = %id, bytes, "post image uploaded");
     Ok(post_image_url(id))
 }

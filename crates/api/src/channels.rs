@@ -261,12 +261,7 @@ pub(crate) async fn upload_file(
     actor.require_verified()?;
     let chat = actor.chat(on, channel, ChatNeed::Act).await?.text()?;
     let recent = db::channel_files::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
-    if recent >= ChannelFile::HOURLY_LIMIT {
-        return Err(HttpError::new(
-            axum::http::StatusCode::TOO_MANY_REQUESTS,
-            "that's a lot of files for one hour; try again later",
-        ));
-    }
+    images::ensure_under_hourly_limit(recent, ChannelFile::HOURLY_LIMIT, "files")?;
     let upload = images::read_upload(file, ChannelFile::MAX_BYTES).await?;
     (!upload.is_empty()).or_bad_request("that file is empty")?;
     let mut prepared = files::prepare(&name, upload).await?;
@@ -278,12 +273,11 @@ pub(crate) async fn upload_file(
     };
     // The bytes go to the store; the row keeps only their size.
     let size = prepared.data.len();
-    state.files.put(&key, &prepared.content_type, std::mem::take(&mut prepared.data)).await?;
-    let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, size, &key).await;
-    if made.is_err() {
-        state.files.discard(&key).await;
-    }
-    made.or_internal()
+    let data = std::mem::take(&mut prepared.data);
+    let record = async {
+        db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, size, &key).await.or_internal()
+    };
+    state.files.put_then(&key, &prepared.content_type, data, record).await
 }
 
 /// The channel, if it's on `board` and `user` sees it (the whole board's,

@@ -334,14 +334,8 @@ pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Res
         content_type: image.content_type.to_owned(),
         object_key: backend::files::keys::board_image(id, kind),
     };
-    state.files.put(&stored.object_key, &stored.content_type, image.data).await?;
-    let url = match db::boards::save_image(&state.db, id, kind, &stored).await {
-        Ok(url) => url,
-        Err(err) => {
-            state.files.discard(&stored.object_key).await;
-            return Err(backend::error::internal(err));
-        }
-    };
+    let record = async { db::boards::save_image(&state.db, id, kind, &stored).await.or_internal() };
+    let url = state.files.put_then(&stored.object_key, &stored.content_type, image.data, record).await?;
     tracing::info!(board = %id, kind = kind.slug(), bytes, "board picture uploaded");
     Ok(url)
 }

@@ -47,11 +47,10 @@ pub async fn upload(actor: &Actor<'_>, board: Uuid, thing: Holder, upload: Vec<u
     let id = Uuid::new_v4();
     let bytes = image.data.len();
     let key = keys::picture(board, id);
-    actor.state.files.put(&key, image.content_type, image.data).await?;
-    if let Err(err) = db::study::save_card_image(db, id, board, actor.user, image.content_type, &key).await {
-        actor.state.files.discard(&key).await;
-        return Err(err.into());
-    }
+    let record = async {
+        db::study::save_card_image(db, id, board, actor.user, image.content_type, &key).await.map_err(ActionError::from)
+    };
+    actor.state.files.put_then(&key, image.content_type, image.data, record).await?;
     tracing::info!(board = %board, image_id = %id, bytes, ?thing, "picture uploaded");
     Ok(card_image_url(id))
 }
