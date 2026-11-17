@@ -17,7 +17,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::{
-    PgConnection, PgPool, Postgres, Transaction,
+    PgConnection, PgExecutor, PgPool, Postgres, Transaction,
     types::{Json, Uuid},
 };
 
@@ -491,20 +491,21 @@ pub async fn ref_count(db: &PgPool, space: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM latex_refs WHERE space_id = $1"#, space).fetch_one(db).await
 }
 
-/// Whether the space's library has a reference with `key`.
-pub async fn has_key(db: &PgPool, space: Uuid, key: &str) -> sqlx::Result<bool> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM latex_refs WHERE space_id = $1 AND key = $2) AS "has!""#,
-        space,
-        key
-    )
-    .fetch_one(db)
-    .await
+/// The keys of a space's library.
+pub async fn ref_keys(db: &PgPool, space: Uuid) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar!("SELECT key FROM latex_refs WHERE space_id = $1", space).fetch_all(db).await
 }
 
 /// Adds a reference to a space's library, or with a key it has already,
-/// replaces that one. Already validated.
-pub async fn put_ref(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, found: &LatexRef) -> sqlx::Result<LatexRef> {
+/// replaces that one. Already validated. Several at once go in one
+/// transaction (`actions::latex::add_refs`).
+pub async fn put_ref(
+    db: impl PgExecutor<'_>,
+    board: Uuid,
+    space: Uuid,
+    by: Uuid,
+    found: &LatexRef,
+) -> sqlx::Result<LatexRef> {
     sqlx::query_as!(
         LatexRef,
         "INSERT INTO latex_refs (board_id, space_id, key, entry, title, authors, year, doi, created_by)

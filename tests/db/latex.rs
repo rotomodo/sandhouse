@@ -322,6 +322,9 @@ async fn a_space_has_one_library(pool: PgPool) {
     let again = actions::latex::add_refs(&owner, board, space, "@misc{knuth1984, title={Other}}", false).await.unwrap();
     assert_eq!(again[0].key, "knuth1984a");
     assert!(again[0].entry.contains("knuth1984a"));
+    let mut keys = backend::db::latex::ref_keys(&pool, space).await.unwrap();
+    keys.sort();
+    assert_eq!(keys, ["knuth1984", "knuth1984a", "lamport1994"]);
     actions::latex::add_refs(&owner, board, space, "@misc{lamport1994, title={LaTeX, 2nd ed.}}", true).await.unwrap();
     let library = actions::latex::refs(&viewer, board, space).await.unwrap();
     assert_eq!(
