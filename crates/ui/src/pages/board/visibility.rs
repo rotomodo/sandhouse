@@ -12,11 +12,10 @@ use super::{BoardCtx, use_board};
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine, PopoverDialog,
+        Avatar, DialogActions, ErrorLine, PopoverDialog,
         icon::{self, Icon},
-        popover,
+        use_mutation,
     },
-    error_text,
     shell::use_me,
 };
 use models::{
@@ -259,40 +258,22 @@ pub(super) fn VisibilityDialog() -> Element {
 fn VisibilityForm(space: Space, to: Visibility) -> Element {
     let ctx = use_board();
     let choice = use_signal(|| to);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let board = ctx.id();
     let id = space.id;
     let unchanged = choice() == space.visibility();
     let submit = move |event: FormEvent| {
         event.prevent_default();
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::spaces::set_space_visibility(board, id, choice()).await {
-                Ok(_) => {
-                    ctx.fetch_nav().await;
-                    popover::hide(DIALOG);
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            busy.set(false);
+        saving.run_then(api::spaces::set_space_visibility(board, id, choice()), move |_| async move {
+            ctx.fetch_nav().await;
+            ctx.visibility.close();
         });
     };
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             VisibilityChoice { space: space.clone(), kind: space.kind, choice }
-            ErrorLine { error: error() }
-            div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy() || unchanged, "Save" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
+            ErrorLine { error: saving.error() }
+            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy(), disabled: unchanged }
         }
     }
 }

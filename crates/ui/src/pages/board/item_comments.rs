@@ -215,7 +215,7 @@ fn ItemComment(
             edited: comment.edited_at.is_some(),
             on,
             on_tap: move |_| on_tap.call(id),
-            tools: tools.then(|| rsx! {
+            tools: tools.then(move || rsx! {
                 if mine {
                     IconButton {
                         class: "ch-tool",

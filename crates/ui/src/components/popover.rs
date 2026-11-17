@@ -108,11 +108,6 @@ pub fn use_dialog_slot<T: 'static>(id: &'static str) -> DialogSlot<T> {
 }
 
 impl<T: 'static> DialogSlot<T> {
-    /// Its popover's id (for a `popovertarget` Cancel, `DialogActions`).
-    pub fn id(&self) -> &'static str {
-        self.id
-    }
-
     /// Opens it for `value`, starting afresh.
     pub fn open(mut self, value: T) {
         let opened = self.state.peek().0 + 1;

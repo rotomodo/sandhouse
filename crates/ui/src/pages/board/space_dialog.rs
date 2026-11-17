@@ -43,10 +43,6 @@ use models::{
 pub(super) const DIALOG: &str = "space-dialog";
 pub(super) const ICON_DIALOG: &str = "space-icon-dialog";
 
-fn close() {
-    popover::hide(DIALOG);
-}
-
 /// What `IconDialog` changes the icon of.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum IconFor {
@@ -172,7 +168,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                         busy.set(true);
                         spawn(async move {
                             ctx.fetch_nav().await;
-                            close();
+                            ctx.dialog.close();
                             navigator().push(space_route(&created));
                             busy.set(false);
                         });
@@ -186,7 +182,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                         busy.set(true);
                         spawn(async move {
                             ctx.fetch_nav().await;
-                            close();
+                            ctx.dialog.close();
                             busy.set(false);
                         });
                     },
@@ -205,7 +201,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
             let route = route.clone();
             spawn(async move {
                 match trash(ctx, space.id, route).await {
-                    Ok(()) => close(),
+                    Ok(()) => ctx.dialog.close(),
                     Err(err) => error.set(Some(capitalized(&err))),
                 }
                 busy.set(false);

@@ -248,7 +248,7 @@ pub(super) fn MessageRow(
     let edited = message.edited_at.map(|at| at.with_timezone(&offset).format("%A, %B %-d, %Y at %H:%M").to_string());
     let (channel, id) = (chat.channel, message.id);
 
-    let delete = move |_| {
+    let delete = move |_: MouseEvent| {
         deleting.set(true);
         spawn(async move {
             match api::chats::delete_chat_message(channel, id).await {

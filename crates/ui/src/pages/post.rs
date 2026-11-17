@@ -286,7 +286,7 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
                                 created_at: comment.created_at,
                                 on: active() == Some(id),
                                 on_tap: move |_| active.set((active() != Some(id)).then_some(id)),
-                                tools: (moderate || me == Some(comment.author.id)).then(|| rsx! {
+                                tools: (moderate || me == Some(comment.author.id)).then(move || rsx! {
                                     IconButton {
                                         class: "ch-tool ch-tool-delete",
                                         label: "Delete comment",
