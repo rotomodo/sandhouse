@@ -825,7 +825,6 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
     let mut draft = use_signal(String::new);
     let mut uploading = use_signal(|| 0usize);
     let open = work.open.read().clone();
-    let shown = files.clone();
 
     // A new text file, empty; anything else is uploaded.
     let mut add = move || {
@@ -835,7 +834,7 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
             return;
         }
         let added = if is_text_path(&path) {
-            path_free(&files, &path, None).and_then(|()| {
+            path_free(&work.files(), &path, None).and_then(|()| {
                 work.change(|project| {
                     let id = Uuid::new_v4().to_string();
                     project.files.push(ProjectText { id, path: path.clone(), body: String::new() });
@@ -927,7 +926,7 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
                 }
             }
             ul { class: "lx-tree",
-                for row in rows(&shown) {
+                for row in rows(&files) {
                     match row {
                         Row::Folder { path, depth } => rsx! {
                             li { key: "d:{path}", class: "lx-folder", style: "--depth: {depth}",
@@ -939,7 +938,6 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
                             FileRow {
                                 key: "{file.id}",
                                 work,
-                                others: shown.clone(),
                                 file: file.clone(),
                                 depth,
                                 open: open.as_deref() == Some(file.path.as_str()),
@@ -958,8 +956,6 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
 #[component]
 fn FileRow(
     work: Work,
-    /// Every file, for where it may be moved.
-    others: Vec<LatexFile>,
     file: LatexFile,
     depth: usize,
     open: bool,
@@ -987,7 +983,7 @@ fn FileRow(
             });
             return;
         }
-        let moved = path_free(&others, &to, Some(&from)).and_then(|()| {
+        let moved = path_free(&work.files(), &to, Some(&from)).and_then(|()| {
             if !is_text_path(&to) {
                 return Err(format!("`{to}` isn't a text file's name"));
             }
