@@ -672,7 +672,8 @@ pub async fn send_in(
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    // Read before committing, so it's there to read even if it's deleted
+    // straight after.
     let row = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
@@ -682,9 +683,12 @@ pub async fn send_in(
            WHERE m.id = $1"#,
         id,
     )
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(complete(db, vec![row]).await?.pop().ok_or(NotSent::Thread))
+    tx.commit().await?;
+    // `complete` makes one message of each row.
+    let sent = complete(db, vec![row]).await?.pop().ok_or(sqlx::Error::RowNotFound)?;
+    Ok(Ok(sent))
 }
 
 /// Tells those in `thread` (who started it, replied, or were mentioned in
