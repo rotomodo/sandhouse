@@ -84,6 +84,13 @@ pub fn validate_bio(bio: &str) -> Result<(), String> {
     check_text(bio, "bio")
 }
 
+/// A bio as typed, trimmed, if `validate_bio` takes it.
+pub fn clean_bio(bio: &str) -> Result<&str, String> {
+    let bio = bio.trim();
+    validate_bio(bio)?;
+    Ok(bio)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,11 +17,11 @@ use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
-    error::{Found, OrInternal},
+    error::{Found, OrInternal, bad_request},
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::study::{MAX_QUIZ_QUESTIONS, QUIZ_LENGTH};
+use models::study::validate_score;
 
 /// Your standing on a study space's decks, and your quiz scores there.
 #[get("/api/boards/{board}/spaces/{space}/study-records", user: BoardUser, state: Extension<AppState>)]
@@ -70,9 +70,7 @@ pub async fn finish_quiz(
     total: i16,
 ) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
-    let most = if quiz.is_some() { MAX_QUIZ_QUESTIONS } else { QUIZ_LENGTH };
-    let fits = total > 0 && total as usize <= most && (0..=total).contains(&correct);
-    fits.or_bad_request("that isn't a score this quiz could have")?;
+    validate_score(quiz.is_some(), correct, total).map_err(bad_request)?;
     db::study::record_quiz(&state.db, board, deck, user.0.id, quiz, correct, total)
         .await
         .found_or("this deck or quiz has been moved to the trash or deleted")

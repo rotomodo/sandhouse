@@ -259,8 +259,7 @@ pub async fn list_comments(id: Uuid) -> Result<Vec<Comment>, HttpError> {
 #[post("/api/posts/{id}/comments", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
     user.require_verified()?;
-    let body = body.trim();
-    Comment::validate_body(body).map_err(bad_request)?;
+    let body = Comment::clean_body(&body).map_err(bad_request)?;
     let (author, _) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     ensure_not_blocked(&state, user.0.id, author).await?;
     db::comments::create(&state.db, id, user.0.id, body).await.or_internal()

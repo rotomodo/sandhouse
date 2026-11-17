@@ -552,6 +552,15 @@ pub fn quiz(cards: &[Card], seed: u64, length: usize) -> Option<Vec<QuizQuestion
 
 /// Questions in a saved quiz, at most.
 pub const MAX_QUIZ_QUESTIONS: usize = 100;
+
+/// Checks a finished quiz's score, `correct` of `total`: for a saved quiz
+/// (`saved`), up to `MAX_QUIZ_QUESTIONS` questions; for a quick one made
+/// from the cards, up to `QUIZ_LENGTH`.
+pub fn validate_score(saved: bool, correct: i16, total: i16) -> Result<(), String> {
+    let most = if saved { MAX_QUIZ_QUESTIONS } else { QUIZ_LENGTH };
+    let fits = total > 0 && total as usize <= most && (0..=total).contains(&correct);
+    if fits { Ok(()) } else { Err("that isn't a score this quiz could have".into()) }
+}
 pub const MAX_QUIZ_TITLE: usize = 120;
 /// Choices a question offers, at most.
 pub const MAX_CHOICES: usize = 6;
@@ -1121,6 +1130,15 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_score_fits_its_quiz() {
+        assert!(validate_score(false, 7, QUIZ_LENGTH as i16).is_ok());
+        assert!(validate_score(false, 7, QUIZ_LENGTH as i16 + 1).is_err(), "longer than a quick quiz");
+        assert!(validate_score(true, 50, MAX_QUIZ_QUESTIONS as i16).is_ok());
+        assert!(validate_score(true, 3, 2).is_err(), "more right than asked");
+        assert!(validate_score(true, 0, 0).is_err(), "no questions");
+    }
 
     #[test]
     fn copying_cards_adds_only_those_missing_with_ids_of_their_own() {

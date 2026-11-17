@@ -141,6 +141,15 @@ impl ProfileInput {
     }
 }
 
+/// A profile's address as asked for (`/u/<handle>`: a username or an id),
+/// trimmed; `None` if it's empty or longer than any username or id, so
+/// not worth looking up.
+pub fn profile_handle(handle: &str) -> Option<&str> {
+    const MAX_HANDLE: usize = 64;
+    let handle = handle.trim();
+    (!handle.is_empty() && handle.len() <= MAX_HANDLE).then_some(handle)
+}
+
 /// The site a profile link points at, for its label and icon: the host,
 /// lowercased and without `www.`, e.g. `github.com` for
 /// `https://www.GitHub.com/maya`. International names come back in their

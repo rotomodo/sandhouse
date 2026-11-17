@@ -31,7 +31,7 @@ use backend::{
 };
 #[cfg(feature = "server")]
 use models::{
-    board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, validate_description, validate_name},
+    board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, clean_description, clean_name},
     post::POST_IMAGE_MAX_BYTES,
 };
 
@@ -49,8 +49,7 @@ pub async fn my_boards() -> Result<Option<MyBoards>, HttpError> {
 #[post("/api/boards", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_board(name: String) -> Result<Uuid, HttpError> {
     user.require_verified()?;
-    let name = name.trim();
-    validate_name(name).map_err(bad_request)?;
+    let name = clean_name(&name).map_err(bad_request)?;
     db::boards::create(&state.db, user.0.id, name).await.or_internal()
 }
 
@@ -294,9 +293,8 @@ fn role_written(written: db::boards::RoleWrite) -> Result<Uuid, HttpError> {
 #[post("/api/boards/{id}/profile", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_board_profile(id: Uuid, name: String, description: String) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
-    let (name, description) = (name.trim(), description.trim());
-    validate_name(name).map_err(bad_request)?;
-    validate_description(description).map_err(bad_request)?;
+    let name = clean_name(&name).map_err(bad_request)?;
+    let description = clean_description(&description).map_err(bad_request)?;
     db::boards::set_profile(&state.db, id, name, description).await.found_or("no such board")
 }
 
@@ -389,7 +387,7 @@ pub async fn delete_board(id: Uuid, confirm_name: String) -> Result<(), HttpErro
     let mine = ensure_member(&state, id, user.0.id).await?;
     mine.is_owner().or_forbidden("only the board's owner can delete it")?;
     let board = db::boards::find(&state.db, Some(user.0.id), id).await.found_or("no such board")?;
-    (confirm_name.trim() == board.name).or_bad_request("type the board's name exactly to delete it")?;
+    board.is_named(&confirm_name).or_bad_request("type the board's name exactly to delete it")?;
     db::boards::delete(&state.db, id, user.0.id).await.found_or("no such board of yours")?;
     tracing::info!(board = %id, owner = %user.0.id, "deleted a board");
     Ok(())
