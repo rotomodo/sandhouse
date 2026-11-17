@@ -45,7 +45,7 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        EmptyState, LoadError, Loading,
+        EmptyState, LoadError, Loading, capitalized,
         icon::{self, Icon},
     },
     error_text,
@@ -275,16 +275,6 @@ pub(super) async fn refresh_board(ctx: super::BoardCtx) {
     if let Ok(board) = api::boards::board_preview(ctx.id()).await {
         let mut shared = ctx.board;
         shared.set(board);
-    }
-}
-
-/// Errors read as lowercase phrases; on their own, they start with a
-/// capital.
-pub(super) fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, use_board},
-    DeckCrumbs, DeckMissing, capitalized,
+    DeckCrumbs, DeckMissing,
     quiz::use_quiz,
     quizzes::add_quiz,
     use_deck,
@@ -22,6 +22,7 @@ use crate::{
     Route,
     components::{
         EmptyState, ErrorLine,
+        download::sentence,
         icon::{self, Icon},
         use_mutation,
     },
@@ -141,7 +142,7 @@ fn QuizEditor(
         event.prevent_default();
         let input = QuizInput { title: title(), questions: questions() }.trimmed();
         if let Err(err) = input.validate() {
-            saving.fail(capitalized(&err));
+            saving.fail(sentence(&err));
             return;
         }
         let saved = match existing {
@@ -150,7 +151,7 @@ fn QuizEditor(
         };
         match saved {
             Ok(quiz) => on_saved.call(quiz),
-            Err(err) => saving.fail(capitalized(&err)),
+            Err(err) => saving.fail(sentence(&err)),
         }
     };
     let count = questions.read().len();

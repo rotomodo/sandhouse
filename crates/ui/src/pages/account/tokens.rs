@@ -14,7 +14,7 @@ use models::{
     token::{ApiToken, CreatedToken, NewToken, TokenAccess, TokenBoard, expiry_label},
 };
 use crate::{
-    components::{ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, use_mutation},
+    components::{ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, capitalized, use_mutation},
     error_text,
 };
 
@@ -480,12 +480,4 @@ fn ago_phrase(at: chrono::DateTime<Utc>) -> String {
 /// A server error as the row shows it.
 fn sentence(err: HttpError) -> Option<String> {
     Some(capitalized(&error_text(&err)))
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }

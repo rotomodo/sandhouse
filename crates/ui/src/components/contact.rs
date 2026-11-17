@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use super::{ErrorLine, PopoverDialog, popover, use_mutation};
+use super::{ErrorLine, PopoverDialog, capitalized, popover, use_mutation};
 use models::contact::{MESSAGE_MAX, SUPPORT_EMAIL, clean_email, clean_message};
 use crate::{error_text, shell::use_my_boards};
 
@@ -63,12 +63,12 @@ pub fn ContactForm(ids: &'static str, dialog: Option<&'static str>, #[props(defa
         evt.prevent_default();
         let checked = clean_message(&message()).and_then(|_| if signed_in { Ok(()) } else { clean_email(&email()).map(drop) });
         if let Err(err) = checked {
-            send.fail(sentence(&err));
+            send.fail(capitalized(&err));
             return;
         }
         send.clear();
         send.run_with(api::contact::contact(message(), email(), website()), move |()| sent.set(true), |err| {
-            Some(sentence(&error_text(&err)))
+            Some(capitalized(&error_text(&err)))
         });
     };
     let (email_id, message_id, website_id) = (format!("{ids}-email"), format!("{ids}-message"), format!("{ids}-website"));
@@ -164,26 +164,5 @@ pub fn ContactForm(ids: &'static str, dialog: Option<&'static str>, #[props(defa
                 }
             }
         }
-    }
-}
-
-/// Errors read as lowercase phrases ("write a message first"); in the form
-/// they stand alone, so they start with a capital.
-fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::sentence;
-
-    #[test]
-    fn errors_start_with_a_capital() {
-        assert_eq!(sentence("write a message first"), "Write a message first");
-        assert_eq!(sentence(""), "");
     }
 }
