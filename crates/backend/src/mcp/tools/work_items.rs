@@ -206,7 +206,12 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
     let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?;
     let mut items = Vec::new();
     for space in spaces {
-        for item in db::work_items::list(db, args.board_id, space).await? {
+        // Its labels once, for all its items.
+        let (listed, labels) = tokio::try_join!(
+            db::work_items::list(db, args.board_id, space),
+            db::labels::list(db, args.board_id, space)
+        )?;
+        for item in listed {
             let wanted = match state {
                 Some(state) => item.state == state,
                 None => args.include_closed || !item.state.is_closed(),
@@ -221,7 +226,7 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
                     "due_on": item.due_on,
                     "space_id": item.space_id,
                     "subitems": { "done": item.subitems.done, "total": item.subitems.total },
-                    "labels": label_names(db, &item).await?,
+                    "labels": names_of(&labels, &item.labels),
                     "comments": item.comments,
                 }));
             }
@@ -264,8 +269,13 @@ async fn label_names(db: &sqlx::PgPool, item: &WorkItem) -> Result<Vec<String>, 
     if item.labels.is_empty() {
         return Ok(Vec::new());
     }
-    let labels = db::labels::list(db, item.board_id, item.space_id).await?;
-    Ok(labels.into_iter().filter(|label| item.labels.contains(&label.id)).map(|label| label.name).collect())
+    Ok(names_of(&db::labels::list(db, item.board_id, item.space_id).await?, &item.labels))
+}
+
+/// The names of labels `ids`, of their todo board's `labels` (in name
+/// order, as `db::labels::list` gives them).
+fn names_of(labels: &[Label], ids: &[Uuid]) -> Vec<String> {
+    labels.iter().filter(|label| ids.contains(&label.id)).map(|label| label.name.clone()).collect()
 }
 
 /// The work item numbered `number` on `board`.
