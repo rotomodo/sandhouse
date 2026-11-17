@@ -61,6 +61,10 @@ trash, with Restore and Delete for good.
 
 ## Fields and comment boxes
 
+- Renaming something in place (a card's title, a row's) is a
+  `TitleField`: focused with its text selected, Enter or clicking away
+  saves, Esc doesn't. `placeholder` for its empty look, `allow_empty`
+  where an empty title is fine (a page's).
 - A text field or select outside a `.form` (a dialog's, an inline add)
   takes `class: "input"` (forms.css) for the same look as the forms.
 - Anything written like a message (a post's comments, a work item's) uses

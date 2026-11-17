@@ -17,7 +17,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, TitleField,
         icon::{self, Icon},
     },
     error_text,
@@ -156,52 +156,27 @@ pub(super) fn menu_id(place: &str, page: Uuid) -> String {
     format!("{place}-page-{page}")
 }
 
-/// The page's title as a box to type a new one in, in place of its link:
-/// Enter or clicking away saves, Esc doesn't. The list shows the new title
-/// at once, and goes back to the old one if the save fails.
+/// The page's title as a box to type a new one in, in place of its link
+/// (`TitleField`). The list shows the new title at once, and goes back to
+/// the old one if the save fails.
 #[component]
 pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: EventHandler<()>) -> Element {
     let ctx = use_board();
-    let mut draft = use_signal(|| page.title.clone());
-    let mut finished = use_signal(|| false);
     let id = page.id;
-    // A signal, so `finish` stays `Copy` for the handlers below.
-    let before = use_signal(|| page.title.clone());
-
-    let mut finish = move |save: bool| {
-        if finished() {
-            return;
-        }
-        finished.set(true);
-        let title = draft.peek().trim().to_owned();
-        if save && title != *before.peek() && Page::validate(&title, "").is_ok() {
-            rename(ctx, id, title);
-        }
-        on_done.call(());
-    };
-
     rsx! {
-        input {
+        TitleField {
+            title: page.title.clone(),
+            label: "Page title",
+            max: Page::MAX_TITLE,
             class,
-            r#type: "text",
-            value: "{draft}",
             placeholder: "Untitled",
-            maxlength: Page::MAX_TITLE as i64,
-            "aria-label": "Page title",
-            onmounted: move |event| async move {
-                let _ = event.set_focus(true).await;
-                document::eval("document.activeElement?.select?.();");
-            },
-            oninput: move |event| draft.set(event.value()),
-            onkeydown: move |event| match event.key() {
-                Key::Named(NamedKey::Enter) => {
-                    event.prevent_default();
-                    finish(true);
+            allow_empty: true,
+            on_done: move |next: Option<String>| {
+                if let Some(title) = next {
+                    rename(ctx, id, title);
                 }
-                Key::Named(NamedKey::Escape) => finish(false),
-                _ => {}
+                on_done.call(());
             },
-            onblur: move |_| finish(true),
         }
     }
 }
