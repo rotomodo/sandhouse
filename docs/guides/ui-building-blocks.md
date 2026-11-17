@@ -74,9 +74,12 @@ trash, with Restore and Delete for good.
 - A text field or select outside a `.form` (a dialog's, an inline add)
   takes `class: "input"` (forms.css) for the same look as the forms.
 - Anything written like a message (a post's comments, a work item's) uses
-  the chat's markup and boxes: `ch-msg` rows with a `ch-msg-tools` bar,
-  `CommentBox` to write one (Enter sends, Shift Enter for a new line) and
-  `EditBox` to change one in place.
+  the chat's markup and boxes: a `CommentRow { author, created_at, on,
+  on_tap, tools }` for each (who, when, the body as its children, and
+  `tools`, its `ch-msg-tools` bar of `IconButton`s that stop their click
+  going on to the row), `CommentBox` to write one (Enter sends, Shift
+  Enter for a new line; `placeholder` for its prompt, "Message {name}")
+  and `EditBox` to change one in place.
 
 ## Loading, empty, not there
 

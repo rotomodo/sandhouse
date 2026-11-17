@@ -54,7 +54,7 @@ pub use back_button::BackButton;
 pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
 pub use brand::{Brand, DESCRIPTION, LOGO, TAGLINE, TITLE};
-pub use comment_box::{CommentBox, EditBox};
+pub use comment_box::{CommentBox, CommentRow, EditBox};
 pub use confirm::{ConfirmAction, TrashedBanner};
 pub use contact::ContactForm;
 pub use download::DownloadLink;

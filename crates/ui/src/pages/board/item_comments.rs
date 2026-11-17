@@ -17,9 +17,8 @@ use uuid::Uuid;
 
 use super::use_board;
 use crate::{
-    Route,
     components::{
-        Avatar, CommentBox, EditBox, Markdown, ago,
+        CommentBox, CommentRow, EditBox, IconButton, Markdown,
         icon::{self, Icon},
     },
     error_text,
@@ -157,7 +156,7 @@ pub(super) fn Comments(state: CommentsState, space: Uuid, editable: bool) -> Ele
             if !list.is_empty() {
                 div { class: "wi-comment-list", role: "log", "aria-labelledby": "wi-comments-label",
                     for comment in list {
-                        CommentRow {
+                        ItemComment {
                             key: "{comment.id}",
                             state,
                             mine: me.is_some() && comment.author.as_ref().map(|user| user.id) == me,
@@ -177,10 +176,10 @@ pub(super) fn Comments(state: CommentsState, space: Uuid, editable: bool) -> Ele
     }
 }
 
-/// One comment, as a chat message: who and when, its text, and its bar,
-/// with Edit for its author and Delete where they may.
+/// One comment, as a chat message (`CommentRow`): who and when, its text,
+/// and its bar, with Edit for its author and Delete where they may.
 #[component]
-fn CommentRow(
+fn ItemComment(
     state: CommentsState,
     comment: Comment,
     mine: bool,
@@ -193,7 +192,6 @@ fn CommentRow(
     let id = comment.id;
     let mut editing = use_signal(|| false);
     let mut saving = use_signal(|| false);
-    let when = comment.created_at.format("%b %-d, %Y, %H:%M UTC").to_string();
     let save = move |body: String| {
         if saving() {
             return;
@@ -211,71 +209,46 @@ fn CommentRow(
     let tools = editable && !editing() && (mine || can_delete);
 
     rsx! {
-        div {
-            class: if on { "ch-msg ch-msg-head ch-msg-on" } else { "ch-msg ch-msg-head" },
-            onclick: move |_| on_tap.call(id),
-            match &comment.author {
-                Some(user) => rsx! {
-                    Link { class: "ch-msg-avatar", to: Route::Profile { handle: user.handle() }, tabindex: "-1", "aria-hidden": "true",
-                        Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 36 }
-                    }
-                },
-                None => rsx! { span { class: "ch-msg-avatar", "aria-hidden": "true" } },
-            }
-            div { class: "ch-msg-main",
-                div { class: "ch-msg-meta",
-                    match &comment.author {
-                        Some(user) => rsx! {
-                            Link { class: "ch-msg-name", to: Route::Profile { handle: user.handle() }, "{user.display_name()}" }
-                        },
-                        None => rsx! { span { class: "ch-msg-name wi-prop-quiet", "A deleted account" } },
-                    }
-                    time { class: "ch-msg-time", datetime: "{comment.created_at.to_rfc3339()}", title: "{when}", "{ago(comment.created_at)}" }
-                    if comment.edited_at.is_some() {
-                        span { class: "ch-msg-edited", "(edited)" }
-                    }
-                }
-                if editing() {
-                    EditBox {
-                        id,
-                        body: comment.body.clone(),
-                        max: Comment::MAX_BODY,
+        CommentRow {
+            author: comment.author.clone(),
+            created_at: comment.created_at,
+            edited: comment.edited_at.is_some(),
+            on,
+            on_tap: move |_| on_tap.call(id),
+            tools: tools.then(|| rsx! {
+                if mine {
+                    IconButton {
+                        class: "ch-tool",
                         label: "Edit comment",
-                        busy: saving(),
-                        oncancel: move |_| editing.set(false),
-                        onsave: save,
-                    }
-                } else {
-                    div { class: "ch-msg-body wi-comment-body", Markdown { source: comment.body.clone() } }
-                }
-            }
-            if tools {
-                div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Comment actions",
-                    if mine {
-                        button {
-                            class: "ch-tool",
-                            r#type: "button",
-                            title: "Edit comment",
-                            "aria-label": "Edit comment",
-                            onclick: move |event| {
-                                event.stop_propagation();
-                                editing.set(true);
-                            },
-                            Icon { paths: icon::PENCIL, size: 16 }
-                        }
-                    }
-                    button {
-                        class: "ch-tool ch-tool-delete",
-                        r#type: "button",
-                        title: "Delete comment",
-                        "aria-label": "Delete comment",
-                        onclick: move |event| {
+                        icon: icon::PENCIL,
+                        onclick: move |event: MouseEvent| {
                             event.stop_propagation();
-                            state.delete(id);
+                            editing.set(true);
                         },
-                        Icon { paths: icon::TRASH, size: 16 }
                     }
                 }
+                IconButton {
+                    class: "ch-tool ch-tool-delete",
+                    label: "Delete comment",
+                    icon: icon::TRASH,
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        state.delete(id);
+                    },
+                }
+            }),
+            if editing() {
+                EditBox {
+                    id,
+                    body: comment.body.clone(),
+                    max: Comment::MAX_BODY,
+                    label: "Edit comment",
+                    busy: saving(),
+                    oncancel: move |_| editing.set(false),
+                    onsave: save,
+                }
+            } else {
+                div { class: "ch-msg-body wi-comment-body", Markdown { source: comment.body.clone() } }
             }
         }
     }
