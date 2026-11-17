@@ -50,7 +50,7 @@
 //! - `sidebar/`: the side panel: channels, spaces and their page trees,
 //!   the Trash, the voice bar and the board switcher.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, future::Future};
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -74,6 +74,7 @@ mod notify_menu;
 mod overview;
 mod page;
 mod page_actions;
+mod page_trail;
 mod pages_space;
 mod refresh;
 mod settings;
@@ -126,7 +127,7 @@ use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
+        Footer, IconButton, InboxLinks, LoadError, Loading, Missing, TopBar, capitalized,
         icon::{self, Icon},
         not_found, use_dialog_slot, use_waiting,
     },
@@ -148,6 +149,12 @@ use models::{
 /// fetching is what keeps you active. With it, the gateway does
 /// (`backend::presence`), and says when any of it changes.
 const NAV_POLL_MS: u32 = 10_000;
+
+/// A server function's answer, its error a sentence as the board's own
+/// checks make them (`capitalized`), for a `Mutation` that shows either.
+async fn sentence<T>(call: impl Future<Output = Result<T, HttpError>>) -> Result<T, String> {
+    call.await.map_err(|err| capitalized(&error_text(&err)))
+}
 
 #[component]
 pub fn BoardLayout(id: Uuid) -> Element {
@@ -461,14 +468,12 @@ fn FullScreenButton(full: Signal<bool>) -> Element {
     let on = full();
     let label = if on { "Exit full screen" } else { "Full screen" };
     rsx! {
-        button {
+        IconButton {
             class: "bw-full",
-            r#type: "button",
-            title: label,
-            "aria-label": label,
+            label,
+            icon: if on { icon::SHRINK } else { icon::EXPAND },
             "aria-pressed": on,
             onclick: move |_| full.toggle(),
-            Icon { paths: if on { icon::SHRINK } else { icon::EXPAND }, size: 16 }
         }
     }
 }

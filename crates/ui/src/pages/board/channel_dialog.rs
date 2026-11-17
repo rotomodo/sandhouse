@@ -9,11 +9,10 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{BoardCtx, use_board, visibility::MemberChecklist};
+use super::{BoardCtx, sentence, use_board, visibility::MemberChecklist};
 use crate::{
     Route,
-    components::{ErrorLine, PopoverDialog, capitalized, popover},
-    error_text,
+    components::{DialogActions, ErrorLine, PopoverDialog, capitalized, use_mutation},
     shell::use_me,
     voice::use_voice,
 };
@@ -102,8 +101,7 @@ fn DeleteForm(channel: Channel) -> Element {
     let ctx = use_board();
     let voice = use_voice();
     let route = use_route::<Route>();
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let deleting = use_mutation();
     let (board, id) = (ctx.id(), channel.id);
     let open_here = matches!(route,
         Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } | Route::VoiceChannel { channel, .. }
@@ -114,26 +112,16 @@ fn DeleteForm(channel: Channel) -> Element {
     };
 
     let delete = move |_| {
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::channels::delete_channel(board, id).await {
-                Ok(()) => {
-                    if voice.is_in(id) {
-                        voice.leave();
-                    }
-                    // The side panel drops it, then we leave its page; both
-                    // before that re-renders as "No such channel".
-                    ctx.fetch_nav().await;
-                    popover::hide(DIALOG);
-                    if open_here {
-                        navigator().push(Route::BoardPage { id: board });
-                    }
-                }
-                Err(err) => {
-                    error.set(Some(capitalized(&error_text(&err))));
-                    busy.set(false);
-                }
+        deleting.run_then(sentence(api::channels::delete_channel(board, id)), move |()| async move {
+            if voice.is_in(id) {
+                voice.leave();
+            }
+            // The side panel drops it, then we leave its page; both
+            // before that re-renders as "No such channel".
+            ctx.fetch_nav().await;
+            ctx.people.close();
+            if open_here {
+                navigator().push(Route::BoardPage { id: board });
             }
         });
     };
@@ -141,10 +129,10 @@ fn DeleteForm(channel: Channel) -> Element {
     rsx! {
         div { class: "form space-form",
             p { class: "form-hint", "{what}" }
-            ErrorLine { error: error() }
+            ErrorLine { error: deleting.error() }
             div { class: "contact-actions space-actions",
-                button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                    if busy() { "Deleting…" } else { "Delete channel" }
+                button { class: "button button-danger button-small", r#type: "button", disabled: deleting.busy(), onclick: delete,
+                    if deleting.busy() { "Deleting…" } else { "Delete channel" }
                 }
                 button {
                     class: "button button-ghost button-small",
@@ -174,8 +162,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
         PeopleFor::Members(channel) => channel.members.clone().unwrap_or_default(),
         _ => Vec::new(),
     });
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     // A chat's people already in it aren't offered again.
     let leave_out = match &what {
         PeopleFor::AddToChat(channel) => channel.members.clone().unwrap_or_default(),
@@ -197,7 +184,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
             let what = what.clone();
             let list = chosen();
             if matches!(what, PeopleFor::NewChat | PeopleFor::AddToChat(_)) && list.is_empty() {
-                error.set(Some("Choose someone first.".to_owned()));
+                saving.fail("Choose someone first.");
                 return;
             }
             let typed = if what == PeopleFor::NewChat {
@@ -211,16 +198,14 @@ fn PeopleForm(what: PeopleFor) -> Element {
                 _ => Ok(()),
             };
             if let Err(err) = checked {
-                error.set(Some(capitalized(&err.0)));
+                saving.fail(capitalized(&err.0));
                 return;
             }
-            busy.set(true);
-            error.set(None);
             // New ones open once made; changes stay where you are (the
             // side panel's menu, say).
             let opens = matches!(what, PeopleFor::NewChannel | PeopleFor::NewChat);
-            spawn(async move {
-                let result = match what {
+            let call = async move {
+                match what {
                     PeopleFor::NewChannel if private() => {
                         api::channels::create_private_channel(board, typed, list).await
                     }
@@ -239,18 +224,14 @@ fn PeopleForm(what: PeopleFor) -> Element {
                     PeopleFor::Members(channel) => Ok(channel),
                     PeopleFor::AddToChat(channel) => api::channels::add_to_chat(board, channel.id, list).await,
                     PeopleFor::Rename(channel) | PeopleFor::Delete(channel) => Ok(channel),
-                };
-                match result {
-                    Ok(channel) => {
-                        ctx.fetch_nav().await;
-                        popover::hide(DIALOG);
-                        if opens {
-                            navigator().push(channel_route(ctx, &channel));
-                        }
-                    }
-                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
                 }
-                busy.set(false);
+            };
+            saving.run_then(sentence(call), move |channel| async move {
+                ctx.fetch_nav().await;
+                ctx.people.close();
+                if opens {
+                    navigator().push(channel_route(ctx, &channel));
+                }
             });
         }
     };
@@ -312,17 +293,8 @@ fn PeopleForm(what: PeopleFor) -> Element {
                     on_change: move |list| chosen.set(list),
                 }
             }
-            ErrorLine { error: error() }
-            div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "{button}" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
+            ErrorLine { error: saving.error() }
+            DialogActions { dialog: DIALOG, label: button, busy: saving.busy() }
         }
     }
 }
@@ -335,8 +307,7 @@ fn RenameForm(channel: Channel) -> Element {
     let me = use_me().map(|me| me.id);
     let (board, id) = (ctx.id(), channel.id);
     let mut name = use_signal(|| channel.name.clone());
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let others: Vec<Uuid> = channel.members.iter().flatten().copied().filter(|member| Some(*member) != me).collect();
     let unnamed = people_title(ctx, &others);
 
@@ -344,20 +315,12 @@ fn RenameForm(channel: Channel) -> Element {
         event.prevent_default();
         let typed = Channel::normalize_chat_name(&name.peek());
         if let Err(err) = Channel::validate_chat_name(&typed) {
-            error.set(Some(capitalized(&err.0)));
+            saving.fail(capitalized(&err.0));
             return;
         }
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::channels::rename_chat(board, id, typed).await {
-                Ok(_) => {
-                    ctx.fetch_nav().await;
-                    popover::hide(DIALOG);
-                }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
+        saving.run_then(sentence(api::channels::rename_chat(board, id, typed)), move |_| async move {
+            ctx.fetch_nav().await;
+            ctx.people.close();
         });
     };
 
@@ -373,17 +336,8 @@ fn RenameForm(channel: Channel) -> Element {
                 value: "{name}",
                 oninput: move |event| name.set(event.value()),
             }
-            ErrorLine { error: error() }
-            div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "Save" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
+            ErrorLine { error: saving.error() }
+            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy() }
         }
     }
 }

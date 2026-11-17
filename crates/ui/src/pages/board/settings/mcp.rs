@@ -6,12 +6,14 @@
 
 use dioxus::prelude::*;
 
-use super::{Notice, use_settings};
+use super::{
+    toggle::{SaveFuture, SettingToggle},
+    use_settings,
+};
 use models::board::{Permission, Permissions};
 use crate::{
     Route,
     components::icon::{self, Icon},
-    error_text,
     pages::board::use_board,
 };
 
@@ -30,28 +32,13 @@ fn Switch() -> Element {
     let ctx = use_board();
     let shared = use_settings();
     let board = ctx.id();
-    let mut enabled = use_signal(|| shared.settings.peek().mcp_enabled);
-    let mut error = use_signal(|| None::<String>);
-    let mut saved = use_signal(|| None::<String>);
-
-    let toggle = move |event: FormEvent| {
-        let on = event.checked();
-        enabled.set(on);
-        error.set(None);
-        saved.set(None);
-        spawn(async move {
-            match api::boards::set_mcp_enabled(board, on).await {
-                Ok(()) => {
-                    shared.reload();
-                    saved.set(Some(if on { "MCP is on for this board." } else { "MCP is off: no tool can reach this board." }.into()));
-                }
-                Err(err) => {
-                    enabled.set(!on);
-                    error.set(Some(format!("Couldn't change that: {}", error_text(&err))));
-                }
-            }
-        });
-    };
+    let save = use_callback(move |on: bool| {
+        Box::pin(async move {
+            api::boards::set_mcp_enabled(board, on).await?;
+            shared.reload();
+            Ok::<_, HttpError>(())
+        }) as SaveFuture
+    });
 
     rsx! {
         section { class: "card settings-section",
@@ -59,14 +46,14 @@ fn Switch() -> Element {
             p { class: "settings-hint",
                 "MCP (the Model Context Protocol) lets an AI assistant do work in the board. The agent's permissions are scoped to the user's."
             }
-            label { class: "settings-check",
-                input { r#type: "checkbox", checked: enabled(), onchange: toggle }
-                span {
-                    strong { "Let members use MCP in this board" }
-                    " Off by default. Turning it off cuts every tool off at once; their tokens keep working on other boards."
-                }
+            SettingToggle {
+                checked: shared.settings.peek().mcp_enabled,
+                call: save,
+                on_msg: "MCP is on for this board.",
+                off_msg: "MCP is off: no tool can reach this board.",
+                strong { "Let members use MCP in this board" }
+                " Off by default. Turning it off cuts every tool off at once; their tokens keep working on other boards."
             }
-            Notice { saved, error }
         }
     }
 }

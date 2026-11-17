@@ -18,8 +18,9 @@ use uuid::Uuid;
 use super::use_board;
 use crate::{
     components::{
-        CommentBox, CommentRow, EditBox, IconButton, Markdown,
+        CommentBox, CommentRow, EditBox, IconButton, Markdown, Mutation,
         icon::{self, Icon},
+        use_mutation,
     },
     error_text,
     shell::use_me,
@@ -191,21 +192,9 @@ fn ItemComment(
 ) -> Element {
     let id = comment.id;
     let mut editing = use_signal(|| false);
-    let mut saving = use_signal(|| false);
-    let save = move |body: String| {
-        if saving() {
-            return;
-        }
-        saving.set(true);
-        let mut error = state.error;
-        spawn(async move {
-            match state.edit(id, body).await {
-                Ok(()) => editing.set(false),
-                Err(err) => error.set(Some(err)),
-            }
-            saving.set(false);
-        });
-    };
+    // Its error shows with the list's.
+    let saving = Mutation { busy: use_signal(|| false), error: state.error };
+    let save = move |body: String| saving.run(state.edit(id, body), move |()| editing.set(false));
     let tools = editable && !editing() && (mine || can_delete);
 
     rsx! {
@@ -243,7 +232,7 @@ fn ItemComment(
                     body: comment.body.clone(),
                     max: Comment::MAX_BODY,
                     label: "Edit comment",
-                    busy: saving(),
+                    busy: saving.busy(),
                     oncancel: move |_| editing.set(false),
                     onsave: save,
                 }
@@ -258,24 +247,13 @@ fn ItemComment(
 #[component]
 fn Composer(state: CommentsState) -> Element {
     let mut draft = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let sending = use_mutation();
     let send = move |_| {
-        if busy() || draft.read().trim().is_empty() {
+        if draft.read().trim().is_empty() {
             return;
         }
         let body = draft.read().clone();
-        busy.set(true);
-        spawn(async move {
-            match state.add(body).await {
-                Ok(()) => {
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(err)),
-            }
-            busy.set(false);
-        });
+        sending.run(state.add(body), move |()| draft.set(String::new()));
     };
 
     rsx! {
@@ -283,8 +261,8 @@ fn Composer(state: CommentsState) -> Element {
             draft,
             placeholder: "Leave a comment…",
             max: Comment::MAX_BODY,
-            busy: busy(),
-            error: error(),
+            busy: sending.busy(),
+            error: sending.error(),
             class: "wi-comment-new",
             on_send: send,
         }

@@ -98,16 +98,16 @@ pub(super) fn ChannelMenu(
                         let channel = channel.clone();
                         move |_| ctx.people.open(PeopleFor::AddToChat(channel.clone()))
                     },
-                    Icon { paths: icon::PLUS, size: 16 }
-                    span { class: "dropdown-item-text", "Add people…" }
+                    icon: icon::PLUS,
+                    label: "Add people…",
                 }
                 DropdownAction {
                     onclick: {
                         let channel = channel.clone();
                         move |_| ctx.people.open(PeopleFor::Rename(channel.clone()))
                     },
-                    Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Rename…" }
+                    icon: icon::PENCIL,
+                    label: "Rename…",
                 }
             } else if text && can_manage {
                 DropdownAction {
@@ -115,15 +115,12 @@ pub(super) fn ChannelMenu(
                         let channel = channel.clone();
                         move |_| ctx.people.open(PeopleFor::Members(channel.clone()))
                     },
-                    Icon { paths: icon::PEOPLE, size: 16 }
-                    span { class: "dropdown-item-text", "Edit members…" }
+                    icon: icon::PEOPLE,
+                    label: "Edit members…",
                 }
             }
             if can_leave {
-                DropdownAction { onclick: leave,
-                    Icon { paths: icon::LOG_OUT, size: 16 }
-                    span { class: "dropdown-item-text", if channel.is_chat { "Leave chat" } else { "Leave channel" } }
-                }
+                DropdownAction { onclick: leave, icon: icon::LOG_OUT, label: if channel.is_chat { "Leave chat" } else { "Leave channel" } }
             }
             if can_manage && !channel.is_chat {
                 if text {
@@ -135,8 +132,8 @@ pub(super) fn ChannelMenu(
                         let channel = channel.clone();
                         move |_| ctx.people.open(PeopleFor::Delete(channel.clone()))
                     },
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Delete channel" }
+                    icon: icon::TRASH,
+                    label: "Delete channel",
                 }
             }
         }

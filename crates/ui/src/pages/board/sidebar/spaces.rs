@@ -12,7 +12,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        ErrorLine,
+        ErrorLine, IconButton,
         icon::{self, Icon},
         open_menu,
     },
@@ -34,13 +34,12 @@ pub(super) fn SpacesSection() -> Element {
             div { class: "bw-section-head",
                 h2 { "Spaces" }
                 // Any member can add a private space, whatever their role.
-                button {
+                IconButton {
                     class: "bw-section-add",
-                    r#type: "button",
-                    title: "New project space",
-                    "aria-label": "New project space",
+                    label: "New project space",
+                    icon: icon::PLUS,
+                    size: 14,
                     onclick: move |_| ctx.dialog.open(None),
-                    Icon { paths: icon::PLUS, size: 14 }
                 }
             }
             ErrorLine { error: error(), class: "bw-add-error" }
@@ -111,7 +110,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
 
     let add = move |_| {
         if let Err(err) = new_page(ctx, id, None) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
+            error.set(Some(err));
         }
     };
 

@@ -94,7 +94,7 @@ pub(super) fn PageTreeItem(
     let space = page.space_id;
     let add_inside = move |_| {
         if let Err(err) = new_page(ctx, space, Some(id)) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
+            error.set(Some(err));
         }
     };
 
@@ -141,9 +141,19 @@ pub(super) fn PageTreeItem(
                             Icon { paths: page_icon, size: 16 }
                         }
                         if is_folder {
-                            FolderRename { folder: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                            FolderRename {
+                                folder: page.clone(),
+                                class: "bw-rename",
+                                on_done: move |_| renaming.set(false),
+                                onerror: move |err| error.set(Some(err)),
+                            }
                         } else {
-                            RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                            RenameField {
+                                page: page.clone(),
+                                class: "bw-rename",
+                                on_done: move |_| renaming.set(false),
+                                onerror: move |err| error.set(Some(err)),
+                            }
                         }
                     }
                 } else if is_folder {

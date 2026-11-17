@@ -9,7 +9,7 @@ use super::super::{
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine,
+        Avatar, ErrorLine, IconButton,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
@@ -265,13 +265,12 @@ pub(super) fn ChatSection() -> Element {
         section { class: "bw-section",
             div { class: "bw-section-head",
                 h2 { "Chats" }
-                button {
+                IconButton {
                     class: "bw-section-add",
-                    r#type: "button",
-                    title: "Start a chat",
-                    "aria-label": "Start a chat",
+                    label: "Start a chat",
+                    icon: icon::PLUS,
+                    size: 14,
                     onclick: move |_| ctx.people.open(PeopleFor::NewChat),
-                    Icon { paths: icon::PLUS, size: 14 }
                 }
             }
             ul { class: "bw-list",

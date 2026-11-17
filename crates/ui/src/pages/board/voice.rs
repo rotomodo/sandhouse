@@ -28,8 +28,9 @@ use super::{
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine,
+        Avatar, ErrorLine, IconButton, Mutation,
         icon::{self, Icon},
+        use_mutation,
     },
     keyed,
     shell::use_me,
@@ -176,13 +177,15 @@ fn VoiceView(channel: Channel, me: Option<PublicUser>) -> Element {
         }
     };
 
-    if !screens.is_empty() {
-        let shown = focus().filter(|id| screens.iter().any(|screen| screen.id == *id)).unwrap_or_else(|| {
-            // Someone else's before yours: you know what's on your screen.
-            screens.iter().find(|screen| !screen.yours).unwrap_or(&screens[0]).id
-        });
-        let big = screens.iter().find(|screen| screen.id == shown).cloned().expect("shown is one of them");
-        let others: Vec<SharedScreen> = screens.into_iter().filter(|screen| screen.id != shown).collect();
+    // The one picked, or someone else's before yours: you know what's on
+    // your screen.
+    let spotlit = focus()
+        .and_then(|id| screens.iter().position(|screen| screen.id == id))
+        .or_else(|| screens.iter().position(|screen| !screen.yours))
+        .or_else(|| (!screens.is_empty()).then_some(0));
+    if let Some(at) = spotlit {
+        let mut others = screens;
+        let big = others.remove(at);
         let mut toggle_full = move || {
             let on = !full();
             full.set(on);
@@ -237,13 +240,13 @@ fn VoiceView(channel: Channel, me: Option<PublicUser>) -> Element {
 fn Controls(channel: Channel, here: bool, guest: bool, moving: bool, other_device: bool, can_share: bool) -> Element {
     let ctx = use_board();
     let voice = use_voice();
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let mut sharing_busy = use_signal(|| false);
+    let joining = use_mutation();
+    // Its errors show under the buttons, with joining's.
+    let sharing = Mutation { busy: use_signal(|| false), error: joining.error };
     let current = voice.current.read().clone();
     let call = voice.call.read().clone();
 
-    let join_label = match (busy(), moving, other_device) {
+    let join_label = match (joining.busy(), moving, other_device) {
         (true, _, _) => "Joining…",
         (false, _, true) => "Connect from this device",
         (false, true, false) => "Move here",
@@ -258,24 +261,12 @@ fn Controls(channel: Channel, here: bool, guest: bool, moving: bool, other_devic
             channel_name: channel_name.clone(),
             muted: false,
         };
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            if let Err(err) = voice.join(conn).await {
-                error.set(Some(err));
-            }
-            busy.set(false);
-        });
+        joining.clear();
+        joining.run(voice.join(conn), |()| {});
     };
     let share = move |_| {
-        sharing_busy.set(true);
-        error.set(None);
-        spawn(async move {
-            if let Err(err) = voice.toggle_share().await {
-                error.set(Some(err));
-            }
-            sharing_busy.set(false);
-        });
+        sharing.clear();
+        sharing.run(voice.toggle_share(), |()| {});
     };
 
     rsx! {
@@ -303,7 +294,7 @@ fn Controls(channel: Channel, here: bool, guest: bool, moving: bool, other_devic
                         class: if call.sharing { "button button-ghost vc-share vc-share-on" } else { "button button-ghost vc-share" },
                         r#type: "button",
                         "aria-pressed": call.sharing,
-                        disabled: sharing_busy() || call.status != CallStatus::Live,
+                        disabled: sharing.busy() || call.status != CallStatus::Live,
                         onclick: share,
                         Icon { paths: icon::SCREEN, size: 18 }
                         if call.sharing { "Stop sharing" } else { "Share screen" }
@@ -318,13 +309,13 @@ fn Controls(channel: Channel, here: bool, guest: bool, moving: bool, other_devic
                 // which takes an account.
                 Link { class: "button button-primary", to: Route::sign_in(), "Sign in to use voice" }
             } else {
-                button { class: "button button-primary", r#type: "button", disabled: busy(), onclick: join,
+                button { class: "button button-primary", r#type: "button", disabled: joining.busy(), onclick: join,
                     Icon { paths: icon::SPEAKER, size: 18 }
                     "{join_label}"
                 }
             }
         }
-        ErrorLine { error: error(), class: "form-error vc-error" }
+        ErrorLine { error: joining.error(), class: "form-error vc-error" }
     }
 }
 
@@ -342,6 +333,7 @@ fn Spotlight(
     controls: Element,
 ) -> Element {
     let voice = use_voice();
+    let stopping = use_mutation();
     // Whether the mouse moved lately, for the full screen's buttons; a
     // count, so only the latest move's timer puts them away.
     let mut awake = use_signal(|| 0u64);
@@ -381,14 +373,17 @@ fn Spotlight(
                 figcaption { class: "vc-spot-bar",
                     span { class: "vc-spot-label", "{screen.label}" }
                     if screen.yours {
-                        button { class: "vc-spot-button vc-spot-stop", r#type: "button",
-                            onclick: move |_| { spawn(async move { let _ = voice.toggle_share().await; }); },
+                        button { class: "vc-spot-button vc-spot-stop", r#type: "button", disabled: stopping.busy(),
+                            onclick: move |_| stopping.run(voice.toggle_share(), |()| {}),
                             "Stop sharing"
                         }
                     }
-                    button { class: "vc-spot-button", r#type: "button", title: full_label, "aria-label": full_label,
+                    IconButton {
+                        class: "vc-spot-button",
+                        label: full_label,
+                        icon: if full { icon::SHRINK } else { icon::EXPAND },
+                        size: 18,
                         onclick: move |_| on_full.call(()),
-                        Icon { paths: if full { icon::SHRINK } else { icon::EXPAND }, size: 18 }
                     }
                 }
             }
@@ -409,7 +404,10 @@ fn Spotlight(
                     StripTile { key: "{person.user.id}", person }
                 }
             }
-            div { class: "vc-spot-controls", {controls} }
+            div { class: "vc-spot-controls",
+                {controls}
+                ErrorLine { error: stopping.error(), class: "form-error vc-error" }
+            }
         }
     }
 }

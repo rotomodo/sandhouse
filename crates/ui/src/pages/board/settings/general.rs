@@ -3,9 +3,18 @@
 
 use dioxus::prelude::*;
 
-use super::{Notice, capitalized, use_settings};
+use super::{
+    capitalized,
+    toggle::{SaveFuture, SettingToggle},
+    use_settings,
+};
 use models::board::{MAX_DESCRIPTION, MAX_NAME, validate_description, validate_name};
-use crate::{components::use_mutation, error_text, pages::board::use_board, shell::use_my_boards};
+use crate::{
+    components::{FormStatus, StatusLine},
+    error_text,
+    pages::board::use_board,
+    shell::use_my_boards,
+};
 
 #[component]
 pub(super) fn General() -> Element {
@@ -24,34 +33,30 @@ fn Profile() -> Element {
     let board = ctx.id();
     let mut name = use_signal(|| shared.settings.peek().name.clone());
     let mut description = use_signal(|| shared.settings.peek().description.clone());
-    let saving = use_mutation();
-    let mut saved = use_signal(|| None::<String>);
+    let mut status = use_signal(|| FormStatus::Idle);
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
         let (new_name, new_description) = (name.peek().trim().to_owned(), description.peek().trim().to_owned());
         if let Err(err) = validate_name(&new_name).and_then(|()| validate_description(&new_description)) {
-            saving.fail(capitalized(&err.0));
+            status.set(FormStatus::Failed(capitalized(&err.0)));
             return;
         }
-        saving.clear();
-        saved.set(None);
-        let call = api::boards::update_board_profile(board, new_name.clone(), new_description.clone());
-        saving.run_with(
-            call,
-            move |()| {
-                let mut shared_board = ctx.board;
-                {
-                    let mut board = shared_board.write();
-                    board.name = new_name;
-                    board.description = new_description;
-                }
-                my_boards.refresh();
-                shared.reload();
-                saved.set(Some("Saved.".into()));
-            },
-            |err| Some(capitalized(&error_text(&err))),
-        );
+        let call = async move {
+            api::boards::update_board_profile(board, new_name.clone(), new_description.clone())
+                .await
+                .map_err(|err| capitalized(&error_text(&err)))?;
+            let mut shared_board = ctx.board;
+            {
+                let mut board = shared_board.write();
+                board.name = new_name;
+                board.description = new_description;
+            }
+            my_boards.refresh();
+            shared.reload();
+            Ok::<_, String>(())
+        };
+        FormStatus::run(status, call, |()| "Saved.");
     };
 
     rsx! {
@@ -77,10 +82,15 @@ fn Profile() -> Element {
                     oninput: move |event| description.set(event.value()),
                 }
                 div { class: "bs-editor-actions",
-                    button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(), "Save" }
+                    button {
+                        class: "button button-primary button-small",
+                        r#type: "submit",
+                        disabled: status() == FormStatus::Saving,
+                        "Save"
+                    }
                 }
             }
-            Notice { saved, error: saving.error }
+            StatusLine { status }
         }
     }
 }
@@ -92,41 +102,26 @@ fn Meetings() -> Element {
     let ctx = use_board();
     let settings = use_settings();
     let board = ctx.id();
-    let mut meetings_on = use_signal(|| settings.settings.peek().show_meetings);
-    let mut error = use_signal(|| None::<String>);
-    let mut saved = use_signal(|| None::<String>);
-
-    let toggle_meetings = move |event: FormEvent| {
-        let on = event.checked();
-        meetings_on.set(on);
-        error.set(None);
-        saved.set(None);
-        spawn(async move {
-            match api::boards::set_show_meetings(board, on).await {
-                Ok(()) => {
-                    let mut shared = ctx.board;
-                    shared.write().show_meetings = on;
-                    saved.set(Some(if on { "Meetings are on." } else { "Meetings are off." }.into()));
-                }
-                Err(err) => {
-                    meetings_on.set(!on);
-                    error.set(Some(format!("Couldn't change that: {}", error_text(&err))));
-                }
-            }
-        });
-    };
+    let save = use_callback(move |on: bool| {
+        Box::pin(async move {
+            api::boards::set_show_meetings(board, on).await?;
+            let mut shared = ctx.board;
+            shared.write().show_meetings = on;
+            Ok::<_, HttpError>(())
+        }) as SaveFuture
+    });
 
     rsx! {
         section { class: "card settings-section",
             h2 { "Meetings" }
-            label { class: "settings-check",
-                input { r#type: "checkbox", checked: meetings_on(), onchange: toggle_meetings }
-                span {
-                    strong { "Turn on meetings" }
-                    " Adds Meetings to the side panel, where members schedule them, and the next few to the overview."
-                }
+            SettingToggle {
+                checked: settings.settings.peek().show_meetings,
+                call: save,
+                on_msg: "Meetings are on.",
+                off_msg: "Meetings are off.",
+                strong { "Turn on meetings" }
+                " Adds Meetings to the side panel, where members schedule them, and the next few to the overview."
             }
-            Notice { saved, error }
         }
     }
 }

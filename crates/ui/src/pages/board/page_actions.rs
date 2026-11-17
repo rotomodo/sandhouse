@@ -61,7 +61,7 @@ pub(super) fn PageActions(
 
     let add = move |_| {
         if let Err(err) = new_page(ctx, space, Some(id)) {
-            onerror.call(format!("Couldn't add a page: {err}"));
+            onerror.call(err);
         }
     };
     let on_duplicate = move |_| {
@@ -101,41 +101,22 @@ pub(super) fn PageActions(
                 },
                 DropdownNewTab { to: page_route }
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| on_rename.call(()),
-                    Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Rename" }
-                }
-                DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Page(icon_of.clone())),
-                    Icon { paths: icon::SMILE, size: 16 }
-                    span { class: "dropdown-item-text", "Change icon" }
-                }
-                DropdownAction { onclick: on_duplicate,
-                    Icon { paths: icon::COPY, size: 16 }
-                    span { class: "dropdown-item-text", "Duplicate" }
-                }
+                DropdownAction { onclick: move |_| on_rename.call(()), icon: icon::PENCIL, label: "Rename" }
+                DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Page(icon_of.clone())), icon: icon::SMILE, label: "Change icon" }
+                DropdownAction { onclick: on_duplicate, icon: icon::COPY, label: "Duplicate" }
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| ctx.template.open(TemplateFor { space, parent: Some(id) }),
-                    Icon { paths: icon::PLUS, size: 16 }
-                    span { class: "dropdown-item-text", "New page from template…" }
-                }
-                DropdownAction { onclick: on_template,
-                    Icon { paths: icon::TEMPLATE, size: 16 }
-                    span { class: "dropdown-item-text",
-                        if is_template { "Stop using as template" } else { "Use as template" }
-                    }
+                DropdownAction { onclick: move |_| ctx.template.open(TemplateFor { space, parent: Some(id) }), icon: icon::PLUS, label: "New page from template…" }
+                DropdownAction {
+                    onclick: on_template,
+                    icon: icon::TEMPLATE,
+                    label: if is_template { "Stop using as template" } else { "Use as template" },
                 }
                 if can_be_home {
-                    DropdownAction { onclick: on_home,
-                        Icon { paths: icon::HOME, size: 16 }
-                        span { class: "dropdown-item-text", "Set as wiki home" }
-                    }
+                    DropdownAction { onclick: on_home, icon: icon::HOME, label: "Set as wiki home" }
                 }
                 if can_delete {
                     DropdownSeparator {}
-                    DropdownAction { danger: true, onclick: on_trash,
-                        Icon { paths: icon::TRASH, size: 16 }
-                        span { class: "dropdown-item-text", "Move to trash" }
-                    }
+                    DropdownAction { danger: true, onclick: on_trash, icon: icon::TRASH, label: "Move to trash" }
                 }
             }
             button {
@@ -158,9 +139,14 @@ pub(super) fn menu_id(place: &str, page: Uuid) -> String {
 
 /// The page's title as a box to type a new one in, in place of its link
 /// (`TitleField`). The list shows the new title at once, and goes back to
-/// the old one if the save fails.
+/// the old one if the save fails, saying why to `onerror`.
 #[component]
-pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: EventHandler<()>) -> Element {
+pub(super) fn RenameField(
+    page: PageSummary,
+    class: &'static str,
+    on_done: EventHandler<()>,
+    onerror: EventHandler<String>,
+) -> Element {
     let ctx = use_board();
     let id = page.id;
     rsx! {
@@ -172,18 +158,15 @@ pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: Event
             placeholder: "Untitled",
             allow_empty: true,
             on_done: move |next: Option<String>| {
-                if let Some(title) = next {
-                    rename(ctx, id, title);
+                if let Some(title) = next
+                    && let Err(err) = ctx.docs.change::<PageFile, _>(ctx.id(), id, |page| page.title = title)
+                {
+                    onerror.call(format!("Couldn't rename it: {err}"));
                 }
                 on_done.call(());
             },
         }
     }
-}
-
-/// Writes a new title to the page's document.
-fn rename(ctx: BoardCtx, id: Uuid, title: String) {
-    let _ = ctx.docs.change::<PageFile, _>(ctx.id(), id, |page| page.title = title);
 }
 
 /// Moves the page (or folder), with what's under it, to the trash (here at

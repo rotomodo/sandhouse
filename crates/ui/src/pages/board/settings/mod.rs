@@ -38,14 +38,15 @@ mod mcp;
 mod members;
 mod posts;
 mod roles;
+mod toggle;
 
 use super::{PaneHeader, use_board};
 use models::board::{Access, BoardSettings, Permission};
 use crate::{
     Route,
-    cache::use_reloaded,
+    cache::{loaded, use_reloaded},
     components::{
-        EmptyState, LoadError, Loading, capitalized,
+        EmptyState, capitalized,
         icon::{self, Icon},
     },
     error_text,
@@ -199,18 +200,17 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
         document::eval("document.querySelector('.bs-nav-item-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })");
     }));
 
-    let loaded = use_reloaded(use_reactive!(|id| async move {
+    let fetched = use_reloaded(use_reactive!(|id| async move {
         let settings = api::boards::board_settings(id).await.map_err(|err| error_text(&err))?;
         let me = api::current_user().await.ok().flatten().map(|user| user.id);
         Ok::<_, String>((settings, me))
     }))?;
 
-    let body = match &loaded.and_then(|loaded| loaded.read().clone()) {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load the settings", err } },
-        Some(Ok((settings, me))) => rsx! {
-            Tabs { key: "{id}", settings: settings.clone(), me: *me, board: id, tab: current }
+    let body = match loaded(fetched, "load the settings") {
+        Ok((settings, me)) => rsx! {
+            Tabs { key: "{id}", settings, me, board: id, tab: current }
         },
+        Err(shown) => shown,
     };
 
     rsx! {
@@ -278,7 +278,9 @@ pub(super) async fn refresh_board(ctx: super::BoardCtx) {
     }
 }
 
-/// A short saying of what's saved or what went wrong, under a section.
+/// A short saying of what's saved or what went wrong, under a section,
+/// for tabs whose saying is made up (a role's name) or whose rows share
+/// the error line; the others use `FormStatus` and `StatusLine`.
 #[component]
 pub(super) fn Notice(saved: Signal<Option<String>>, error: Signal<Option<String>>) -> Element {
     rsx! {

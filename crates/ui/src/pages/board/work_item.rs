@@ -39,7 +39,7 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Avatar, EmptyState, LoadError, Loading, TrashedBanner, ago,
+        Avatar, EmptyState, IconButton, LoadError, Loading, TrashedBanner, ago,
         editor::LiveEditor,
         fit_to_text,
         icon::{self, Icon},
@@ -590,13 +590,12 @@ fn Properties(
                             },
                         }
                         if item.due_on.is_some() {
-                            button {
+                            IconButton {
                                 class: "wi-icon-button",
-                                r#type: "button",
-                                title: "Clear the due date",
-                                "aria-label": "Clear the due date",
+                                label: "Clear the due date",
+                                icon: icon::CLOSE,
+                                size: 14,
                                 onclick: move |_| editor.change(WorkItemChange::Due(None), None),
-                                Icon { paths: icon::CLOSE, size: 14 }
                             }
                         }
                         if overdue {

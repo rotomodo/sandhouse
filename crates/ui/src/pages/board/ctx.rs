@@ -258,12 +258,15 @@ pub(crate) fn use_board() -> BoardCtx {
 
 /// Adds an untitled page to `space` (under `parent`, if given) on this
 /// device and opens it, for the side panel's and the pages list's "New
-/// page". It goes to the server with the board's next push.
+/// page". It goes to the server with the board's next push. Fails with
+/// the sentence to show ("Couldn't add a page: …").
 pub(crate) fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -> Result<(), String> {
     let board = ctx.id();
     let empty = PageFile { title: String::new(), emoji: None, template: false, body: String::new() };
-    let value = serde_json::to_value(empty).map_err(|err| err.to_string())?;
-    let page = ctx.docs.create(board, space, parent, &PAGE, &value)?;
+    let page = serde_json::to_value(empty)
+        .map_err(|err| err.to_string())
+        .and_then(|value| ctx.docs.create(board, space, parent, &PAGE, &value))
+        .map_err(|err| format!("Couldn't add a page: {err}"))?;
     if let Some(parent) = parent {
         ctx.set_expanded(parent, true);
     }

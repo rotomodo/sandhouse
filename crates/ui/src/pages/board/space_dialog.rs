@@ -14,7 +14,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx, folders,
+    BoardCtx, folders, sentence,
     space::{SpaceIcon, space_route},
     templates::TemplateFor,
     use_board,
@@ -23,11 +23,11 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine, Mutation,
+        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine,
         PopoverDialog, capitalized,
         icon::{self, Icon},
-        popover,
         share::{Shared, share},
+        use_mutation,
     },
     error_text,
     shell::use_me,
@@ -118,8 +118,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
         }
         (top, rest)
     });
-    let mut more = use_signal(|| false);
-    let mut kind = use_signal(|| space.as_ref().map_or(top[0], |space| space.kind));
+    let kind = use_signal(|| space.as_ref().map_or(top[0], |space| space.kind));
     // A new space starts named after its kind, so nobody has to think of a
     // title; picking another kind renames it too, until they type their own.
     let default_title = move |kind: SpaceKind| kind.default_title(&ctx.nav.peek().spaces);
@@ -127,7 +126,6 @@ fn SpaceForm(space: Option<Space>) -> Element {
         Some(space) => space.title.clone(),
         None => default_title(top[0]),
     });
-    let shown: Vec<SpaceKind> = if more() { top.iter().chain(&rest).copied().collect() } else { top.clone() };
     let mut emoji = use_signal(|| space.as_ref().and_then(|space| space.emoji.clone()));
     // Who sees it. A new one starts private for members whose role can't
     // add shared spaces, since that's all they can add.
@@ -138,8 +136,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
         None => Visibility::Private,
     });
     let mut picking = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let save = use_mutation();
     let board = ctx.id();
 
     let submit = {
@@ -151,42 +148,28 @@ fn SpaceForm(space: Option<Space>) -> Element {
                 name = default_title(kind());
             }
             if let Err(err) = Space::validate_title(&name) {
-                error.set(Some(capitalized(&err.0)));
+                save.fail(capitalized(&err.0));
                 return;
             }
             // One call either way, so a failure leaves nothing half
             // changed, and is shown while the dialog's still open.
-            let save = Mutation { busy, error };
             save.clear();
-            let failed = |err: HttpError| Some(capitalized(&error_text(&err)));
             let to = choice();
             match &editing {
-                None => save.run_with(
-                    api::spaces::create_space_as(board, kind(), name, emoji(), to),
-                    move |created| {
-                        let mut busy = busy;
-                        busy.set(true);
-                        spawn(async move {
-                            ctx.fetch_nav().await;
-                            ctx.dialog.close();
-                            navigator().push(space_route(&created));
-                            busy.set(false);
-                        });
+                None => save.run_then(
+                    sentence(api::spaces::create_space_as(board, kind(), name, emoji(), to)),
+                    move |created| async move {
+                        ctx.fetch_nav().await;
+                        ctx.dialog.close();
+                        navigator().push(space_route(&created));
                     },
-                    failed,
                 ),
-                Some(space) => save.run_with(
-                    api::spaces::save_space(board, space.id, name, emoji(), to),
-                    move |_| {
-                        let mut busy = busy;
-                        busy.set(true);
-                        spawn(async move {
-                            ctx.fetch_nav().await;
-                            ctx.dialog.close();
-                            busy.set(false);
-                        });
+                Some(space) => save.run_then(
+                    sentence(api::spaces::save_space(board, space.id, name, emoji(), to)),
+                    move |_| async move {
+                        ctx.fetch_nav().await;
+                        ctx.dialog.close();
                     },
-                    failed,
                 ),
             }
         }
@@ -197,55 +180,14 @@ fn SpaceForm(space: Option<Space>) -> Element {
             let Some(space) = editing.clone() else {
                 return;
             };
-            busy.set(true);
-            let route = route.clone();
-            spawn(async move {
-                match trash(ctx, space.id, route).await {
-                    Ok(()) => ctx.dialog.close(),
-                    Err(err) => error.set(Some(capitalized(&err))),
-                }
-                busy.set(false);
-            });
+            let gone = trash(ctx, space.id, route.clone());
+            save.run(async move { gone.await.map_err(|err| capitalized(&err)) }, move |()| ctx.dialog.close());
         }
     };
-    // What the icon button shows: the emoji picked, or the kind's icon.
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             if editing.is_none() {
-                p { class: "space-form-label", id: "space-kind-label", "What's it for?" }
-                div { class: "space-kinds", role: "radiogroup", "aria-labelledby": "space-kind-label",
-                    for option in shown {
-                        button {
-                            key: "{option.slug()}",
-                            class: if kind() == option { "space-kind space-kind-on" } else { "space-kind" },
-                            "data-kind": option.slug(),
-                            r#type: "button",
-                            role: "radio",
-                            "aria-checked": kind() == option,
-                            onclick: move |_| {
-                                let renamed = *title.peek() == default_title(kind());
-                                kind.set(option);
-                                if renamed || title.peek().trim().is_empty() {
-                                    title.set(default_title(option));
-                                }
-                            },
-                            span { class: "space-kind-icon", Icon { paths: icon::space_kind(option), size: 20 } }
-                            span { class: "space-kind-text",
-                                strong { "{option.label()}" }
-                                span { "{option.description()}" }
-                            }
-                        }
-                    }
-                }
-                if !rest.is_empty() {
-                    button {
-                        class: "wk-text-button space-kinds-more",
-                        r#type: "button",
-                        "aria-expanded": more(),
-                        onclick: move |_| more.toggle(),
-                        if more() { "Fewer kinds" } else { "More kinds ({rest.len()})" }
-                    }
-                }
+                KindPicker { top: top.clone(), rest: rest.clone(), kind, title }
             }
             label { r#for: "space-title", "Title" }
             div { class: "space-title-row",
@@ -280,9 +222,10 @@ fn SpaceForm(space: Option<Space>) -> Element {
                 }
             }
             VisibilityChoice { space: editing.clone(), kind: kind(), choice }
-            ErrorLine { error: error() }
+            ErrorLine { error: save.error() }
+            // Not `DialogActions`: Move to trash sits in the same row.
             div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
+                button { class: "button button-primary button-small", r#type: "submit", disabled: save.busy(),
                     if editing.is_none() { "Create" } else { "Save" }
                 }
                 button {
@@ -293,11 +236,58 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     "Cancel"
                 }
                 if editing.as_ref().is_some_and(|space| ctx.can_in(space.id, Permission::Delete)) {
-                    button { class: "button button-ghost button-small space-trash", r#type: "button", disabled: busy(), onclick: to_trash,
+                    button { class: "button button-ghost button-small space-trash", r#type: "button", disabled: save.busy(), onclick: to_trash,
                         Icon { paths: icon::TRASH, size: 14 }
                         "Move to trash"
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A new space's kinds to pick from: `top`, then `rest` behind "More
+/// kinds". Picking one renames the space after it, unless its title was
+/// typed.
+#[component]
+fn KindPicker(top: Vec<SpaceKind>, rest: Vec<SpaceKind>, kind: Signal<SpaceKind>, title: Signal<String>) -> Element {
+    let ctx = use_board();
+    let mut more = use_signal(|| false);
+    let default_title = move |kind: SpaceKind| kind.default_title(&ctx.nav.peek().spaces);
+    let shown: Vec<SpaceKind> = if more() { top.iter().chain(&rest).copied().collect() } else { top.clone() };
+    rsx! {
+        p { class: "space-form-label", id: "space-kind-label", "What's it for?" }
+        div { class: "space-kinds", role: "radiogroup", "aria-labelledby": "space-kind-label",
+            for option in shown {
+                button {
+                    key: "{option.slug()}",
+                    class: if kind() == option { "space-kind space-kind-on" } else { "space-kind" },
+                    "data-kind": option.slug(),
+                    r#type: "button",
+                    role: "radio",
+                    "aria-checked": kind() == option,
+                    onclick: move |_| {
+                        let renamed = *title.peek() == default_title(kind());
+                        kind.set(option);
+                        if renamed || title.peek().trim().is_empty() {
+                            title.set(default_title(option));
+                        }
+                    },
+                    span { class: "space-kind-icon", Icon { paths: icon::space_kind(option), size: 20 } }
+                    span { class: "space-kind-text",
+                        strong { "{option.label()}" }
+                        span { "{option.description()}" }
+                    }
+                }
+            }
+        }
+        if !rest.is_empty() {
+            button {
+                class: "wk-text-button space-kinds-more",
+                r#type: "button",
+                "aria-expanded": more(),
+                onclick: move |_| more.toggle(),
+                if more() { "Fewer kinds" } else { "More kinds ({rest.len()})" }
             }
         }
     }
@@ -420,40 +410,22 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                 DropdownSeparator {}
             }
             if takes_folders {
-                DropdownAction { onclick: move |_| folders::new_folder(ctx, id, open_folder, new_in, onerror),
-                    Icon { paths: icon::FOLDER, size: 16 }
-                    span { class: "dropdown-item-text", "New folder" }
-                }
+                DropdownAction { onclick: move |_| folders::new_folder(ctx, id, open_folder, new_in, onerror), icon: icon::FOLDER, label: "New folder" }
             }
             if from_template {
-                DropdownAction { onclick: move |_| ctx.template.open(TemplateFor { space: id, parent: None }),
-                    Icon { paths: icon::TEMPLATE, size: 16 }
-                    span { class: "dropdown-item-text", "New page from template…" }
-                }
+                DropdownAction { onclick: move |_| ctx.template.open(TemplateFor { space: id, parent: None }), icon: icon::TEMPLATE, label: "New page from template…" }
             }
             if can_edit {
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Space(icon_of.clone())),
-                    Icon { paths: icon::SMILE, size: 16 }
-                    span { class: "dropdown-item-text", "Change icon" }
-                }
-                DropdownAction { onclick: move |_| ctx.dialog.open(Some(settings.clone())),
-                    Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Settings" }
-                }
+                DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Space(icon_of.clone())), icon: icon::SMILE, label: "Change icon" }
+                DropdownAction { onclick: move |_| ctx.dialog.open(Some(settings.clone())), icon: icon::PENCIL, label: "Settings" }
             }
             if space.is_public {
-                DropdownAction { onclick: on_share,
-                    Icon { paths: icon::SHARE, size: 16 }
-                    span { class: "dropdown-item-text", "Share public link" }
-                }
+                DropdownAction { onclick: on_share, icon: icon::SHARE, label: "Share public link" }
             }
             if can_delete {
                 DropdownSeparator {}
-                DropdownAction { danger: true, onclick: on_trash,
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Move to trash" }
-                }
+                DropdownAction { danger: true, onclick: on_trash, icon: icon::TRASH, label: "Move to trash" }
             }
         }
     }
@@ -482,31 +454,22 @@ pub(super) fn IconDialog() -> Element {
 #[component]
 fn IconForm(space: Space) -> Element {
     let ctx = use_board();
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let board = ctx.id();
     let pick = {
         let space = space.clone();
         move |picked: Option<String>| {
-            if busy() {
+            if saving.busy() {
                 return;
             }
             if picked == space.emoji {
-                popover::hide(ICON_DIALOG);
+                ctx.icon.close();
                 return;
             }
-            busy.set(true);
-            error.set(None);
             let (id, title) = (space.id, space.title.clone());
-            spawn(async move {
-                match api::spaces::update_space(board, id, title, picked).await {
-                    Ok(()) => {
-                        ctx.fetch_nav().await;
-                        popover::hide(ICON_DIALOG);
-                    }
-                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-                }
-                busy.set(false);
+            saving.run_then(sentence(api::spaces::update_space(board, id, title, picked)), move |()| async move {
+                ctx.fetch_nav().await;
+                ctx.icon.close();
             });
         }
     };
@@ -517,7 +480,7 @@ fn IconForm(space: Space) -> Element {
                 reset: format!("Use the {} icon", space.kind.label().to_lowercase()),
                 onpick: pick,
             }
-            ErrorLine { error: error() }
+            ErrorLine { error: saving.error() }
         }
     }
 }
@@ -534,12 +497,12 @@ fn PageIconForm(page: PageSummary) -> Element {
     let before = page.emoji.clone();
     let pick = move |picked: Option<String>| {
         if picked == before {
-            popover::hide(ICON_DIALOG);
+            ctx.icon.close();
             return;
         }
         error.set(None);
         match ctx.docs.change::<PageFile, _>(board, id, |page| page.emoji = picked) {
-            Ok(()) => popover::hide(ICON_DIALOG),
+            Ok(()) => ctx.icon.close(),
             Err(err) => error.set(Some(capitalized(&err))),
         }
     };

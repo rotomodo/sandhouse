@@ -19,7 +19,7 @@ use crate::{
     components::{
         ErrorLine, PageIcon, PopoverDialog,
         editor::templates::{TemplateChoice, TemplateSource, local_now},
-        popover,
+        use_mutation,
     },
     shell::use_me,
 };
@@ -93,25 +93,14 @@ pub(super) fn TemplateDialog() -> Element {
 #[component]
 fn TemplateList(target: TemplateFor) -> Element {
     let ctx = use_board();
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let making = use_mutation();
     let groups = by_space(ctx, target.space);
     let name = use_me().map(|me| PublicUser::from(me).display_name().to_owned()).unwrap_or_else(|| "someone".into());
     let me = use_signal(|| name);
-    let mut make = move |template: Uuid| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        error.set(None);
+    let make = move |template: Uuid| {
         let me = me.peek().clone();
-        spawn(async move {
-            match create(ctx, template, target, &me).await {
-                Ok(()) => popover::hide(DIALOG),
-                Err(err) => error.set(Some(format!("Couldn't make the page: {err}"))),
-            }
-            busy.set(false);
-        });
+        let call = async move { create(ctx, template, target, &me).await };
+        making.run_as("make the page", call, move |()| ctx.template.close());
     };
     rsx! {
         div { class: "form template-list",
@@ -129,7 +118,7 @@ fn TemplateList(target: TemplateFor) -> Element {
                                 button {
                                     class: "template-choice",
                                     r#type: "button",
-                                    disabled: busy(),
+                                    disabled: making.busy(),
                                     onclick: move |_| make(template.id),
                                     PageIcon { emoji: template.emoji.clone(), size: 16 }
                                     span { "{display_title(&template.title)}" }
@@ -148,7 +137,7 @@ fn TemplateList(target: TemplateFor) -> Element {
                 code { "{{{{me}}}}" }
                 " as the new page is made."
             }
-            ErrorLine { error: error() }
+            ErrorLine { error: making.error() }
         }
     }
 }

@@ -73,14 +73,14 @@ pub(super) fn NotifyChoices(channel: Option<Uuid>) -> Element {
     rsx! {
         DropdownLabel { "Notifications" }
         if channel.is_some() {
-            DropdownItem { selected: own.is_none(), onclick: move |_| choose(None),
-                span { class: "dropdown-item-text", "Same as the board ({board_level.label()})" }
+            DropdownItem {
+                selected: own.is_none(),
+                onclick: move |_| choose(None),
+                label: format!("Same as the board ({})", board_level.label()),
             }
         }
         for level in NotifyLevel::ALL {
-            DropdownItem { key: "{level}", selected: current == Some(level), onclick: move |_| choose(Some(level)),
-                span { class: "dropdown-item-text", "{level.label()}" }
-            }
+            DropdownItem { key: "{level}", selected: current == Some(level), onclick: move |_| choose(Some(level)), label: level.label() }
         }
         if let Some(error) = error() {
             p { class: "dropdown-hint dropdown-error", role: "alert", "{error}" }

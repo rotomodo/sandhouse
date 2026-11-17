@@ -23,7 +23,7 @@ use super::{use_board, work_items::StateIcon};
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadingInline, PopoverDialog, TitleField,
+        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, IconButton, LoadingInline, PopoverDialog, TitleField,
         icon::{self, Icon},
         popover,
     },
@@ -318,20 +318,14 @@ pub(super) fn SubItems(state: SubItemsState, space: Uuid, editable: bool) -> Ele
             if let Some(err) = error() {
                 p { class: "wi-error wi-detail-error", role: "alert",
                     span { "Couldn't save that: {err}" }
-                    button { class: "wi-icon-button", r#type: "button", title: "Dismiss", "aria-label": "Dismiss",
-                        onclick: move |_| error.set(None),
-                        Icon { paths: icon::CLOSE, size: 14 }
-                    }
+                    IconButton { class: "wi-icon-button", label: "Dismiss", icon: icon::CLOSE, size: 14, onclick: move |_| error.set(None) }
                 }
             }
             if let Some(item) = promoted() {
                 p { class: "wi-subs-note", role: "status",
                     "Made it a work item: "
                     Link { to: Route::WorkItemPage { id: state.board, number: item.number }, "#{item.number} {item.title}" }
-                    button { class: "wi-icon-button", r#type: "button", title: "Dismiss", "aria-label": "Dismiss",
-                        onclick: move |_| promoted.set(None),
-                        Icon { paths: icon::CLOSE, size: 14 }
-                    }
+                    IconButton { class: "wi-icon-button", label: "Dismiss", icon: icon::CLOSE, size: 14, onclick: move |_| promoted.set(None) }
                 }
             }
             for list in lists {
@@ -424,15 +418,13 @@ fn ChecklistBlock(
                         label: format!("More for “{}”", list.title),
                         align_end: true,
                         trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-                        DropdownAction { onclick: move |_| renaming.set(true),
-                            Icon { paths: icon::PENCIL, size: 16 }
-                            span { class: "dropdown-item-text", "Rename" }
-                        }
+                        DropdownAction { onclick: move |_| renaming.set(true), icon: icon::PENCIL, label: "Rename" }
                         DropdownSeparator {}
-                        DropdownAction { danger: true,
+                        DropdownAction {
+                            danger: true,
+                            icon: icon::TRASH,
+                            label: "Delete",
                             onclick: move |_| if total == 0 { state.delete_list(id) } else { asking.set(true) },
-                            Icon { paths: icon::TRASH, size: 16 }
-                            span { class: "dropdown-item-text", "Delete" }
                         }
                     }
                 }
@@ -535,20 +527,10 @@ fn SubItemRow(
     let id = subitem.id;
     let done = subitem.done;
     let mut editing = use_signal(|| false);
-    let mut draft = use_signal(|| subitem.title.clone());
     let mut dragging = drag.dragging;
     let lifted = dragging() == Some(id);
     let aimed = (drag.aimed)();
     let lined = !lifted && dragging().is_some() && aimed == Some((list, Some(id)));
-
-    let mut commit = move || {
-        editing.set(false);
-        let title = draft.read().trim().to_owned();
-        if title.is_empty() {
-            return;
-        }
-        state.edit(id, SubItemChange::Title(title));
-    };
     let class = match (done, lifted) {
         (false, false) => "wi-sub",
         (true, false) => "wi-sub wi-sub-done",
@@ -585,44 +567,20 @@ fn SubItemRow(
                 onchange: move |_| state.edit(id, SubItemChange::Done(!done)),
             }
             if editing() {
-                input {
+                TitleField {
+                    title: subitem.title.clone(),
+                    label: "Sub-item title",
+                    max: SubItem::MAX_TITLE,
                     class: "wi-sub-input",
-                    r#type: "text",
-                    value: "{draft}",
-                    maxlength: SubItem::MAX_TITLE as i64,
-                    "aria-label": "Sub-item title",
-                    onmounted: move |event| async move {
-                        let _ = event.set_focus(true).await;
-                    },
-                    oninput: move |event| draft.set(event.value()),
-                    onblur: move |_| commit(),
-                    onkeydown: {
-                        let title = subitem.title.clone();
-                        move |event: KeyboardEvent| match event.key() {
-                            Key::Named(NamedKey::Enter) => {
-                                event.prevent_default();
-                                commit();
-                            }
-                            Key::Named(NamedKey::Escape) => {
-                                draft.set(title.clone());
-                                editing.set(false);
-                            }
-                            _ => {}
+                    on_done: move |next: Option<String>| {
+                        editing.set(false);
+                        if let Some(title) = next {
+                            state.edit(id, SubItemChange::Title(title));
                         }
                     },
                 }
             } else if editable {
-                button {
-                    class: "wi-sub-title",
-                    r#type: "button",
-                    title: "Rename",
-                    onclick: {
-                        let title = subitem.title.clone();
-                        move |_| {
-                            draft.set(title.clone());
-                            editing.set(true);
-                        }
-                    },
+                button { class: "wi-sub-title", r#type: "button", title: "Rename", onclick: move |_| editing.set(true),
                     "{subitem.title}"
                 }
             } else {
@@ -635,19 +593,10 @@ fn SubItemRow(
                     label: format!("More for “{}”", subitem.title),
                     align_end: true,
                     trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-                    DropdownAction { onclick: move |_| on_move.call(id),
-                        Icon { paths: icon::LINK_OUT, size: 16 }
-                        span { class: "dropdown-item-text", "Move to another work item…" }
-                    }
-                    DropdownAction { onclick: move |_| state.promote(id),
-                        Icon { paths: icon::WORK_ITEMS, size: 16 }
-                        span { class: "dropdown-item-text", "Make it a work item" }
-                    }
+                    DropdownAction { onclick: move |_| on_move.call(id), icon: icon::LINK_OUT, label: "Move to another work item…" }
+                    DropdownAction { onclick: move |_| state.promote(id), icon: icon::WORK_ITEMS, label: "Make it a work item" }
                     DropdownSeparator {}
-                    DropdownAction { danger: true, onclick: move |_| state.delete(id),
-                        Icon { paths: icon::TRASH, size: 16 }
-                        span { class: "dropdown-item-text", "Delete" }
-                    }
+                    DropdownAction { danger: true, onclick: move |_| state.delete(id), icon: icon::TRASH, label: "Delete" }
                 }
             }
             // While another row is dragged: its top half says just before

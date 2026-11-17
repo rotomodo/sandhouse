@@ -29,9 +29,9 @@ use super::{
 };
 use crate::{
     Route,
-    cache::use_reloaded,
+    cache::{loaded as shown, use_reloaded},
     components::{
-        ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Mutation, PageIcon, TrashedBanner, ago,
+        ConfirmAction, EmptyState, ErrorLine, Mutation, PageIcon, TrashedBanner, ago,
         editor::LiveEditor,
         icon::{self, Icon},
         use_mutation,
@@ -68,10 +68,9 @@ pub fn Trash(id: Uuid) -> Element {
     let error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
 
-    let body = match &loaded.and_then(|loaded| loaded.read().clone()) {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open the trash", err: err.clone() } },
-        Some(Ok(trashed)) => {
+    let body = match shown(loaded, "open the trash") {
+        Err(shown) => shown,
+        Ok(trashed) => {
             let sections = trashed.sections(ctx, &metas);
             if sections.iter().all(|(_, entries)| entries.is_empty()) {
                 let kinds = kinds_line(sections.iter().map(|(heading, _)| *heading));
