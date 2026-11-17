@@ -154,6 +154,7 @@ async fn run(
         limits: config.limits,
         program: config.tectonic.clone(),
         args,
+        parent: Some(std::process::id()),
     };
 
     let ran = sandboxed(config, &spec, &src, &out).await?;
@@ -249,10 +250,16 @@ async fn sandboxed(config: &Config, spec: &Spec, cwd: &Path, home: &Path) -> any
 
 fn kill_group(child: &mut tokio::process::Child) {
     if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-        // SAFETY: a plain syscall; the group is the child's own (process_group(0)).
         #[cfg(target_os = "linux")]
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+        {
+            // SAFETY: kill touches no memory. `child.id()` is only `Some`
+            // until tokio reaps the child, so it hasn't been reaped and
+            // its pid can't have been reused; with `process_group(0)` that
+            // pid is also its group's, so this signals only the helper and
+            // what it started.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
         }
         #[cfg(not(target_os = "linux"))]
         let _ = pid;
