@@ -235,6 +235,22 @@ impl Label {
         labels.sort_by_key(|label| label.name.to_lowercase());
         labels
     }
+
+    /// An item's labels (by id) as saved: sorted, without repeats.
+    pub fn trimmed_ids(mut ids: Vec<Uuid>) -> Vec<Uuid> {
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// Checks an item's labels, trimmed: no more than it can carry. That
+    /// they're its todo board's, the server checks.
+    pub fn validate_ids(ids: &[Uuid]) -> Result<(), String> {
+        if ids.len() > LabelInput::MAX_PER_ITEM {
+            return Err(format!("a work item can have at most {} labels", LabelInput::MAX_PER_ITEM));
+        }
+        Ok(())
+    }
 }
 
 /// A label as written: what adding or changing one sends.
@@ -515,11 +531,7 @@ impl WorkItemChange {
     pub fn trimmed(self) -> Self {
         match self {
             WorkItemChange::Title(title) => WorkItemChange::Title(title.trim().to_owned()),
-            WorkItemChange::Labels(mut labels) => {
-                labels.sort();
-                labels.dedup();
-                WorkItemChange::Labels(labels)
-            }
+            WorkItemChange::Labels(labels) => WorkItemChange::Labels(Label::trimmed_ids(labels)),
             other => other,
         }
     }
@@ -528,9 +540,7 @@ impl WorkItemChange {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             WorkItemChange::Title(title) => check_len(title, WorkItemInput::MAX_TITLE, "the title"),
-            WorkItemChange::Labels(labels) if labels.len() > LabelInput::MAX_PER_ITEM => {
-                Err(format!("a work item can have at most {} labels", LabelInput::MAX_PER_ITEM))
-            }
+            WorkItemChange::Labels(labels) => Label::validate_ids(labels),
             _ => Ok(()),
         }
     }

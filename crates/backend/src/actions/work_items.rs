@@ -52,26 +52,64 @@ pub async fn todo_page(actor: &Actor<'_>, board: Uuid, space: Uuid) -> ActionRes
 /// Adds an item to todo board `space` with the board's next number, on top
 /// of its state's, tells the board's members, and returns it.
 pub async fn create(actor: &Actor<'_>, board: Uuid, space: Uuid, input: WorkItemInput) -> ActionResult<WorkItem> {
+    create_labelled(actor, board, space, input, Vec::new()).await
+}
+
+/// `create`, carrying `labels` (some of the todo board's) from the start:
+/// the item, its labels and the members' notices in one transaction.
+pub async fn create_labelled(
+    actor: &Actor<'_>,
+    board: Uuid,
+    space: Uuid,
+    input: WorkItemInput,
+    labels: Vec<Uuid>,
+) -> ActionResult<WorkItem> {
     actor.require_verified()?;
     let input = checked(actor, board, Holder::Space(space), input).await?;
+    let labels = checked_labels(actor, board, Some(space), labels).await?;
     let db = &actor.state.db;
-    let number = db::work_items::create(db, board, space, actor.user, &input)
+    let vanished = || actor.say("no such work item", "the work item vanished as it was made");
+    let mut tx = db.begin().await?;
+    let number = db::work_items::create_in(&mut tx, board, space, actor.user, &input, None)
         .await?
         .found(actor.say("no such todo board, or it's in the trash", "that todo board is gone or in the trash"))?;
-    let item = db::work_items::find(db, board, number)
-        .await?
-        .found(actor.say("no such work item", "the work item vanished as it was made"))?;
-    db::inbox::notify_members(db, board, NoticeKind::WorkItem, actor.user, Some(item.id)).await?;
-    Ok(item)
+    let id = db::work_items::id_of(&mut *tx, board, number).await?.found(vanished())?;
+    if !labels.is_empty() {
+        db::labels::set(&mut tx, board, id, space, &labels).await?;
+    }
+    db::inbox::notify_members(&mut *tx, board, NoticeKind::WorkItem, actor.user, Some(id)).await?;
+    tx.commit().await?;
+    db::work_items::find(db, board, number).await?.found(vanished())
 }
 
 /// Saves the whole item as changed, and returns it as saved. A new state
 /// puts it on top of its new column (`db::work_items::update`).
 pub async fn update(actor: &Actor<'_>, board: Uuid, number: i32, input: WorkItemInput) -> ActionResult<WorkItem> {
+    update_labelled(actor, board, number, input, None).await
+}
+
+/// `update`, and if `labels` is `Some`, giving it exactly those (some of
+/// its todo board's), in the same transaction.
+pub async fn update_labelled(
+    actor: &Actor<'_>,
+    board: Uuid,
+    number: i32,
+    input: WorkItemInput,
+    labels: Option<Vec<Uuid>>,
+) -> ActionResult<WorkItem> {
     let input = checked(actor, board, Holder::WorkItem(number), input).await?;
     let db = &actor.state.db;
+    let labels = match labels {
+        Some(labels) if labels.is_empty() => Some(labels),
+        Some(labels) => {
+            let space = db::work_items::find(db, board, number).await?.map(|item| item.space_id);
+            Some(checked_labels(actor, board, space, labels).await?)
+        }
+        None => None,
+    };
     let gone = actor.say("no such work item, or it's in the trash", "that work item is gone or in the trash");
-    changed(db::work_items::update(db, board, number, &input, actor.user).await?, gone)?;
+    let updated = db::work_items::update_labelled(db, board, number, &input, labels.as_deref(), actor.user).await?;
+    changed(updated, gone)?;
     db::work_items::find(db, board, number)
         .await?
         .found(actor.say("no such work item", format!("no work item #{number} on this board")))
@@ -131,13 +169,7 @@ pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkIte
         && !labels.is_empty()
     {
         let item = db::work_items::find(&actor.state.db, board, number).await?.map(|item| item.space_id);
-        let theirs = match item {
-            Some(space) => db::labels::list(&actor.state.db, board, space).await?,
-            None => Vec::new(),
-        };
-        if labels.iter().any(|label| !theirs.iter().any(|their| their.id == *label)) {
-            return Err(ActionError::BadRequest("that label isn't on this item's todo board".into()));
-        }
+        on_todo_board(actor, board, item, labels).await?;
     }
     if let WorkItemChange::Cycle(Some(cycle)) = change {
         let theirs = db::cycles::space_of(&actor.state.db, board, cycle).await?;
@@ -171,6 +203,35 @@ async fn on_board(actor: &Actor<'_>, board: Uuid, user: Uuid) -> ActionResult<()
         return Err(ActionError::BadRequest("they aren't on this board".into()));
     }
     Ok(())
+}
+
+/// That `labels` are all todo board `space`'s (`None`: the item isn't
+/// there, so none can be).
+async fn on_todo_board(actor: &Actor<'_>, board: Uuid, space: Option<Uuid>, labels: &[Uuid]) -> ActionResult<()> {
+    let theirs = match space {
+        Some(space) => db::labels::list(&actor.state.db, board, space).await?,
+        None => Vec::new(),
+    };
+    if labels.iter().any(|label| !theirs.iter().any(|their| their.id == *label)) {
+        return Err(ActionError::BadRequest("that label isn't on this item's todo board".into()));
+    }
+    Ok(())
+}
+
+/// An item's `labels` sorted, without repeats, and checked: few enough,
+/// and all todo board `space`'s.
+async fn checked_labels(
+    actor: &Actor<'_>,
+    board: Uuid,
+    space: Option<Uuid>,
+    labels: Vec<Uuid>,
+) -> ActionResult<Vec<Uuid>> {
+    let labels = Label::trimmed_ids(labels);
+    Label::validate_ids(&labels).map_err(invalid)?;
+    if !labels.is_empty() {
+        on_todo_board(actor, board, space, &labels).await?;
+    }
+    Ok(labels)
 }
 
 /// Trims and validates an input from someone who may edit `thing` (a todo
@@ -272,19 +333,17 @@ pub async fn move_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid,
     outcome(moved, gone, || full(&format!("#{to}")))
 }
 
-/// Makes a sub-item a work item of its own on the same todo board, and
-/// returns it.
+/// Makes a sub-item a work item of its own on the same todo board, telling
+/// the board's members as adding one does, and returns it.
 pub async fn promote_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid) -> ActionResult<WorkItem> {
     actor.require_verified()?;
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let db = &actor.state.db;
     let promoted = db::subitems::promote(db, board, number, id, actor.user).await?;
     let created = outcome(promoted, subitem_gone(actor, number), || subitem_gone(actor, number))?;
-    let item = db::work_items::find(db, board, created)
+    db::work_items::find(db, board, created)
         .await?
-        .found(actor.say("no such work item", "the work item vanished as it was made"))?;
-    db::inbox::notify_members(db, board, NoticeKind::WorkItem, actor.user, Some(item.id)).await?;
-    Ok(item)
+        .found(actor.say("no such work item", "the work item vanished as it was made"))
 }
 
 /// Deletes a sub-item.

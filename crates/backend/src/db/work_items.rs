@@ -24,7 +24,7 @@
 //! So is one whose todo board is in the trash, until it comes back.
 
 use serde_json::Value;
-use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::{
     Affects,
@@ -215,7 +215,7 @@ pub async fn create(
 /// `create`, inside a transaction, in cycle `cycle` (one of the space's,
 /// or none): the row, and its document holding the title and description.
 /// Every new work item is made here.
-pub(super) async fn create_in(
+pub async fn create_in(
     tx: &mut Transaction<'_, Postgres>,
     board: Uuid,
     space: Uuid,
@@ -282,6 +282,20 @@ pub async fn update(
     input: &WorkItemInput,
     by: Uuid,
 ) -> sqlx::Result<Changed<()>> {
+    update_labelled(db, board, number, input, None, by).await
+}
+
+/// `update`, and if `labels` is `Some`, giving the item exactly those
+/// (`labels::set`: any that aren't its todo board's are left out), in the
+/// same transaction.
+pub async fn update_labelled(
+    db: &PgPool,
+    board: Uuid,
+    number: i32,
+    input: &WorkItemInput,
+    labels: Option<&[Uuid]>,
+    by: Uuid,
+) -> sqlx::Result<Changed<()>> {
     let mut tx = db.begin().await?;
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
         return Ok(Changed::Gone);
@@ -309,12 +323,15 @@ pub async fn update(
     )
     .execute(&mut *tx)
     .await?;
+    if let Some(labels) = labels {
+        super::labels::set(&mut tx, board, item.id, item.space, labels).await?;
+    }
     tx.commit().await?;
     Ok(Changed::Done(()))
 }
 
 /// The item's id, in the trash or not.
-pub async fn id_of(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<Uuid>> {
+pub async fn id_of(db: impl PgExecutor<'_>, board: Uuid, number: i32) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!("SELECT id FROM work_items WHERE board_id = $1 AND number = $2", board, number)
         .fetch_optional(db)
         .await

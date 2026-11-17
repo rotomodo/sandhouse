@@ -66,8 +66,10 @@ pub async fn notify_managers(db: &PgPool, board: Uuid, kind: NoticeKind, actor: 
 
 /// Tells everyone on the board but `actor`; for a work item on a
 /// members-only todo board, its other members; on a private one, nobody.
+/// Written in the transaction that made the item, so it's told of only if
+/// it's there.
 pub async fn notify_members(
-    db: &PgPool,
+    db: impl PgExecutor<'_>,
     board: Uuid,
     kind: NoticeKind,
     actor: Uuid,

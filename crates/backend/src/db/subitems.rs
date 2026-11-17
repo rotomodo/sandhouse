@@ -17,6 +17,7 @@ use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
 use super::work_items::{self, Opened, body, open_live, put};
 use models::{
+    inbox::NoticeKind,
     order::insert_before,
     work_item::{
         Checklist, ChecklistBody, SubItem, SubItemBody, SubItemChange, WorkItemBody, WorkItemInput, WorkItemState,
@@ -261,7 +262,8 @@ async fn open_both(
 /// Makes a sub-item a work item of its own, by `by`: added to the same
 /// todo board with its title, in Todo (or Done, if it was ticked), in the
 /// same cycle as the item it was on, and gone from that item's checklist,
-/// in one transaction. Returns the new item's number.
+/// with the board's members told of it (`inbox::notify_members`), in one
+/// transaction. Returns the new item's number.
 pub async fn promote(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) -> sqlx::Result<Outcome<i32>> {
     let mut tx = db.begin().await?;
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
@@ -281,6 +283,8 @@ pub async fn promote(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) 
     if let Err(why) = put(&mut tx, &mut item.doc, by, &body).await? {
         return Ok(Outcome::Refused(why));
     }
+    let made = work_items::id_of(&mut *tx, board, created).await?.ok_or(sqlx::Error::RowNotFound)?;
+    super::inbox::notify_members(&mut *tx, board, NoticeKind::WorkItem, by, Some(made)).await?;
     tx.commit().await?;
     Ok(Outcome::Done(created))
 }

@@ -103,3 +103,39 @@ async fn items_carry_their_own_todo_boards_labels(pool: PgPool) {
         Changed::Gone
     );
 }
+
+#[sqlx::test]
+async fn a_whole_item_saved_with_labels_gets_exactly_those(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = todo(&pool, board).await;
+    let bug = label(&pool, board, space, maya.id, "Bug").await;
+    let art = label(&pool, board, space, maya.id, "Art").await;
+    let other = new_space(&pool, board, SpaceKind::Todo, maya.id, false).await;
+    let theirs = label(&pool, board, other, maya.id, "Theirs").await;
+    let number = item(&pool, board, space, maya.id, "Title screen").await;
+
+    let mut input = WorkItemInput::new("Title screen, animated".into(), WorkItemState::InProgress);
+    let saved = work_items::update_labelled(&pool, board, number, &input, Some(&[bug, theirs]), maya.id).await;
+    assert_eq!(saved.unwrap(), Changed::Done(()));
+    let found = work_items::find(&pool, board, number).await.unwrap().unwrap();
+    assert_eq!((found.title.as_str(), found.labels), ("Title screen, animated", vec![bug]), "not another's");
+
+    // `None` leaves them be; `Some` gives it exactly those, `[]` none.
+    input.title = "Title screen".into();
+    let saved = work_items::update_labelled(&pool, board, number, &input, None, maya.id).await.unwrap();
+    assert_eq!(saved, Changed::Done(()));
+    assert_eq!(work_items::find(&pool, board, number).await.unwrap().unwrap().labels, [bug]);
+    let saved = work_items::update_labelled(&pool, board, number, &input, Some(&[art]), maya.id).await.unwrap();
+    assert_eq!(saved, Changed::Done(()));
+    assert_eq!(work_items::find(&pool, board, number).await.unwrap().unwrap().labels, [art]);
+    let saved = work_items::update_labelled(&pool, board, number, &input, Some(&[]), maya.id).await.unwrap();
+    assert_eq!(saved, Changed::Done(()));
+    assert!(work_items::find(&pool, board, number).await.unwrap().unwrap().labels.is_empty());
+
+    // Nothing at all while it's in the trash.
+    assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
+    let saved = work_items::update_labelled(&pool, board, number, &input, Some(&[bug]), maya.id).await.unwrap();
+    assert_eq!(saved, Changed::Gone);
+    assert!(work_items::find(&pool, board, number).await.unwrap().unwrap().labels.is_empty());
+}

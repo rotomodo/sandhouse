@@ -19,9 +19,7 @@ use crate::{
 use models::{
     board::Permission,
     space::SpaceKind,
-    work_item::{
-        Comment, Label, LabelColor, LabelInput, Priority, WorkItem, WorkItemChange, WorkItemInput, WorkItemState,
-    },
+    work_item::{Comment, Label, LabelColor, LabelInput, Priority, WorkItem, WorkItemInput, WorkItemState},
 };
 
 pub(super) const TOOLS: &[Tool] = &[
@@ -342,22 +340,6 @@ async fn labels_named(ctx: &Ctx<'_>, board: Uuid, space: Uuid, names: &[String])
         .collect()
 }
 
-/// Gives item `number` (on todo board `space`) the labels named, if any
-/// were given, and returns it as it is now.
-async fn set_labels(
-    ctx: &Ctx<'_>,
-    board: Uuid,
-    space: Uuid,
-    item: WorkItem,
-    names: &Option<Vec<String>>,
-) -> Result<WorkItem, ToolError> {
-    let Some(names) = names else {
-        return Ok(item);
-    };
-    let labels = labels_named(ctx, board, space, names).await?;
-    Ok(actions::work_items::change(&ctx.actor, board, item.number, WorkItemChange::Labels(labels)).await?)
-}
-
 /// `fields` applied to `input` (which the action then trims and checks).
 async fn apply(
     ctx: &Ctx<'_>,
@@ -409,13 +391,11 @@ async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
         return refused("give the work item a title");
     }
     let input = apply(ctx, args.board_id, &args, WorkItemInput::new(String::new(), WorkItemState::Todo)).await?;
-    // Checked before it's added, so a wrong name doesn't leave an item
-    // without its labels.
-    if let Some(names) = &args.labels {
-        labels_named(ctx, args.board_id, space, names).await?;
-    }
-    let item = actions::work_items::create(&ctx.actor, args.board_id, space, input).await?;
-    let item = set_labels(ctx, args.board_id, space, item, &args.labels).await?;
+    let labels = match &args.labels {
+        Some(names) => labels_named(ctx, args.board_id, space, names).await?,
+        None => Vec::new(),
+    };
+    let item = actions::work_items::create_labelled(&ctx.actor, args.board_id, space, input, labels).await?;
     item_json(ctx, &item).await
 }
 
@@ -431,13 +411,13 @@ async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
         return refused("that work item is in the trash; a member can restore it first");
     }
     let input = apply(ctx, args.board_id, &args, WorkItemInput::from_item(&item)).await?;
-    if let Some(names) = &args.labels {
-        labels_named(ctx, args.board_id, item.space_id, names).await?;
-    }
-    let item = actions::work_items::update(&ctx.actor, args.board_id, number, input).await?;
+    let labels = match &args.labels {
+        Some(names) => Some(labels_named(ctx, args.board_id, item.space_id, names).await?),
+        None => None,
+    };
     // A new state puts it on top of its new column, as dragging it there
-    // would: `update` does that.
-    let item = set_labels(ctx, args.board_id, item.space_id, item, &args.labels).await?;
+    // would.
+    let item = actions::work_items::update_labelled(&ctx.actor, args.board_id, number, input, labels).await?;
     item_json(ctx, &item).await
 }
 

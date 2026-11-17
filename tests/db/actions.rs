@@ -19,7 +19,7 @@ use models::{
     study::CardInput,
     token::TokenAccess,
     user::User,
-    work_item::{WorkItemInput, WorkItemState},
+    work_item::{LabelColor, LabelInput, WorkItemInput, WorkItemState},
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -126,6 +126,42 @@ async fn work_items_are_assigned_only_to_members(pool: PgPool) {
     let result = actions::work_items::create(&Actor::app(&state, &signed_in(maya)), board, space, input).await;
     assert!(matches!(result, Err(ActionError::BadRequest(message)) if message.contains("aren't on this board")));
     assert!(db::work_items::list(&pool, board, space).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn a_work_item_comes_with_its_labels_or_not_at_all(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = board_with(&pool, maya.id, &[priya.id]).await;
+    let space = todo(&pool, board).await;
+    let actor = Actor::app(&state, &signed_in(maya.clone()));
+    let bug = LabelInput { name: "Bug".into(), color: LabelColor::Red };
+    let bug = actions::work_items::create_label(&actor, board, space, bug).await.unwrap()[0].id;
+    let other = crate::trash::new_space(&pool, board, SpaceKind::Todo, maya.id, false).await;
+    let theirs = LabelInput { name: "Theirs".into(), color: LabelColor::Blue };
+    let theirs = actions::work_items::create_label(&actor, board, other, theirs).await.unwrap()[0].id;
+
+    // Another todo board's label: refused, and nothing made or told.
+    let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+    let result = actions::work_items::create_labelled(&actor, board, space, input.clone(), vec![theirs]).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+    assert!(db::work_items::list(&pool, board, space).await.unwrap().is_empty());
+    assert!(db::inbox::notices(&pool, priya.id, 10).await.unwrap().is_empty());
+
+    let item = actions::work_items::create_labelled(&actor, board, space, input, vec![bug, bug]).await.unwrap();
+    assert_eq!(item.labels, [bug]);
+    assert_eq!(db::inbox::notices(&pool, priya.id, 10).await.unwrap().len(), 1);
+
+    // Changed whole, labels and all.
+    let mut input = WorkItemInput::from_item(&item);
+    input.state = WorkItemState::Done;
+    let result = actions::work_items::update_labelled(&actor, board, item.number, input.clone(), Some(vec![theirs]));
+    assert!(matches!(result.await, Err(ActionError::BadRequest(_))));
+    assert_eq!(db::work_items::find(&pool, board, item.number).await.unwrap().unwrap().state, WorkItemState::Todo);
+    let changed =
+        actions::work_items::update_labelled(&actor, board, item.number, input, Some(Vec::new())).await.unwrap();
+    assert_eq!((changed.state, changed.labels.len()), (WorkItemState::Done, 0));
 }
 
 #[sqlx::test]

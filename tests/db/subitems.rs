@@ -171,6 +171,24 @@ async fn a_subitem_becomes_an_item_in_the_same_cycle(pool: PgPool) {
     assert_eq!(subitems::promote(&pool, board, number, ticked.id, maya.id).await.unwrap(), Outcome::Gone);
 }
 
+#[sqlx::test]
+async fn a_promoted_subitem_tells_the_other_members_as_it_is_made(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = crate::actions::board_with(&pool, maya.id, &[priya.id]).await;
+    let space = todo(&pool, board).await;
+    let number = item(&pool, board, space, maya.id, "Title screen").await;
+    let logo = add(&pool, board, number, maya.id, "Logo").await;
+
+    let Outcome::Done(made) = subitems::promote(&pool, board, number, logo.id, maya.id).await.unwrap() else {
+        panic!("not made");
+    };
+    let theirs = backend::db::inbox::notices(&pool, priya.id, 10).await.unwrap();
+    assert_eq!(theirs.len(), 1);
+    assert_eq!(theirs[0].work_item, Some((made, "Logo".into())));
+    assert!(backend::db::inbox::notices(&pool, maya.id, 10).await.unwrap().is_empty(), "not the one who made it");
+}
+
 async fn cycle(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, name: &str) -> Uuid {
     let input = CycleInput { name: name.into(), starts_on: day(2), ends_on: day(15) };
     match cycles::create(pool, board, space, by, &input).await.unwrap() {
