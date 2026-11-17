@@ -46,6 +46,11 @@ impl FeedQuery {
     pub(super) fn is_filtered(&self) -> bool {
         !self.text.trim().is_empty() || self.kind.is_some()
     }
+
+    /// What's searched for, trimmed; `None` for no search.
+    pub(super) fn search(&self) -> Option<String> {
+        Some(self.text.trim().to_owned()).filter(|text| !text.is_empty())
+    }
 }
 
 impl From<&str> for FeedQuery {

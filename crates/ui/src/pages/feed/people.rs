@@ -36,11 +36,8 @@ fn FoundPeople(query: FeedQuery) -> Element {
     let found = {
         let query = query.clone();
         use_server_future(move || {
-            let query = query.clone();
-            async move {
-                let text = Some(query.text.trim().to_owned()).filter(|text| !text.is_empty());
-                api::people::find_people(query.kind, text).await.map_err(|err| error_text(&err))
-            }
+            let (kind, search) = (query.kind, query.search());
+            async move { api::people::find_people(kind, search).await.map_err(|err| error_text(&err)) }
         })?
     };
     let signed_in = use_my_boards().boards.read().is_some();

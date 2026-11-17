@@ -32,10 +32,11 @@ use crate::{
     cache::loaded,
     components::{
         Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, LoadingBoundary, PageMeta, PostCard, SearchBox,
-        StructuredData, TopBar, WebsiteLink, use_mutation,
+        StructuredData, TopBar, WebsiteLink,
         icon::{self, Icon},
+        use_mutation,
     },
-    history, keyed,
+    error_text, history, keyed,
     pages::NewPostButton,
     shell::use_me,
 };
@@ -384,13 +385,12 @@ async fn fetch_first(query: FeedQuery) -> Result<(Vec<Post>, bool), String> {
     if query.is_filtered() {
         return fetch_page(query, None).await.map(|posts| (posts, false));
     }
-    let page = api::posts::recommended_posts().await.map_err(|err| err.to_string())?;
+    let page = api::posts::recommended_posts().await.map_err(|err| error_text(&err))?;
     Ok((page.posts, page.ranked))
 }
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {
-    let text = Some(query.text.trim().to_owned()).filter(|t| !t.is_empty());
-    api::posts::list_posts(query.kind, text, None, before).await.map_err(|err| err.to_string())
+    api::posts::list_posts(query.kind, query.search(), None, before).await.map_err(|err| error_text(&err))
 }
 
 /// Reports the first page as shown. Effects only run in the browser, once

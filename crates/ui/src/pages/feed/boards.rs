@@ -25,11 +25,8 @@ fn FoundBoards(query: FeedQuery) -> Element {
     let found = {
         let query = query.clone();
         use_server_future(move || {
-            let query = query.clone();
-            async move {
-                let text = Some(query.text.trim().to_owned()).filter(|text| !text.is_empty());
-                api::people::find_boards(text).await.map_err(|err| error_text(&err))
-            }
+            let search = query.search();
+            async move { api::people::find_boards(search).await.map_err(|err| error_text(&err)) }
         })?
     };
 
