@@ -141,7 +141,7 @@ static LATER: AtomicBool = AtomicBool::new(false);
 
 /// Where updates are downloaded to. Emptied at launch.
 fn updates_dir() -> Option<PathBuf> {
-    Some(log::dir()?.join("updates"))
+    crate::native::app_file::path("updates")
 }
 
 /// The newest release, if it's newer than this one. Blocking: the crate

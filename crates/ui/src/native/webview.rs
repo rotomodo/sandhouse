@@ -20,10 +20,11 @@
 //!
 //! Zoom and that color are kept in `view.json`, beside `window.json`.
 
-use std::{path::PathBuf, sync::Mutex};
+use std::sync::Mutex;
 
 use dioxus::desktop::window;
 use dioxus::html::FileData;
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -153,7 +154,7 @@ fn change(change: impl FnOnce(&mut View)) -> View {
     if *view != before
         && let Err(err) = save(view)
     {
-        eprintln!("sandhouse: saving the view: {err}");
+        tracing::warn!("saving the view: {err}");
     }
     *view
 }
@@ -223,7 +224,7 @@ fn zoom_to(zoom: f64) {
 
 fn set_zoom(zoom: f64) {
     if let Err(err) = window().webview.zoom(zoom) {
-        eprintln!("sandhouse: zooming: {err}");
+        tracing::warn!("zooming: {err}");
     }
 }
 
@@ -234,22 +235,16 @@ pub async fn dropped_files() -> Vec<FileData> {
     super::page_files::take("__sandhouseDropped").await
 }
 
-fn path() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("sandhouse").join("view.json"))
-}
+const FILE: &str = "view.json";
 
 fn load() -> Option<View> {
-    let view: View = serde_json::from_str(&std::fs::read_to_string(path()?).ok()?).ok()?;
+    let view: View = super::app_file::load(FILE)?;
     // A zoom off the scale (a hand-edited file) goes back to the nearest.
     Some(View { zoom: view.zoom.filter(|zoom| zoom.is_finite()).map(|zoom| step(zoom, 0)), ..view })
 }
 
 fn save(view: &View) -> std::io::Result<()> {
-    let path = path().ok_or_else(|| std::io::Error::other("no data folder"))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, serde_json::to_string(view).map_err(std::io::Error::other)?)
+    super::app_file::save(FILE, view)
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@
 use std::{any::Any, future::Future, path::PathBuf, pin::Pin};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use dioxus::logger::tracing;
 use dioxus::{
     core::CapturedError,
     html::{FileData, NativeFileData, bytes::Bytes},
@@ -50,7 +51,7 @@ pub(crate) async fn take(global: &str) -> Vec<FileData> {
     match script.join::<Vec<Read>>().await {
         Ok(files) => files.into_iter().filter_map(Read::into_file).collect(),
         Err(err) => {
-            eprintln!("sandhouse: reading the page's files ({global}): {err}");
+            tracing::warn!("reading the page's files ({global}): {err}");
             Vec::new()
         }
     }

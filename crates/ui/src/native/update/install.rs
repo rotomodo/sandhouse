@@ -133,7 +133,7 @@ impl Install {
             #[cfg(windows)]
             Install::Msi { exe } => {
                 let at = Helper::here(exe)?;
-                let msi_log = log::dir().unwrap_or_default().join("update-msi.log");
+                let msi_log = crate::native::app_file::path("update-msi.log").unwrap_or_default();
                 windows::run(&at.script(&msi(file, &msi_log)))?;
             }
             #[cfg(target_os = "macos")]

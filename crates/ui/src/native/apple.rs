@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use dioxus::{core::Task, prelude::*};
+use dioxus::{core::Task, logger::tracing, prelude::*};
 use futures_channel::oneshot;
 use models::auth::AuthError;
 use objc2::{
@@ -65,13 +65,13 @@ impl AppleSignIn {
                         ("nonce".to_owned(), FormValue::Text(nonce)),
                     ];
                     if let Err(err) = post_and_follow("/api/auth/apple/native", fields, self.epoch).await {
-                        eprintln!("sandhouse: Sign in with Apple: {err:?}");
+                        tracing::warn!("Sign in with Apple: {err:?}");
                         navigator().replace(Route::SignIn { error: AuthError::Apple.slug().to_owned() });
                     }
                 }
                 Err(Failure::Cancelled) => {}
                 Err(Failure::Other(why)) => {
-                    eprintln!("sandhouse: Sign in with Apple: {why}");
+                    tracing::warn!("Sign in with Apple: {why}");
                     navigator().replace(Route::SignIn { error: AuthError::Apple.slug().to_owned() });
                 }
             }
@@ -107,23 +107,39 @@ async fn sign_in(nonce_hash: &str) -> Answer {
     // Dioxus runs the UI and its tasks on the main thread, as AppKit and
     // UIKit want.
     let mtm = MainThreadMarker::new().ok_or_else(|| Failure::Other("not on the main thread".to_owned()))?;
+    // Found now, in Dioxus' task, rather than when Apple asks for it from
+    // its callback, where a failure couldn't unwind.
+    let anchor = window().ok_or_else(|| Failure::Other("no window to show the sheet over".to_owned()))?;
     let (sender, receiver) = oneshot::channel();
-    let delegate = Delegate::new(mtm, sender);
+    let delegate = Delegate::new(mtm, sender, anchor);
 
+    // SAFETY: `createRequest` takes no arguments and returns a new request.
+    let request = unsafe { ASAuthorizationAppleIDProvider::new().createRequest() };
+    // SAFETY: `ASAuthorizationScopeEmail` is an immutable NSString static
+    // the framework defines, and the array holds the scopes the property
+    // expects (`ASAuthorizationScope`, i.e. NSString).
+    unsafe { request.setRequestedScopes(Some(&NSArray::from_slice(&[ASAuthorizationScopeEmail]))) };
+    // SAFETY: a nonce is any string; the request copies it.
+    unsafe { request.setNonce(Some(&NSString::from_str(nonce_hash))) };
+    let request: Retained<ASAuthorizationRequest> = Retained::into_super(Retained::into_super(request));
+    // SAFETY: a freshly allocated controller, initialized once, with an
+    // array of ASAuthorizationRequest as the method's generic says.
     let controller = unsafe {
-        let request = ASAuthorizationAppleIDProvider::new().createRequest();
-        request.setRequestedScopes(Some(&NSArray::from_slice(&[ASAuthorizationScopeEmail])));
-        request.setNonce(Some(&NSString::from_str(nonce_hash)));
-        let request: Retained<ASAuthorizationRequest> = Retained::into_super(Retained::into_super(request));
-        let controller = ASAuthorizationController::initWithAuthorizationRequests(
+        ASAuthorizationController::initWithAuthorizationRequests(
             ASAuthorizationController::alloc(),
             &NSArray::from_retained_slice(&[request]),
-        );
+        )
+    };
+    // SAFETY: both properties are weak, and `delegate` lives until after
+    // the answer has come (dropped below), so the controller never calls
+    // a freed object; it implements both protocols.
+    unsafe {
         controller.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         controller.setPresentationContextProvider(Some(ProtocolObject::from_ref(&*delegate)));
-        controller.performRequests();
-        controller
-    };
+    }
+    // SAFETY: on the main thread (`mtm`), with the delegate and anchor
+    // provider set above, as the method requires before it's called.
+    unsafe { controller.performRequests() };
 
     // The controller only holds the delegate weakly, so both live here
     // until the answer comes.
@@ -134,6 +150,8 @@ async fn sign_in(nonce_hash: &str) -> Answer {
 
 pub struct Ivars {
     sender: RefCell<Option<oneshot::Sender<Answer>>>,
+    /// The window for the sheet to show over (`window`).
+    anchor: Retained<NSObject>,
 }
 
 define_class!(
@@ -145,8 +163,12 @@ define_class!(
     #[ivars = Ivars]
     struct Delegate;
 
+    // SAFETY: NSObjectProtocol has no requirements of its own, and NSObject
+    // already implements it.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // SAFETY: the methods below have the protocol's selectors and the
+    // argument and return types its declaration gives them.
     unsafe impl ASAuthorizationControllerDelegate for Delegate {
         #[unsafe(method(authorizationController:didCompleteWithAuthorization:))]
         fn did_complete(&self, _controller: &ASAuthorizationController, authorization: &ASAuthorization) {
@@ -155,8 +177,10 @@ define_class!(
 
         #[unsafe(method(authorizationController:didCompleteWithError:))]
         fn did_fail(&self, _controller: &ASAuthorizationController, error: &NSError) {
-            let cancelled =
-                unsafe { &*error.domain() == ASAuthorizationErrorDomain } && error.code() == ASAuthorizationError::Canceled.0;
+            // SAFETY: `ASAuthorizationErrorDomain` is an immutable NSString
+            // static the framework defines.
+            let cancelled = unsafe { &*error.domain() == ASAuthorizationErrorDomain }
+                && error.code() == ASAuthorizationError::Canceled.0;
             self.answer(Err(if cancelled {
                 Failure::Cancelled
             } else {
@@ -167,17 +191,21 @@ define_class!(
 
     // The anchor method has to be in this block: objc2 checks at runtime
     // that each protocol's required methods are in its own impl.
+    // SAFETY: as for the delegate protocol above.
     unsafe impl ASAuthorizationControllerPresentationContextProviding for Delegate {
+        /// Can't fail: an Objective-C callback mustn't panic.
         #[unsafe(method_id(presentationAnchorForAuthorizationController:))]
         fn anchor(&self, _controller: &ASAuthorizationController) -> Retained<ASPresentationAnchor> {
-            window()
+            self.ivars().anchor.clone()
         }
     }
 );
 
 impl Delegate {
-    fn new(mtm: MainThreadMarker, sender: oneshot::Sender<Answer>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars { sender: RefCell::new(Some(sender)) });
+    fn new(mtm: MainThreadMarker, sender: oneshot::Sender<Answer>, anchor: Retained<NSObject>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Ivars { sender: RefCell::new(Some(sender)), anchor });
+        // SAFETY: `this` is freshly allocated with its ivars set, and
+        // NSObject's `init` takes nothing and returns the same object.
         unsafe { msg_send![super(this), init] }
     }
 
@@ -190,6 +218,7 @@ impl Delegate {
 
 /// The identity token and code out of a finished sign-in, both UTF-8.
 fn credential(authorization: &ASAuthorization) -> Answer {
+    // SAFETY: a getter with no arguments, on a finished authorization.
     let credential = unsafe { authorization.credential() };
     let any: &AnyObject = credential.as_ref();
     let apple = any
@@ -199,15 +228,20 @@ fn credential(authorization: &ASAuthorization) -> Answer {
         data.and_then(|data| String::from_utf8(data.to_vec()).ok())
             .ok_or_else(|| Failure::Other(format!("no {what} from Apple")))
     };
+    // SAFETY: getters with no arguments, whose nil is handled (`text`).
+    let identity_token = unsafe { apple.identityToken() };
+    // SAFETY: as for `identityToken`.
+    let authorization_code = unsafe { apple.authorizationCode() };
     Ok(Credential {
-        identity_token: text(unsafe { apple.identityToken() }, "identity token")?,
-        authorization_code: text(unsafe { apple.authorizationCode() }, "authorization code")?,
+        identity_token: text(identity_token, "identity token")?,
+        authorization_code: text(authorization_code, "authorization code")?,
     })
 }
 
 /// The app's window (an `NSWindow` or `UIWindow`), for a sheet to show
-/// over (also `web_auth`'s).
-pub(super) fn window() -> Retained<NSObject> {
+/// over (also `web_auth`'s and `share`'s). Call it from Dioxus' side (it
+/// reads the window from Dioxus' context), not from an Objective-C callback.
+pub(super) fn window() -> Option<Retained<NSObject>> {
     let window = super::platform::window();
     #[cfg(target_os = "macos")]
     let raw = {
@@ -219,9 +253,9 @@ pub(super) fn window() -> Retained<NSObject> {
         use super::platform::tao::platform::ios::WindowExtIOS;
         window.window.ui_window()
     };
-    // SAFETY: tao hands out its live window, an NSObject subclass; retain
-    // keeps it alive for as long as Apple holds on to it.
-    unsafe { Retained::retain(raw.cast::<NSObject>()) }.expect("the app has a window")
+    // SAFETY: tao hands out its live window (or null), an NSObject
+    // subclass; retain keeps it alive for as long as Apple holds on to it.
+    unsafe { Retained::retain(raw.cast::<NSObject>()) }
 }
 
 #[cfg(test)]

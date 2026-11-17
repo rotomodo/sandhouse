@@ -8,22 +8,20 @@
 use std::sync::Mutex;
 
 use block2::RcBlock;
+use dioxus::logger::tracing;
 use objc2::{
-    define_class, msg_send,
+    AnyThread, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject},
-    AnyThread,
 };
 use objc2_foundation::{NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNNotification, UNNotificationPresentationOptions, UNNotificationResponse,
     UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
+#[cfg(target_os = "ios")]
 use tokio::sync::Notify;
-
-/// The answer to asking permission: `None` until it comes.
-static ALLOWED: Mutex<Option<bool>> = Mutex::new(None);
-static ALLOWED_WAKE: Notify = Notify::const_new();
+use tokio::sync::oneshot;
 
 /// UserNotifications only works in an app bundle (not a bare `cargo run`
 /// binary), and crashes the process outside one.
@@ -49,24 +47,31 @@ fn center() -> Option<Retained<UNUserNotificationCenter>> {
 }
 
 /// Asks to show alerts, badges and sounds (the system asks once; after
-/// that it answers at once), and waits for the answer.
+/// that it answers at once), and waits for the answer. Each call asks
+/// afresh, since people can change it in Settings at any time.
 pub async fn ask() -> bool {
     let Some(center) = center() else { return false };
-    let answer = RcBlock::new(|granted: Bool, error: *mut NSError| {
+    let (send, answer) = oneshot::channel();
+    // UserNotifications calls this block on a queue of its own, not the
+    // main thread, so what it captures has to be Send + Sync: the sender,
+    // in a Mutex so the `Fn` block can take it out the once.
+    let send = Mutex::new(Some(send));
+    let done = RcBlock::new(move |granted: Bool, error: *mut NSError| {
+        // SAFETY: `error` is null or points to an NSError the center keeps
+        // alive for the length of this call.
         if let Some(error) = unsafe { error.as_ref() } {
-            eprintln!("sandhouse: asking to notify: {}", error.localizedDescription());
+            tracing::warn!("asking to notify: {}", error.localizedDescription());
         }
-        *ALLOWED.lock().unwrap() = Some(granted.as_bool());
-        ALLOWED_WAKE.notify_one();
+        let send = send.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        if let Some(send) = send {
+            // The asker may have gone, and then no one needs the answer.
+            let _ = send.send(granted.as_bool());
+        }
     });
     let options = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Badge | UNAuthorizationOptions::Sound;
-    center.requestAuthorizationWithOptions_completionHandler(options, &answer);
-    loop {
-        if let Some(allowed) = *ALLOWED.lock().unwrap() {
-            return allowed;
-        }
-        ALLOWED_WAKE.notified().await;
-    }
+    center.requestAuthorizationWithOptions_completionHandler(options, &done);
+    // The block dropped without being called is a no.
+    answer.await.unwrap_or(false)
 }
 
 /// The icon's number; 0 takes it away.
@@ -97,9 +102,13 @@ pub fn show(notice: &models::push::PushNotice) {
         &content,
         None,
     );
+    // Called on a queue of UserNotifications' own, not the main thread, so
+    // anything it captures has to be Send + Sync (it captures nothing).
     let done = RcBlock::new(|error: *mut NSError| {
+        // SAFETY: `error` is null or points to an NSError the center keeps
+        // alive for the length of this call.
         if let Some(error) = unsafe { error.as_ref() } {
-            eprintln!("sandhouse: showing a notification: {}", error.localizedDescription());
+            tracing::warn!("showing a notification: {}", error.localizedDescription());
         }
     });
     center.addNotificationRequest_withCompletionHandler(&request, Some(&done));
@@ -119,8 +128,13 @@ define_class!(
     #[name = "SandHouseNotificationDelegate"]
     struct Delegate;
 
+    // SAFETY: NSObjectProtocol has no requirements of its own, and NSObject
+    // already implements it.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // SAFETY: the methods below have the protocol's selectors and the
+    // argument and return types its declaration gives them, and each calls
+    // its completion handler once, as the protocol requires.
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
         /// One arriving while the app's in front: shown unless it's about
         /// the page on screen.
@@ -161,6 +175,8 @@ define_class!(
 impl Delegate {
     fn new() -> Retained<Self> {
         let this = Self::alloc().set_ivars(());
+        // SAFETY: `this` is freshly allocated with its ivars set, and
+        // NSObject's `init` takes nothing and returns the same object.
         unsafe { msg_send![super(this), init] }
     }
 }
@@ -187,13 +203,10 @@ pub async fn push_device() {
     };
     // A development build's token is for APNs' sandbox.
     let sandbox = cfg!(debug_assertions);
-    let sent = if allowed {
-        api::push::register_device(token, sandbox).await
-    } else {
-        api::push::forget_device(token).await
-    };
+    let sent =
+        if allowed { api::push::register_device(token, sandbox).await } else { api::push::forget_device(token).await };
     if let Err(err) = sent {
-        eprintln!("sandhouse: telling the server about this device: {err}");
+        tracing::warn!("telling the server about this device: {err}");
     }
 }
 
@@ -201,7 +214,11 @@ pub async fn push_device() {
 /// token. False if it can't (no delegate, not bundled).
 #[cfg(target_os = "ios")]
 fn register_for_pushes() -> bool {
-    use objc2::{MainThreadMarker, runtime::{AnyClass, Imp, Sel}, sel};
+    use objc2::{
+        MainThreadMarker,
+        runtime::{AnyClass, Imp, Sel},
+        sel,
+    };
     use objc2_foundation::NSData;
     use objc2_ui_kit::UIApplication;
 
@@ -212,33 +229,49 @@ fn register_for_pushes() -> bool {
     }
     unsafe extern "C-unwind" fn did_fail(_this: &AnyObject, _cmd: Sel, _app: &AnyObject, error: &NSError) {
         // The simulator, or a build without the push entitlement.
-        eprintln!("sandhouse: no push token: {}", error.localizedDescription());
+        tracing::info!("no push token: {}", error.localizedDescription());
     }
 
     let (Some(mtm), true) = (MainThreadMarker::new(), bundled()) else { return false };
     // tao's (platform_impl/ios/view.rs), registered before the app started.
     let Some(class) = AnyClass::get(c"AppDelegate") else {
-        eprintln!("sandhouse: no AppDelegate class to take push tokens");
+        tracing::warn!("no AppDelegate class to take push tokens");
         return false;
     };
-    // SAFETY: the functions match the selectors' types ("v@:@@": no
-    // return, self, _cmd, and two objects), and adding methods to a
-    // registered class is allowed.
-    unsafe {
-        let class = class as *const AnyClass as *mut AnyClass;
-        let register: Imp = std::mem::transmute(
-            did_register as unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSData),
-        );
-        let fail: Imp =
-            std::mem::transmute(did_fail as unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSError));
-        let types = c"v@:@@".as_ptr();
-        objc2::ffi::class_addMethod(class, sel!(application:didRegisterForRemoteNotificationsWithDeviceToken:), register, types);
-        objc2::ffi::class_addMethod(class, sel!(application:didFailToRegisterForRemoteNotificationsWithError:), fail, types);
+    let class = class as *const AnyClass as *mut AnyClass;
+    // SAFETY: `Imp` is a function pointer of the same size and ABI
+    // ("C-unwind"); the runtime calls it with the arguments the type
+    // string below gives, which are the ones these functions take.
+    let register: Imp = unsafe {
+        std::mem::transmute(did_register as unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSData))
+    };
+    // SAFETY: as for `register`.
+    let fail: Imp =
+        unsafe { std::mem::transmute(did_fail as unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSError)) };
+    let types = c"v@:@@".as_ptr();
+    let methods = [
+        (sel!(application:didRegisterForRemoteNotificationsWithDeviceToken:), register),
+        (sel!(application:didFailToRegisterForRemoteNotificationsWithError:), fail),
+    ];
+    for (name, imp) in methods {
+        // SAFETY: `class` is a registered class the runtime keeps for the
+        // process's life, and adding methods to one is allowed; `types`
+        // ("v@:@@": no return, self, _cmd, and two objects) matches `imp`
+        // and is a static C string.
+        let added = unsafe { objc2::ffi::class_addMethod(class, name, imp, types) };
+        if !added.as_bool() {
+            // It already has one by that name (tao's own, or a second call).
+            tracing::warn!("couldn't add {name} to the app delegate");
+        }
     }
 
     let app = UIApplication::sharedApplication(mtm);
     // UIKit notes what its delegate can do when it's set, so setting it
     // again makes it see the methods just added (as Firebase does).
+    // SAFETY: we're on the main thread (`mtm`), where UIApplication's
+    // `delegate` and `setDelegate:` belong; both take and return an object
+    // (or nil), as declared here; and the delegate is kept alive below,
+    // since the property doesn't retain it.
     unsafe {
         let delegate: Option<Retained<AnyObject>> = msg_send![&app, delegate];
         let Some(delegate) = delegate else { return false };

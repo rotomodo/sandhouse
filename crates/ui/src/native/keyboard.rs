@@ -16,6 +16,7 @@
 use std::{cell::RefCell, ptr::NonNull};
 
 use block2::RcBlock;
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 use objc2::{
     MainThreadMarker, Message, msg_send,
@@ -42,7 +43,7 @@ thread_local! {
 pub fn use_fit_above_keyboard() {
     use_hook(|| {
         if let Err(err) = start() {
-            eprintln!("sandhouse: fitting the page above the keyboard: {err}");
+            tracing::warn!("fitting the page above the keyboard: {err}");
         }
     });
 }

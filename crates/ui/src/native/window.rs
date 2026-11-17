@@ -25,12 +25,10 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
-    path::PathBuf,
     rc::{Rc, Weak},
     time::Duration,
 };
 
-#[cfg(target_os = "macos")]
 use dioxus::desktop::WindowCloseBehaviour;
 use dioxus::desktop::{
     Config, DesktopService, LogicalSize, Window as AppWindow, WindowBuilder, WindowConfig, WindowEvent,
@@ -42,6 +40,8 @@ use dioxus::desktop::{
     use_wry_event_handler, window,
 };
 use dioxus::history::{History, MemoryHistory};
+#[cfg(target_os = "macos")]
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -320,7 +320,7 @@ impl Memory {
         }
         match save(&latest) {
             Ok(()) => self.saved = Some(latest),
-            Err(err) => eprintln!("sandhouse: saving the window's place: {err}"),
+            Err(err) => tracing::warn!("saving the window's place: {err}"),
         }
     }
 }
@@ -339,21 +339,14 @@ fn placement(window: &Window, before: Option<Placement>) -> Option<Placement> {
     Some(Placement { position, width: size.width, height: size.height, maximized: false })
 }
 
-fn path() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("sandhouse").join("window.json"))
-}
+const FILE: &str = "window.json";
 
 fn load() -> Option<Placement> {
-    let text = std::fs::read_to_string(path()?).ok()?;
-    let placement: Placement = serde_json::from_str(&text).ok()?;
+    let placement: Placement = super::app_file::load(FILE)?;
     // A window too small to use (or a broken file) isn't worth restoring.
     (placement.width >= 200 && placement.height >= 200).then_some(placement)
 }
 
 fn save(placement: &Placement) -> std::io::Result<()> {
-    let path = path().ok_or_else(|| std::io::Error::other("no data folder"))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, serde_json::to_string(placement).map_err(std::io::Error::other)?)
+    super::app_file::save(FILE, placement)
 }

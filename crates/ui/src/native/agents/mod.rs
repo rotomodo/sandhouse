@@ -19,6 +19,7 @@ mod relay;
 
 use std::path::PathBuf;
 
+use dioxus::logger::tracing;
 use dioxus::{fullstack::http::StatusCode, prelude::*};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -79,7 +80,7 @@ pub fn connection(assistant: Assistant) -> Option<Connection> {
 
 fn forget(assistant: Assistant) {
     if let Err(err) = credentials::delete(&assistant.account()) {
-        eprintln!("sandhouse: forgetting {}'s token: {err}", assistant.name());
+        tracing::warn!("forgetting {}'s token: {err}", assistant.name());
     }
 }
 

@@ -19,6 +19,7 @@
 
 use std::{collections::VecDeque, sync::Mutex};
 
+use dioxus::logger::tracing;
 use dioxus::prelude::*;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -95,7 +96,7 @@ pub fn Notifications(me: Uuid) -> Element {
                 continue;
             };
             let Ok(route) = path.parse::<Route>() else {
-                eprintln!("sandhouse: a notification for {path}, which isn't a page");
+                tracing::warn!("a notification for {path}, which isn't a page");
                 continue;
             };
             #[cfg(feature = "desktop")]

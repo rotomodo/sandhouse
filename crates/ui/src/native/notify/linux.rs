@@ -17,6 +17,7 @@ use std::{
     },
 };
 
+use dioxus::logger::tracing;
 use models::push::PushNotice;
 use notify_rust::{Hint, Notification};
 use zbus::zvariant::Value;
@@ -29,14 +30,32 @@ const DESKTOP_ENTRY: &str = "sandhouse";
 const MAX_WAITING: usize = 8;
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 
+/// One of the `MAX_WAITING` places, given back when dropped, so a panic
+/// while waiting doesn't keep it.
+struct Waiting;
+
+impl Waiting {
+    /// A place, if one's free.
+    fn take() -> Option<Self> {
+        WAITING
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |taken| (taken < MAX_WAITING).then_some(taken + 1))
+            .ok()
+            .map(|_| Waiting)
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        WAITING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 pub fn show(notice: &PushNotice) {
     let notice = notice.clone();
     // notify-rust blocks on D-Bus, and the click can come any time later.
     std::thread::spawn(move || {
-        let wait = WAITING.fetch_add(1, Ordering::Relaxed) < MAX_WAITING;
-        if !wait {
-            WAITING.fetch_sub(1, Ordering::Relaxed);
-        }
+        let waiting = Waiting::take();
+        let wait = waiting.is_some();
         let mut notification = Notification::new();
         notification
             .appname("SandHouse")
@@ -55,11 +74,9 @@ pub fn show(notice: &PushNotice) {
                 }
             }),
             Ok(_) => {}
-            Err(err) => eprintln!("sandhouse: showing a notification: {err}"),
+            Err(err) => tracing::warn!("showing a notification: {err}"),
         }
-        if wait {
-            WAITING.fetch_sub(1, Ordering::Relaxed);
-        }
+        drop(waiting);
     });
 }
 
@@ -99,7 +116,7 @@ pub fn set_badge(count: i64) {
                         &body,
                     );
                     if let Err(err) = emitted {
-                        eprintln!("sandhouse: setting the icon's count: {err}");
+                        tracing::warn!("setting the icon's count: {err}");
                     }
                 }
             })

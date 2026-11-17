@@ -288,7 +288,7 @@ fn show(then: Then, path: &Path) -> Result<(), String> {
             Then::Open => open_with_system(&path),
         };
         if let Err(err) = shown {
-            eprintln!("sandhouse: showing {}: {err}", path.display());
+            dioxus::logger::tracing::warn!("showing {}: {err}", path.display());
         }
     });
     Ok(())

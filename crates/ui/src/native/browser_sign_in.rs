@@ -18,6 +18,7 @@ use std::io;
 use std::{net::Ipv4Addr, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use dioxus::logger::tracing;
 use dioxus::{core::Task, prelude::*};
 use models::auth::AuthError;
 use sha2::{Digest, Sha256};
@@ -105,14 +106,14 @@ impl BrowserSignIn {
                     ];
                     if let Err(err) = post_and_follow(&format!("{}/finish", provider.path()), fields, self.epoch).await
                     {
-                        eprintln!("sandhouse: browser sign-in: {err:?}");
+                        tracing::warn!("browser sign-in: {err:?}");
                         show(provider.failed());
                     }
                 }
                 Ok(Answer::Refused(error)) => show(error),
                 Ok(Answer::Cancelled) => {}
                 Err(err) => {
-                    eprintln!("sandhouse: browser sign-in: {err}");
+                    tracing::warn!("browser sign-in: {err}");
                     show(provider.failed());
                 }
             }
