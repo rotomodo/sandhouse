@@ -61,7 +61,7 @@ pub async fn suspend_reported(id: Uuid) -> Result<(), HttpError> {
     match db::reports::suspend_reported(&state.db, id, user.0.id).await.or_internal()? {
         Suspension::NoReport => Err(HttpError::new(StatusCode::NOT_FOUND, "no such report")),
         Suspension::NoAccount => Err(HttpError::new(StatusCode::NOT_FOUND, "that account is already gone")),
-        Suspension::Unchanged => Err(bad_request("that account is already suspended, or is an admin".into())),
+        Suspension::Unchanged => Err(bad_request("that account is already suspended, or is an admin")),
         Suspension::Suspended(subject) => {
             tracing::warn!(admin = %user.0.id, user_id = %subject, report = %id, "suspended an account");
             Ok(())

@@ -21,9 +21,7 @@ pub async fn contact(message: String, email: String, website: String) -> Result<
         Some(user) => user.email.clone(),
         None => clean_email(&email).map_err(bad_request)?,
     };
-    reply_to
-        .parse::<lettre::message::Mailbox>()
-        .map_err(|_| bad_request("enter an email address we can reply to".into()))?;
+    reply_to.parse::<lettre::message::Mailbox>().map_err(|_| bad_request("enter an email address we can reply to"))?;
     if !website.is_empty() {
         tracing::info!("contact form honeypot filled in; dropped");
         return Ok(());

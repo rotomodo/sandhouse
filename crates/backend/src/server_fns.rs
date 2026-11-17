@@ -44,6 +44,12 @@ impl<T> OrInternal<T> for sqlx::Result<T> {
 /// A database error as `or_internal` answers it: logged, and a bare 500.
 pub fn internal(err: sqlx::Error) -> HttpError {
     tracing::error!("database error: {err}");
+    server_error()
+}
+
+/// A bare 500, for a failure logged where it happened, or not worth
+/// telling the browser about.
+pub fn server_error() -> HttpError {
     HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
 }
 
@@ -70,7 +76,7 @@ impl Found<()> for sqlx::Result<bool> {
 
 /// A 400 carrying a validation message (`PostInput::validate` and friends),
 /// which is written for the user and safe to show.
-pub fn bad_request(message: String) -> HttpError {
+pub fn bad_request(message: impl Into<String>) -> HttpError {
     HttpError::new(StatusCode::BAD_REQUEST, message)
 }
 
@@ -94,10 +100,8 @@ impl From<ActionError> for HttpError {
 impl From<ImageError> for HttpError {
     fn from(err: ImageError) -> Self {
         match err {
-            ImageError::NotAnImage => {
-                bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF".into())
-            }
-            ImageError::Internal => HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+            ImageError::NotAnImage => bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF"),
+            ImageError::Internal => server_error(),
         }
     }
 }
@@ -107,10 +111,10 @@ impl From<ImageError> for HttpError {
 impl From<crate::voice::VoiceError> for HttpError {
     fn from(err: crate::voice::VoiceError) -> Self {
         match err {
-            crate::voice::VoiceError::NotSetUp => bad_request("voice isn't set up on this server".into()),
+            crate::voice::VoiceError::NotSetUp => bad_request("voice isn't set up on this server"),
             err => {
                 tracing::error!("voice: {err}");
-                HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+                server_error()
             }
         }
     }
@@ -130,7 +134,7 @@ impl From<HistoryError> for HttpError {
             HistoryError::Store(err) => err.into(),
             err => {
                 tracing::error!("board history: {err}");
-                HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+                server_error()
             }
         }
     }
@@ -175,7 +179,7 @@ fn require_verified(user: &User) -> Result<(), HttpError> {
 pub async fn accept(file: FileStream, max: usize, fit: Fit) -> Result<Encoded, HttpError> {
     let upload = read_upload(file, max).await?;
     if upload.is_empty() {
-        return Err(bad_request("pick a picture first".into()));
+        return Err(bad_request("pick a picture first"));
     }
     Ok(images::process(upload, fit).await?)
 }
@@ -205,7 +209,7 @@ pub async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, Ht
     }
     let mut upload = Vec::new();
     while let Some(chunk) = file.next().await {
-        let chunk = chunk.map_err(|_| bad_request("the upload broke off; try again".into()))?;
+        let chunk = chunk.map_err(|_| bad_request("the upload broke off; try again"))?;
         if upload.len() + chunk.len() > max {
             return Err(too_big());
         }
