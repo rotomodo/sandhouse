@@ -250,8 +250,6 @@ slug_enum! {
 impl Role {
     /// What a member can be given: anything but owner.
     pub const ASSIGNABLE: [Role; 4] = [Role::Viewer, Role::Collaborator, Role::Editor, Role::Admin];
-    /// Built-in roles whose permissions a board can change.
-    pub const EDITABLE: [Role; 4] = Role::ASSIGNABLE;
     /// Built-in roles people who join can start as (a board's own roles
     /// can be picked too).
     pub const DEFAULTS: [Role; 3] = [Role::Viewer, Role::Collaborator, Role::Editor];

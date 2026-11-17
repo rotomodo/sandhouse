@@ -37,7 +37,6 @@ pub mod permission;
 pub mod person;
 pub mod post;
 pub mod push;
-pub mod response;
 pub mod safety;
 pub mod slides;
 pub mod slug;

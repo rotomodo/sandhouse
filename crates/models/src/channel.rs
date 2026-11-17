@@ -52,11 +52,6 @@ pub struct Channel {
 
 impl Channel {
     pub const MAX_NAME: usize = 60;
-
-    /// A direct chat between two people, on no board.
-    pub fn is_direct(&self) -> bool {
-        self.board_id.is_none()
-    }
     /// The most members a members-only channel or chat may have.
     pub const MAX_MEMBERS: usize = 1000;
 
@@ -436,7 +431,7 @@ impl Reaction {
 }
 
 /// A file or picture sent in a text channel. Uploaded on its own first
-/// (`api::channels::upload_channel_file`), then sent with a message.
+/// (`api::chats::upload_chat_file`), then sent with a message.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChannelFile {
     pub id: Uuid,

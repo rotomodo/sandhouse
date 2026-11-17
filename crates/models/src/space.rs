@@ -125,16 +125,6 @@ impl SpaceKind {
     // matches on `SpaceKind`: its view in `ui/pages/board/space.rs`, its
     // icon in `icon::space_kind`, `Space::summary`).
 
-    /// Whether it's made of pages (`models::page::PAGE`): pages and wikis, and
-    /// study spaces for their notes. (The server's queries name these
-    /// kinds too: `db::pages`.)
-    pub fn has_pages(self) -> bool {
-        match self {
-            SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study => true,
-            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
-        }
-    }
-
     /// Whether the side panel shows its pages as a tree under it, with a +
     /// for a new one. Not study spaces: their notes live on the space's
     /// own page.
