@@ -186,8 +186,8 @@ pub enum Redeemed {
 pub async fn redeem_code(db: &PgPool, code_hash: &[u8]) -> sqlx::Result<Redeemed> {
     let mut tx = db.begin().await?;
     let row = sqlx::query!(
-        r#"SELECT id, user_id, client_id, redirect_uri, code_challenge, resource, access, board_ids,
-                  used_at, grant_id,
+        r#"SELECT id, user_id, client_id, redirect_uri, code_challenge, resource, access AS "access!: TokenAccess",
+                  board_ids, used_at, grant_id,
                   (approved_at > now() - make_interval(mins => $2::float8::int)) AS "fresh!"
            FROM oauth_requests
            WHERE code_hash = $1 AND approved_at IS NOT NULL
@@ -221,7 +221,7 @@ pub async fn redeem_code(db: &PgPool, code_hash: &[u8]) -> sqlx::Result<Redeemed
         redirect_uri: row.redirect_uri,
         code_challenge: row.code_challenge,
         resource: row.resource,
-        access: row.access.as_deref().and_then(TokenAccess::from_slug).unwrap_or_default(),
+        access: row.access,
         boards: row.board_ids,
     }))
 }
@@ -271,7 +271,7 @@ pub async fn issue_tokens(db: &PgPool, grant: Uuid, tokens: &NewTokens<'_>) -> s
                 now() + make_interval(secs => $4::float8)
          FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
          WHERE g.id = $1
-         RETURNING access",
+         RETURNING access AS \"access: TokenAccess\"",
         grant,
         tokens.access_hash,
         tokens.prefix,
@@ -292,7 +292,7 @@ pub async fn issue_tokens(db: &PgPool, grant: Uuid, tokens: &NewTokens<'_>) -> s
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(TokenAccess::from_slug(&access))
+    Ok(Some(access))
 }
 
 #[derive(Debug, PartialEq)]
@@ -365,7 +365,8 @@ pub async fn revoke_token(db: &PgPool, hash: &[u8]) -> sqlx::Result<()> {
 /// The apps `user` has connected, newest first.
 pub async fn connected_apps(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<ConnectedApp>> {
     let rows = sqlx::query!(
-        r#"SELECT g.id, c.name AS client_name, g.access, g.board_ids, g.created_at, g.last_used_at,
+        r#"SELECT g.id, c.name AS client_name, g.access AS "access: TokenAccess", g.board_ids, g.created_at,
+                  g.last_used_at,
                   (SELECT array_agg(b.name ORDER BY i.n) FROM unnest(g.board_ids) WITH ORDINALITY AS i (id, n)
                    LEFT JOIN boards b ON b.id = i.id) AS "board_names: Vec<Option<String>>"
            FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
@@ -382,7 +383,7 @@ pub async fn connected_apps(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Connect
             ConnectedApp {
                 id: row.id,
                 client_name: row.client_name,
-                access: TokenAccess::from_slug(&row.access).unwrap_or_default(),
+                access: row.access,
                 boards: row.board_ids.map(|ids| {
                     ids.into_iter()
                         .enumerate()

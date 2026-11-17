@@ -13,7 +13,8 @@ use models::{
 /// The boards `user` is on (not just asked to join).
 pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
     let rows = sqlx::query!(
-        r#"SELECT b.id, b.name, b.color, b.visibility, b.join_policy,
+        r#"SELECT b.id, b.name, b.color, b.visibility AS "visibility: Visibility",
+                  b.join_policy AS "join_policy: JoinPolicy",
                   b.owner_id = $1 AS "owner!", m.last_visited_at, m.last_place, m.joined_at AS "joined_at!",
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
@@ -46,7 +47,7 @@ pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
             name: row.name,
             image_url: row.icon_version.map(|version| BoardImageKind::Icon.url(row.id, version)),
             color: row.color,
-            join_policy: JoinPolicy::from_slug(&row.join_policy).effective(Visibility::from_slug(&row.visibility)),
+            join_policy: row.join_policy.effective(row.visibility),
             member_count: row.member_count,
             membership: if row.owner { Membership::Owner } else { Membership::Member },
             pending_count: row.pending_count,

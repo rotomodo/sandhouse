@@ -40,8 +40,8 @@ struct PostRow {
     board_id: Option<Uuid>,
     board_name: Option<String>,
     board_color: Option<i16>,
-    board_visibility: Option<String>,
-    board_join_policy: Option<String>,
+    board_visibility: Option<Visibility>,
+    board_join_policy: Option<JoinPolicy>,
     board_icon_version: Option<i64>,
     board_member_count: i64,
     board_membership: Option<String>,
@@ -65,19 +65,22 @@ impl From<PostRow> for Post {
             comment_count: row.comment_count,
             liked: row.liked,
             mine: row.mine,
-            board: row.board_id.zip(row.board_name).map(|(id, name)| BoardSummary {
-                id,
-                name,
-                image_url: row.board_icon_version.map(|version| BoardImageKind::Icon.url(id, version)),
-                color: row.board_color,
-                join_policy: JoinPolicy::from_slug(row.board_join_policy.as_deref().unwrap_or_default())
-                    .effective(Visibility::from_slug(row.board_visibility.as_deref().unwrap_or_default())),
-                member_count: row.board_member_count,
-                membership: boards::membership_from(row.board_membership.as_deref()),
-                pending_count: row.board_pending_count,
-                manages: false,
-                can_post: false,
-            }),
+            // All there, or no board.
+            board: match (row.board_id, row.board_name, row.board_visibility, row.board_join_policy) {
+                (Some(id), Some(name), Some(visibility), Some(join_policy)) => Some(BoardSummary {
+                    id,
+                    name,
+                    image_url: row.board_icon_version.map(|version| BoardImageKind::Icon.url(id, version)),
+                    color: row.board_color,
+                    join_policy: join_policy.effective(visibility),
+                    member_count: row.board_member_count,
+                    membership: boards::membership_from(row.board_membership.as_deref()),
+                    pending_count: row.board_pending_count,
+                    manages: false,
+                    can_post: false,
+                }),
+                _ => None,
+            },
             created_at: row.created_at,
             updated_at: row.updated_at,
         }
@@ -107,7 +110,7 @@ async fn select(
                   EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS "liked!",
                   COALESCE(p.author_id = $1, false) AS "mine!",
                   p.board_id, b.name AS "board_name?", b.color AS "board_color?",
-                  b.visibility AS "board_visibility?", b.join_policy AS "board_join_policy?",
+                  b.visibility AS "board_visibility?: Visibility", b.join_policy AS "board_join_policy?: JoinPolicy",
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = p.board_id AND i.kind = 'icon') AS board_icon_version,
                   (SELECT count(*) FROM board_members m

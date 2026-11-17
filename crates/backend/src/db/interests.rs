@@ -31,11 +31,11 @@ pub async fn kinds(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<PostKind>> {
 /// How they said they'd use SandHouse; `None` before they've answered, or
 /// for accounts from before the question.
 pub async fn intent(db: &PgPool, user: Uuid) -> sqlx::Result<Option<Intent>> {
-    let intent = sqlx::query_scalar!("SELECT intent FROM user_interests WHERE user_id = $1", user)
-        .fetch_optional(db)
-        .await?
-        .flatten();
-    Ok(intent.as_deref().and_then(Intent::from_slug))
+    let intent =
+        sqlx::query_scalar!(r#"SELECT intent AS "intent: Intent" FROM user_interests WHERE user_id = $1"#, user)
+            .fetch_optional(db)
+            .await?;
+    Ok(intent.flatten())
 }
 
 /// Changes how they said they'd use SandHouse (Settings), marking

@@ -35,6 +35,13 @@
 //! most is the slug (each module's tests check that). Some enums (`Theme`,
 //! `Permission`, the report ones) serialize as their Rust names, and stay
 //! that way.
+//!
+//! Those kept in a `TEXT` column (under a `CHECK` listing their slugs) are
+//! listed in `text_column!` at the bottom, with the `server` feature: sqlx
+//! reads and writes them as their slugs, so a query takes
+//! `visibility AS "visibility: Visibility"` and gets the enum, and a slug
+//! it doesn't know fails the query rather than reading as something else.
+//! An enum that's a Postgres enum derives `sqlx::Type` instead.
 
 /// An enum with a slug per variant; see the module docs. Made by
 /// `slug_enum!`. `from_slug(v.slug())` is always `Some(v)`.
@@ -216,3 +223,54 @@ pub(crate) mod testing {
         assert_eq!(serde_json::from_str::<T>(json).unwrap(), value);
     }
 }
+
+/// sqlx's `Type`, `Decode` and `Encode` for slug enums kept as `TEXT`:
+/// their slugs. Decoding a slug the enum doesn't know is an error, never a
+/// fallback.
+#[cfg(feature = "server")]
+macro_rules! text_column {
+    ($($name:path),+ $(,)?) => {$(
+        impl ::sqlx::Type<::sqlx::Postgres> for $name {
+            fn type_info() -> ::sqlx::postgres::PgTypeInfo {
+                <str as ::sqlx::Type<::sqlx::Postgres>>::type_info()
+            }
+
+            fn compatible(ty: &::sqlx::postgres::PgTypeInfo) -> bool {
+                <str as ::sqlx::Type<::sqlx::Postgres>>::compatible(ty)
+            }
+        }
+
+        impl ::sqlx::postgres::PgHasArrayType for $name {
+            fn array_type_info() -> ::sqlx::postgres::PgTypeInfo {
+                <&str as ::sqlx::postgres::PgHasArrayType>::array_type_info()
+            }
+        }
+
+        impl<'r> ::sqlx::Decode<'r, ::sqlx::Postgres> for $name {
+            fn decode(value: ::sqlx::postgres::PgValueRef<'r>) -> Result<Self, ::sqlx::error::BoxDynError> {
+                let slug = <&str as ::sqlx::Decode<'r, ::sqlx::Postgres>>::decode(value)?;
+                <Self as Slugged>::from_slug(slug)
+                    .ok_or_else(|| format!("{slug:?} is no {}", ::core::any::type_name::<Self>()).into())
+            }
+        }
+
+        impl ::sqlx::Encode<'_, ::sqlx::Postgres> for $name {
+            fn encode_by_ref(
+                &self,
+                buf: &mut ::sqlx::postgres::PgArgumentBuffer,
+            ) -> Result<::sqlx::encode::IsNull, ::sqlx::error::BoxDynError> {
+                <&str as ::sqlx::Encode<'_, ::sqlx::Postgres>>::encode_by_ref(&Slugged::slug(*self), buf)
+            }
+        }
+    )+};
+}
+
+#[cfg(feature = "server")]
+text_column!(
+    crate::board::JoinPolicy,
+    crate::board::Visibility,
+    crate::inbox::NoticeKind,
+    crate::matching::Member,
+    crate::onboarding::Intent,
+    crate::token::TokenAccess,
+);

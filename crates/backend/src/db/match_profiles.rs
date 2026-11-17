@@ -15,15 +15,15 @@ use models::{
 /// Their profile; an empty one if they've never saved it.
 pub async fn get(db: &PgPool, user: Uuid) -> sqlx::Result<MatchProfile> {
     let row = sqlx::query!(
-        "SELECT member, school, major, grad_year, works_on, good_at, utc_offset, open_to_partner
-         FROM user_match_profiles WHERE user_id = $1",
+        r#"SELECT member AS "member: Member", school, major, grad_year, works_on, good_at, utc_offset, open_to_partner
+           FROM user_match_profiles WHERE user_id = $1"#,
         user,
     )
     .fetch_optional(db)
     .await?;
     Ok(row
         .map(|row| MatchProfile {
-            member: row.member.as_deref().and_then(Member::from_slug),
+            member: row.member,
             school: row.school,
             major: row.major,
             grad_year: row.grad_year,
@@ -166,7 +166,8 @@ pub async fn find_people(
                   COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
                   (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'open') AS "open_posts!",
                   f.requested_by AS "requested_by?", f.accepted_at,
-                  m.member, m.school, m.major, m.grad_year, m.works_on, m.good_at, m.utc_offset, m.open_to_partner,
+                  m.member AS "member: Member", m.school, m.major, m.grad_year, m.works_on, m.good_at, m.utc_offset,
+                  m.open_to_partner,
                   (u.email_verified AND m.member = 'student'
                    AND lower(split_part(u.email, '@', 2)) LIKE '%.edu') AS "verified_student!"
            FROM user_match_profiles m
@@ -229,7 +230,7 @@ pub async fn find_people(
                 open_posts: row.open_posts,
             },
             card: MatchProfile {
-                member: row.member.as_deref().and_then(Member::from_slug),
+                member: row.member,
                 school: row.school,
                 major: row.major,
                 grad_year: row.grad_year,
