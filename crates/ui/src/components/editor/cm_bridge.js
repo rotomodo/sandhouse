@@ -18,6 +18,9 @@
 //   menu      { seq, menu }: what a menu lists
 //   edit      { seq, edit }: what a menu choice or shortcut does
 //   picture   { markdown }: `/image`'s picture, uploaded
+//   carets    { rev, list }: others' carets, { anchor, head, name, color }
+//             each, in the text as of `rev`: shown if the editor's still
+//             at it with no typing waiting
 //   start     put the cursor at the top
 //   destroy
 // and hears back:
@@ -26,6 +29,9 @@
 //   typed     { rev, changes }: typing since the last, as changes to the
 //             text at `rev` ([from, to, insert] each, UTF-16 units)
 //   shown     { seq } an offer the editor took in
+//   caret     { rev, sel }: where the selection is, [anchor, head] in the
+//             text at `rev`, or null once focus has left; when it moves,
+//             the rev moves on, and every `caretEvery` ms besides
 //   open      { href }: a link in the app to follow
 //   menu, pick, shortcut  { seq, … }: questions about the menus
 //                         (code/menus.rs), answered by seq
@@ -83,6 +89,18 @@ el.replaceChildren();
 // What's happened to the text, counted as Rust counts it: each set of
 // changes typed, and each offer taken in.
 let rev = init.rev || 0;
+// Where the selection is, for others: only once what's typed has gone (it
+// has to be in the text Rust has at `rev`); the last said, so it isn't
+// said again for nothing.
+let saidCaret = null;
+const sayCaret = (again) => {
+  if (!editor || editor.hasTyping()) return;
+  const sel = editor.selection();
+  const said = sel ? `${rev}:${sel}` : "";
+  if (said === saidCaret && !(again && sel)) return;
+  saidCaret = said;
+  send({ t: "caret", rev, sel });
+};
 const editor = mod.mountMarkdown(el, {
   text: init.text,
   placeholder: init.placeholder,
@@ -90,7 +108,9 @@ const editor = mod.mountMarkdown(el, {
   onChanges: (changes) => {
     send({ t: "typed", rev, changes });
     rev += 1;
+    sayCaret(false);
   },
+  onSelection: () => sayCaret(false),
   wiki: init.wiki,
   items: init.items,
   anchors: init.anchors,
@@ -113,6 +133,8 @@ const show = () => {
 };
 if (editor.isSettled()) show();
 else editor.settled(SETTLE_MS).then(show);
+// Said again now and then while it's here, so others' copy doesn't lapse.
+const caretTimer = init.caretEvery ? setInterval(() => sayCaret(true), init.caretEvery) : null;
 
 while (true) {
   const msg = await dioxus.recv();
@@ -125,6 +147,9 @@ while (true) {
     if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
     rev += 1;
     send({ t: "shown", seq: msg.seq });
+    sayCaret(false);
+  } else if (msg.t === "carets") {
+    if (msg.rev === rev && !editor.hasTyping()) editor.setCarets(msg.list);
   } else if (msg.t === "anchors") {
     editor.setAnchors(msg.list);
   } else if (msg.t === "readonly") {
@@ -132,6 +157,8 @@ while (true) {
   } else if (msg.t === "reset") {
     editor.setText(msg.text);
     rev = msg.rev;
+    editor.setCarets([]);
+    sayCaret(false);
   } else if (msg.t === "menu") {
     editor.answer(msg.seq, msg.menu);
   } else if (msg.t === "edit") {
@@ -145,6 +172,7 @@ while (true) {
   } else if (msg.t === "start") {
     editor.focusStart();
   } else if (msg.t === "destroy") {
+    clearInterval(caretTimer);
     editor.destroy();
     delete el.dataset[TAKEN];
     return;

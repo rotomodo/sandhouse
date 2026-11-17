@@ -133,6 +133,13 @@
   .lx-editor-pane { border-right: 0; border-bottom: 1px solid var(--border); }
 }
 
+/* The PDF alone (its bar's expand button): the files and editor put away,
+   still there for coming back. Phones have the switch below instead. */
+@media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (not (pointer: coarse)) {
+  .lx-work[data-pdf-only] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .lx-work[data-pdf-only] :is(.lx-files, .lx-editor-pane) { display: none; }
+}
+
 /* Phones: one at a time, the screen's height under the header: the files
    over the source, or the PDF. The switch between them sits on top
    (doc.rs's ViewSwitch); swiping across switches too. */
@@ -156,6 +163,7 @@
   }
   .lx-files { grid-row: auto; max-height: 160px; border-right: 0; border-bottom: 1px solid var(--border); }
   .lx-editor-pane { border: 0; }
+  .lx-pdf-alone { display: none; }
   .lx-work[data-view="source"] .lx-pdf-pane,
   .lx-work[data-view="pdf"] .lx-files,
   .lx-work[data-view="pdf"] .lx-editor-pane { display: none; }

@@ -105,6 +105,12 @@
 :root:has(.window-controls) :is(.topbar, .topbar-board) {
   padding-right: max(var(--gutter), var(--window-controls-w));
 }
+/* A space in full screen (board.css) covers the top bar: its own header
+   keeps clear of the buttons, which centre on it. */
+@media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (not (pointer: coarse)) {
+  :root:has(.window-controls) .bw[data-full] .bw-head { padding-right: var(--window-controls-w); }
+  :root:has(.bw[data-full]) .window-controls { height: 44px; }
+}
 /* Phones' slimmer bars, where they replace the top bar (screen_bar.css,
    messages.css). */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {

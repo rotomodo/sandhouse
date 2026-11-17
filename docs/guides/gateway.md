@@ -52,6 +52,17 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   documents open on its server (`Bus::open_doc`), reading one too big
   for its notice once for all of them. A gap, or `Behind`, and the
   device fetches the document as before.
+- **Carets come themselves too**, and are never stored: an editor says
+  where its caret is in an open document (`ToGateway::Caret`, a Loro
+  cursor pair), the server it's connected to says it to every server with
+  `pg_notify` on `ant_carets` (`backend::carets`), and each bus passes it
+  to its connections with that document open (`FromGateway::Caret`), never
+  back to the same user. Editors say theirs again every
+  `CARET_REFRESH_SECS`, and others' lapse after `CARET_SECS`; a connection
+  that goes takes its carets back. A client hears carets only once it's
+  sent `HearCarets`: an app from before them would take the message as a
+  broken one and hang up. A new kind of message to clients that older
+  apps can't read needs the same.
 - **Triggers announce changes** (`migrations/…_change_notices.sql`), not
   the code that writes. Every way in is covered (the app, MCP, background
   jobs, cascades), and a notice only goes out once its transaction commits.

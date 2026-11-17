@@ -17,6 +17,11 @@ use models::{
     work_item::WorkItemState,
 };
 
+/// Each person's color where others see them (diagram pointers, carets in
+/// text), by where they are among the board's members.
+const PERSON_COLORS: [&str; 8] =
+    ["#e5484d", "#3e63dd", "#30a46c", "#f76b15", "#8e4ec6", "#0090ff", "#d6409f", "#12a594"];
+
 /// The open board and its side panel's contents, for everything inside it.
 /// Only exists for members.
 #[derive(Clone, Copy)]
@@ -183,6 +188,16 @@ impl BoardCtx {
     pub fn member_name(self, id: Uuid) -> Option<String> {
         let board = self.board.read();
         board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
+    }
+
+    /// How someone shows to others where they're working (their pointer,
+    /// their caret): their username ("Someone" without one, or off the
+    /// board: never their email) and color. Peeked, for the loops that ask.
+    pub fn person(self, id: Uuid) -> (String, &'static str) {
+        let board = self.board.peek();
+        let place = board.members.iter().position(|member| member.id == id);
+        let name = place.and_then(|i| board.members[i].username.clone()).unwrap_or_else(|| "Someone".to_owned());
+        (name, PERSON_COLORS[place.unwrap_or(0) % PERSON_COLORS.len()])
     }
 
     /// One of the board's spaces, as the side panel has it; `None` if it's

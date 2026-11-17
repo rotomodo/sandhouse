@@ -166,6 +166,24 @@ before can't land on it.
   item's in `tests/db/actions_files.rs`) walk through these cases; add
   one when you change the rules.
 
+### Carets
+
+Everyone else editing a text shows as a caret in their color with their
+name on it, and what they've selected tinted (`js/src/shared/carets.js`,
+both editors). Where a caret is goes as a pair of Loro cursors
+(`LoroText::get_cursor`, `models::gateway::Caret`), not offsets, so it
+stays by the same words through edits made before it arrives
+(`DocSync::caret`, `place`). Both ends work only while the editor shows
+the document as it is (`DocSync::shows_now`): the editor says where it
+is once its typing has gone, at that `rev` (the bridges' `sayCaret`), and
+others' are placed for it after it's taken in what's come
+(`SharedText::show_carets`), which it applies only if it's still at that
+`rev`; between, it moves those it has along with its own typing. A
+cursor names its text, so in a LaTeX document only the open file's show.
+They travel over the gateway ([The gateway](gateway.md)); who they are,
+name and color, is the board's (`BoardCtx::person`, given to editors as
+`People`), as diagrams' pointers are.
+
 ### A new kind of text to edit together
 
 Put it in a space document:

@@ -42,6 +42,7 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { SEARCH_THEME } from "../shared/search.js";
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
+import { othersCarets, selectionOf, showCarets, watchSelection } from "../shared/carets.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { codeLanguages, findLanguage } from "./code.js";
@@ -286,6 +287,46 @@ class RenderedWidget extends WidgetType {
     return true;
   }
 }
+
+// WebKit (the desktop apps' web views, Safari) moves an inline equation
+// along when something's typed before it on its line, but doesn't draw it
+// there: what's typed shows under it until the line is drawn again.
+// KaTeX's positioned insides are the ones left behind, so on each change
+// the equations on the lines it touched are laid out afresh (taken out and
+// put straight back, within one frame: nothing flickers). CodeMirror
+// ignores changes inside a widget.
+const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrom(e|ium)\/|Edg\//.test(navigator.userAgent);
+const redrawMath = ViewPlugin.fromClass(
+  class {
+    update(update) {
+      if (!update.docChanged) return;
+      const lines = new Set();
+      update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
+        const doc = update.state.doc;
+        for (let pos = from; pos <= to; ) {
+          const line = doc.lineAt(pos);
+          lines.add(line.from);
+          pos = line.to + 1;
+        }
+      });
+      update.view.requestMeasure({
+        read: () => null,
+        write: (_, view) => {
+          for (const from of lines) {
+            if (from > view.state.doc.length) continue;
+            const { node } = view.domAtPos(from);
+            const line = (node instanceof Element ? node : node.parentElement)?.closest(".cm-line");
+            for (const math of line?.querySelectorAll(".cm-md-render .katex") ?? []) {
+              math.style.display = "none";
+              void math.offsetWidth;
+              math.style.display = "";
+            }
+          }
+        },
+      });
+    }
+  },
+);
 
 // KaTeX (math.js), with its fonts: loaded before the editor draws any
 // equation, so each one is drawn set, at once, never in another font
@@ -1228,6 +1269,8 @@ function keep(key, html) {
 //                   each (shared/text.js `Typing`): never what the app put
 //                   in (applyChanges, setText)
 //   onBlur()        focus left the editor
+//   onSelection()   the selection moved, or focus came or went (at most
+//                   every 100 ms): `selection()` says where it is
 //   items        its links to other things, as the app has them looked
 //                up (`markdown::ItemLinks`); null, as their words. Later
 //                ones with setItems
@@ -1241,7 +1284,7 @@ function keep(key, html) {
 //   onPicture()     `/image` chose: open the file box; the picture comes
 //                   with insertPicture
 // Returns { isSettled, settled, getText, hasTyping, flush, applyChanges, setText, setReadOnly, setItems,
-// setWiki, setAnchors, goto, answer, insertPicture, focusStart, focus, destroy }.
+// setWiki, setAnchors, goto, answer, insertPicture, focusStart, focus, selection, setCarets, destroy }.
 // `parent.shGoto(anchor)` is `goto`, for the reader's "On this page".
 export function mountMarkdown(parent, options = {}) {
   let onChanges = options.onChanges || null;
@@ -1249,6 +1292,7 @@ export function mountMarkdown(parent, options = {}) {
   let onOpen = options.onOpen || null;
   let onAsk = options.onAsk || null;
   let onPicture = options.onPicture || null;
+  const selection = watchSelection(() => options.onSelection?.());
   // Questions for the app, by seq, until it answers.
   const answers = new Map();
   let nextSeq = 0;
@@ -1488,6 +1532,9 @@ export function mountMarkdown(parent, options = {}) {
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
       renumberLists,
       hangingIndents,
+      webkit ? redrawMath : [],
+      othersCarets,
+      selection.extension,
       tableGap,
       theme,
       EditorView.updateListener.of((update) => {
@@ -1638,10 +1685,21 @@ export function mountMarkdown(parent, options = {}) {
     focus() {
       if (!destroyed) view.focus();
     },
+    // Where the selection is, [anchor, head] in UTF-16 units; null when
+    // the editor doesn't have focus.
+    selection() {
+      return destroyed ? null : selectionOf(view);
+    },
+    // Others' carets: { anchor, head, name, color } each, in the text as
+    // it reads now (shared/carets.js).
+    setCarets(list) {
+      if (!destroyed) showCarets(view, list);
+    },
     destroy() {
       if (destroyed) return;
       flush();
       destroyed = true;
+      selection.stop();
       onChanges = onBlur = onOpen = onAsk = onPicture = null;
       pieces?.free();
       pieces = null;

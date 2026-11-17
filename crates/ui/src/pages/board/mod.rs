@@ -129,6 +129,7 @@ use crate::{
     cache::{Key, use_cache, use_cached},
     components::{
         Footer, IconButton, InboxLinks, LoadError, Loading, Missing, TopBar, capitalized,
+        editor::shared_text::People,
         icon::{self, Icon},
         not_found, use_dialog_slot, use_waiting,
     },
@@ -282,6 +283,8 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         expanded,
         renaming,
     });
+    // Who others' carets in its text are.
+    use_context_provider(|| People(Callback::new(move |id| ctx.person(id))));
     // What its links lead to, fetched as the pointer rests on them.
     warm::use_warm_links();
     let my_boards = use_my_boards();

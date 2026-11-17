@@ -16,11 +16,17 @@
 //   goto       { line }
 //   pdf        { url } (load, keeping the reader's place), or url null
 //   zoom       { by: "in" | "out" | "fit" }
+//   carets     { rev, list }: others' carets in the open file,
+//              { anchor, head, name, color } each, as of `rev`: shown if
+//              the editor's still at it with no typing waiting
 // and hears back:
 //   ready      once the editor's modules are in
 //   typed      { rev, changes }: typing since the last, as changes to the
 //              open file at `rev` ([from, to, insert] each, UTF-16 units)
 //   shown      { seq } an offer the editor took in
+//   caret      { rev, sel }: where the selection is, [anchor, head] in the
+//              open file at `rev`, or null once focus has left; when it
+//              moves, the rev moves on, and every `caretEvery` ms besides
 //   save       Ctrl/Cmd+S
 //   failed     { message } the modules couldn't load
 const init = await dioxus.recv();
@@ -40,9 +46,25 @@ let rev = 0;
 let completions = { cites: [], labels: [] };
 let viewer = null;
 
+// Where the selection is, for others: only once what's typed has gone (it
+// has to be in the text Rust has at `rev`); the last said, so it isn't
+// said again for nothing.
+let saidCaret = null;
+const sayCaret = (again) => {
+  if (!editor || editor.hasTyping()) return;
+  const sel = editor.selection();
+  const said = sel ? `${rev}:${sel}` : "";
+  if (said === saidCaret && !(again && sel)) return;
+  saidCaret = said;
+  send({ t: "caret", rev, sel });
+};
+// Said again now and then while it's here, so others' copy doesn't lapse.
+const caretTimer = setInterval(() => sayCaret(true), init.caretEvery || 15000);
+
 const typed = (changes) => {
   send({ t: "typed", rev, changes });
   rev += 1;
+  sayCaret(false);
 };
 
 function mountPdf() {
@@ -69,8 +91,10 @@ while (true) {
       readOnly: msg.readOnly,
       completions,
       onChanges: typed,
+      onSelection: () => sayCaret(false),
       onSave: () => send({ t: "save" }),
     });
+    saidCaret = null;
   } else if (msg.t === "offer") {
     if (!editor) continue;
     // Typing waiting goes first; the offer that comes back has it in.
@@ -81,6 +105,9 @@ while (true) {
     if (msg.rev !== rev || !editor.applyChanges(msg.changes)) continue;
     rev += 1;
     send({ t: "shown", seq: msg.seq });
+    sayCaret(false);
+  } else if (msg.t === "carets") {
+    if (editor && msg.rev === rev && !editor.hasTyping()) editor.setCarets(msg.list);
   } else if (msg.t === "close") {
     if (editor) editor.destroy();
     editor = null;
@@ -104,6 +131,7 @@ while (true) {
     else if (msg.by === "out") v.zoomOut();
     else v.setZoom("fit-width");
   } else if (msg.t === "destroy") {
+    clearInterval(caretTimer);
     editor?.destroy();
     viewer?.destroy();
     editor = viewer = null;

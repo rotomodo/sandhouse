@@ -30,6 +30,7 @@ import { lintGutter, lintKeymap, setDiagnostics } from "@codemirror/lint";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { tags as t } from "@lezer/highlight";
 import { Typing, diffChanges, normalizeNewlines, toChanges } from "../shared/text.js";
+import { othersCarets, selectionOf, showCarets, watchSelection } from "../shared/carets.js";
 
 // ---------------------------------------------------------------- languages
 
@@ -569,6 +570,7 @@ export function mountEditor(parent, options = {}) {
   };
   let onChanges = options.onChanges || null;
   let onSave = options.onSave || null;
+  const selection = watchSelection(() => options.onSelection?.());
   let timer = null;
   const typing = new Typing(external);
   let destroyed = false;
@@ -632,6 +634,8 @@ export function mountEditor(parent, options = {}) {
         indentWithTab,
       ]),
       theme,
+      othersCarets,
+      selection.extension,
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
         typing.note(update);
@@ -731,10 +735,21 @@ export function mountEditor(parent, options = {}) {
     focus() {
       if (!destroyed) view.focus();
     },
+    // Where the selection is, [anchor, head] in UTF-16 units; null when
+    // the editor doesn't have focus.
+    selection() {
+      return destroyed ? null : selectionOf(view);
+    },
+    // Others' carets: { anchor, head, name, color } each, in the text as
+    // it reads now (shared/carets.js).
+    setCarets(list) {
+      if (!destroyed) showCarets(view, list);
+    },
     destroy() {
       if (destroyed) return;
       flush();
       destroyed = true;
+      selection.stop();
       onChanges = onSave = null;
       view.destroy();
     },

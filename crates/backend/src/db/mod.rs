@@ -13,6 +13,7 @@ pub mod api_tokens;
 pub mod apps;
 pub mod blocks;
 pub mod boards;
+pub mod carets;
 pub mod channel_files;
 pub mod channels;
 pub mod comments;

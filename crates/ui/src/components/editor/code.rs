@@ -32,7 +32,7 @@ use self::menus::{Edit, Kind, Menu, Menus, Offers, Place};
 use super::{
     PLACEHOLDER,
     format::Format,
-    shared_text::{Hooks, SharedText},
+    shared_text::{Hooks, People, Placed, SharedText, ShownCaret},
     table::{TABLE_OPS, TableOp},
     templates::TemplateSource,
 };
@@ -46,6 +46,7 @@ use crate::{
     sleep,
 };
 use models::{
+    gateway::CARET_REFRESH_SECS,
     item::LinkTarget,
     text_changes::{self, Change},
 };
@@ -89,6 +90,10 @@ enum ToJs<'a> {
         items: Option<&'a ItemLinks>,
         /// The table menu: `[slug, label]` each.
         ops: Vec<(&'static str, &'static str)>,
+        /// How often to say where the caret is while it hasn't moved, in
+        /// ms; never, for a text not shared.
+        #[serde(rename = "caretEvery")]
+        caret_every: Option<u32>,
     },
     /// Others' changes to the text as of `rev`, to take in unless there's
     /// typing it hasn't sent (`text_sync::Offer`).
@@ -131,6 +136,11 @@ enum ToJs<'a> {
     Anchors {
         list: &'a [String],
     },
+    /// Others' carets, all of them, in the text as of `rev`.
+    Carets {
+        rev: u64,
+        list: Vec<ShownCaret>,
+    },
     Start,
     Destroy,
 }
@@ -150,6 +160,12 @@ enum FromJs {
     /// Offer `seq` taken in.
     Shown {
         seq: u64,
+    },
+    /// Where the selection is, `[anchor, head]` in the text at `rev`;
+    /// none: focus left it.
+    Caret {
+        rev: u64,
+        sel: Option<(usize, usize)>,
     },
     Open {
         href: String,
@@ -265,9 +281,20 @@ pub(super) fn CodeEditor(
                 let _ = js.send(ToJs::Reset { text: &text, rev });
             }
         });
+        // Others' carets, with who they are, where the board says.
+        let people = try_use_context::<People>();
+        let carets = use_callback(move |(rev, placed): (u64, Vec<Placed>)| {
+            if let (Some(js), Some(people)) = (*js.peek(), people) {
+                let _ = js.send(ToJs::Carets { rev, list: people.show(placed) });
+            }
+        });
         use_hook(move || {
             let (text, at, token) = match shared {
-                Some(shared) => shared.attach(Hooks { opened: Some(reset), offer: Some(offer) }),
+                Some(shared) => shared.attach(Hooks {
+                    opened: Some(reset),
+                    offer: Some(offer),
+                    carets: people.is_some().then_some(carets),
+                }),
                 None => (text, 0, 0),
             };
             attached.set(token);
@@ -287,6 +314,7 @@ pub(super) fn CodeEditor(
                     .filter(|op| **op != TableOp::AsMarkdown)
                     .map(|op| (op.slug(), op.label()))
                     .collect(),
+                caret_every: shared.map(|_| CARET_REFRESH_SECS * 1000),
             });
             js.set(Some(eval));
             if let Some(shared) = shared {
@@ -314,6 +342,11 @@ pub(super) fn CodeEditor(
                         FromJs::Shown { seq } => {
                             if let Some(shared) = shared {
                                 shared.took(seq);
+                            }
+                        }
+                        FromJs::Caret { rev: at, sel } => {
+                            if let Some(shared) = shared {
+                                shared.caret(at, sel);
                             }
                         }
                         FromJs::Menu { seq, kind, place } => menus::menu_for(lists, eval, seq, kind, place),
@@ -436,6 +469,7 @@ pub(super) fn CodeEditor(
     use_drop(move || {
         if let Some(shared) = shared {
             shared.detach(*attached.peek());
+            shared.caret(0, None);
         }
         if let Some(js) = *js.peek() {
             let _ = js.send(ToJs::Destroy);

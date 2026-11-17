@@ -29,7 +29,7 @@ use super::super::{
 };
 use super::refs::RefsDialog;
 use crate::components::editor::{
-    shared_text::{Hooks, SharedText, use_shared_text},
+    shared_text::{Hooks, People, Placed, SharedText, ShownCaret, use_shared_text},
     text_sync::Offer,
 };
 use crate::{
@@ -48,7 +48,7 @@ use models::text_changes::Change;
 use models::{
     board::Permission,
     collab::DocOf,
-    gateway::Topic,
+    gateway::{CARET_REFRESH_SECS, Topic},
     latex::{
         Build, CompileStatus, Diagnostic, LATEX, LatexDoc, LatexFile, LatexProject, LatexRef, MAX_TITLE, MAX_UPLOAD,
         ProjectText, Severity, check_path, clean_path, is_text_path,
@@ -77,6 +77,10 @@ enum ToJs<'a> {
         editor: &'a str,
         pdf: &'a str,
         base: String,
+        /// How often to say where the caret is while it hasn't moved, in
+        /// ms.
+        #[serde(rename = "caretEvery")]
+        caret_every: u32,
     },
     Open {
         path: &'a str,
@@ -113,6 +117,11 @@ enum ToJs<'a> {
     Zoom {
         by: &'static str,
     },
+    /// Others' carets in the open file, all of them, as of `rev`.
+    Carets {
+        rev: u64,
+        list: Vec<ShownCaret>,
+    },
     Destroy,
 }
 
@@ -144,6 +153,12 @@ enum FromJs {
     /// Offer `seq` taken in.
     Shown {
         seq: u64,
+    },
+    /// Where the selection is, `[anchor, head]` in the open file at `rev`;
+    /// none: focus left it.
+    Caret {
+        rev: u64,
+        sel: Option<(usize, usize)>,
     },
     Save,
     Failed {
@@ -267,6 +282,7 @@ impl Work {
             }
             FromJs::Typed { rev, changes } => self.text.typed(rev, changes),
             FromJs::Shown { seq } => self.text.took(seq),
+            FromJs::Caret { rev, sel } => self.text.caret(rev, sel),
             FromJs::Save => self.compile(),
             FromJs::Failed { message } => {
                 let mut failed = self.failed;
@@ -296,8 +312,9 @@ impl Work {
         }
     }
 
-    /// Lets go of the file being left.
+    /// Lets go of the file being left, and the caret in it.
     fn leave(self) {
+        self.text.caret(0, None);
         self.text.switch(None);
     }
 
@@ -525,6 +542,13 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     let found = use_doc::<LatexProject>(id, doc, &LATEX);
     // The text's hooks reach the page's `Work` through here.
     let mut built = use_signal(|| None::<Work>);
+    // Others' carets, with who they are, where the board says.
+    let people = try_use_context::<People>();
+    let carets = use_callback(move |(rev, placed): (u64, Vec<Placed>)| {
+        if let (Some(work), Some(people)) = (*built.peek(), people) {
+            work.send(ToJs::Carets { rev, list: people.show(placed) });
+        }
+    });
     let hooks = Hooks {
         opened: Some(use_callback(move |(text, rev): (String, u64)| {
             if let Some(work) = *built.peek() {
@@ -536,6 +560,7 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
                 work.send(ToJs::Offer { seq: offer.seq, rev: offer.rev, changes: &offer.changes });
             }
         })),
+        carets: people.is_some().then_some(carets),
     };
     let work = Work {
         board: id,
@@ -590,6 +615,8 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
 
     // On phones, one at a time: the files and the source, or the PDF.
     let show_pdf = use_signal(|| false);
+    // Wider screens: the PDF alone, the files and editor put away.
+    let pdf_only = use_signal(|| false);
 
     // Whether it can be changed: the editor's read only when not.
     let editable = matches!(&found, Some(Ok((meta, _))) if ctx.can_change(meta));
@@ -629,9 +656,10 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
             // Its own sideways swipes (`ViewSwitch`), not the board's.
             class: "lx-work no-swipe",
             "data-view": if show_pdf() { "pdf" } else { "source" },
+            "data-pdf-only": pdf_only().then_some("true"),
             FileTree { work, files: files.clone(), main: project.main.clone(), can_edit }
             EditorPane { work, files, can_edit }
-            PdfPane { work, last: build }
+            PdfPane { work, last: build, alone: pdf_only }
         }
     }
 }
@@ -1115,7 +1143,12 @@ fn EditorPane(work: Work, files: Vec<LatexFile>, can_edit: bool) -> Element {
     // The browser's half, once the editor's box is on the page.
     use_effect(move || {
         let eval = document::eval(BRIDGE);
-        let _ = eval.send(ToJs::Init { editor: EDITOR_ID, pdf: PDF_ID, base: MODULES.to_string() });
+        let _ = eval.send(ToJs::Init {
+            editor: EDITOR_ID,
+            pdf: PDF_ID,
+            base: MODULES.to_string(),
+            caret_every: CARET_REFRESH_SECS * 1000,
+        });
         let mut js = work.js;
         js.set(Some(eval));
         spawn(async move {
@@ -1151,10 +1184,12 @@ fn EditorPane(work: Work, files: Vec<LatexFile>, can_edit: bool) -> Element {
     }
 }
 
-/// The PDF, and what the last compile said.
+/// The PDF, and what the last compile said. `alone` (wider screens) has
+/// it fill the document's box, the files and editor put away.
 #[component]
-fn PdfPane(work: Work, last: Option<Build>) -> Element {
+fn PdfPane(work: Work, last: Option<Build>, alone: Signal<bool>) -> Element {
     let build = last;
+    let mut alone = alone;
     let mut show_log = use_signal(|| false);
     // The compile whose problems were closed; the next one shows them again.
     let mut closed_for = use_signal(|| None::<DateTime<Utc>>);
@@ -1197,6 +1232,14 @@ fn PdfPane(work: Work, last: Option<Build>) -> Element {
                 IconButton { class: "lx-icon-button", label: "Fit width", icon: icon::FIT, size: 14, onclick: move |_| work.send(ToJs::Zoom { by: "fit" }) }
                 button { class: "lx-icon-button", r#type: "button", title: "Zoom in", "aria-label": "Zoom in",
                     onclick: move |_| work.send(ToJs::Zoom { by: "in" }), "+"
+                }
+                IconButton {
+                    class: "lx-icon-button lx-pdf-alone",
+                    label: if alone() { "Show the editor" } else { "Expand the PDF" },
+                    icon: if alone() { icon::SHRINK } else { icon::EXPAND },
+                    size: 14,
+                    "aria-pressed": alone(),
+                    onclick: move |_| alone.toggle(),
                 }
             }
             if let Some(err) = compile_error {

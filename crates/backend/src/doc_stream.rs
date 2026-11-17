@@ -38,6 +38,8 @@ pub struct DocStream {
     queue: VecDeque<FromGateway>,
     queued: usize,
     checked: HashMap<Uuid, Instant>,
+    /// Whether the client takes others' carets (`ToGateway::HearCarets`).
+    carets: bool,
 }
 
 /// An open document: its board, and the last edit sent (or that the device
@@ -50,7 +52,25 @@ struct Opened {
 
 impl DocStream {
     pub fn new(state: AppState, me: Uuid) -> Self {
-        DocStream { state, me, open: HashMap::new(), queue: VecDeque::new(), queued: 0, checked: HashMap::new() }
+        DocStream {
+            state,
+            me,
+            open: HashMap::new(),
+            queue: VecDeque::new(),
+            queued: 0,
+            checked: HashMap::new(),
+            carets: false,
+        }
+    }
+
+    /// Whether `doc` is open here, which says they may see it.
+    pub fn is_open(&self, doc: Uuid) -> bool {
+        self.open.contains_key(&doc)
+    }
+
+    /// Others' carets in the documents open here go out from now on.
+    pub fn hear_carets(&mut self) {
+        self.carets = true;
     }
 
     /// The documents open now (`ToGateway::Docs`): those newly open are
@@ -136,6 +156,15 @@ impl DocStream {
             Notice::Missed { doc } => {
                 if let Some(opened) = self.open.get(doc).copied() {
                     self.push(FromGateway::Behind { board: opened.board, doc: *doc }, 0);
+                }
+            }
+            Notice::Caret(notice) => {
+                if self.carets
+                    && notice.user != self.me
+                    && let Some(opened) = self.open.get(&notice.doc).copied()
+                {
+                    let (doc, user, caret) = (notice.doc, notice.user, notice.caret.clone());
+                    self.push(FromGateway::Caret { board: opened.board, doc, user, caret }, 0);
                 }
             }
             Notice::Changed(Topic::BoardNav(board)) => self.recheck(*board).await,

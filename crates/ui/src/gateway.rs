@@ -30,7 +30,9 @@
 //! Documents open on the device are sent the same way (`Gateway::open_docs`,
 //! from `device_docs::use_doc_stream`), and their edits come back as
 //! `DocNews` (`Gateway::take_news`), an edit sent in parts put together
-//! first.
+//! first. Where my caret is in them goes out the same way
+//! (`Gateway::say_caret`), and others' come into `Gateway::carets`, for
+//! their editors.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -43,7 +45,10 @@ use uuid::Uuid;
 use crate::sleep;
 use models::{
     collab::Bytes,
-    gateway::{DocAt, FromGateway, JOIN_WINDOW_MS, MAX_OPEN_DOCS, MAX_TOPICS, SAFETY_POLL_MS, SeqEdit, Topic},
+    gateway::{
+        CARET_SECS, Caret, DocAt, FromGateway, JOIN_WINDOW_MS, MAX_OPEN_DOCS, MAX_TOPICS, SAFETY_POLL_MS, SeqEdit,
+        Topic,
+    },
     user::User,
 };
 
@@ -56,11 +61,23 @@ pub(crate) enum DocNews {
     Behind { board: Uuid, doc: Uuid },
 }
 
+/// Someone else's caret in a document open here (`FromGateway::Caret`),
+/// and when it was last heard of.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OthersCaret {
+    pub user: Uuid,
+    pub caret: Caret,
+    pub heard_ms: i64,
+}
+
 /// The shell's gateway: what's wanted and what's been heard. `Copy`, for
 /// loops and drops to hold.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Gateway {
     hub: CopyValue<Hub>,
+    /// Others' carets in the documents open here, by document: gone after
+    /// `CARET_SECS` without word of them, or when the connection drops.
+    carets: Signal<HashMap<Uuid, Vec<OthersCaret>>>,
 }
 
 impl Gateway {
@@ -75,6 +92,53 @@ impl Gateway {
     /// which they are changes, and in full on every connect.
     pub(crate) fn open_docs(self, docs: Vec<DocAt>) {
         self.with(|hub| hub.open_docs(docs));
+    }
+
+    /// Where my caret is in open document `doc` (`None`: I've left its
+    /// editor), sent at once; only the latest, if several wait.
+    pub(crate) fn say_caret(self, doc: Uuid, caret: Option<Caret>) {
+        self.with(|hub| {
+            hub.carets_out.insert(doc, caret);
+            hub.kick();
+        });
+    }
+
+    /// Others' carets in `doc`, read: the caller hears when they move.
+    pub(crate) fn carets_in(self, doc: Uuid) -> Vec<OthersCaret> {
+        self.carets.try_read().ok().and_then(|book| book.get(&doc).cloned()).unwrap_or_default()
+    }
+
+    /// Others' carets in `doc`, as they are now.
+    pub(crate) fn peek_carets(self, doc: Uuid) -> Vec<OthersCaret> {
+        self.carets.try_peek().ok().and_then(|book| book.get(&doc).cloned()).unwrap_or_default()
+    }
+
+    fn heard_caret(self, doc: Uuid, user: Uuid, caret: Option<Caret>) {
+        let mut carets = self.carets;
+        let Ok(mut book) = carets.try_write() else { return };
+        let list = book.entry(doc).or_default();
+        list.retain(|other| other.user != user);
+        if let Some(caret) = caret {
+            list.push(OthersCaret { user, caret, heard_ms: now_ms() });
+        }
+        if list.is_empty() {
+            book.remove(&doc);
+        }
+    }
+
+    /// Drops carets not heard of for `CARET_SECS` (`all`: every one, the
+    /// connection gone).
+    fn forget_carets(self, all: bool) {
+        let mut carets = self.carets;
+        let since = now_ms() - i64::from(CARET_SECS) * 1000;
+        let stale =
+            carets.try_read().is_ok_and(|book| book.values().flatten().any(|other| all || other.heard_ms < since));
+        if stale && let Ok(mut book) = carets.try_write() {
+            for list in book.values_mut() {
+                list.retain(|other| !all && other.heard_ms >= since);
+            }
+            book.retain(|_, list| !list.is_empty());
+        }
     }
 
     /// What's heard about the documents open here: for the one reader
@@ -100,7 +164,8 @@ pub(crate) fn try_use_gateway() -> Option<Gateway> {
 /// someone. Only the browser and the apps connect: on the server, where
 /// nothing outlives the render, it never does.
 pub(crate) fn provide_gateway(me: Signal<Option<User>>) {
-    let gateway = use_context_provider(|| Gateway { hub: CopyValue::new(Hub::default()) });
+    let gateway =
+        use_context_provider(|| Gateway { hub: CopyValue::new(Hub::default()), carets: Signal::new(HashMap::new()) });
     let mut kicks = use_hook(|| {
         let (tx, rx) = mpsc::unbounded();
         gateway.with(|hub| hub.kick = Some(tx));
@@ -116,6 +181,15 @@ pub(crate) fn provide_gateway(me: Signal<Option<User>>) {
                 && after_render
             {
                 connection::run(gateway, me, kicks).await;
+            }
+        }
+    });
+    // Others' carets that have gone quiet (they went without saying).
+    use_future(move || async move {
+        if cfg!(any(all(feature = "web", target_arch = "wasm32"), feature = "native")) {
+            loop {
+                sleep(5_000).await;
+                gateway.forget_carets(false);
             }
         }
     });
@@ -349,6 +423,9 @@ struct Hub {
     /// An edit coming in parts (`FromGateway::EditChunk`): which, and what's
     /// come of it so far.
     chunk: Option<((Uuid, i64), Vec<u8>)>,
+    /// Where my caret is in each open document, waiting to go
+    /// (`Gateway::say_caret`).
+    carets_out: HashMap<Uuid, Option<Caret>>,
 }
 
 impl Hub {
@@ -471,6 +548,8 @@ impl Hub {
                 return self.chunk(board, doc, seq, part, parts, bytes);
             }
             FromGateway::Behind { board, doc } => return self.tell(DocNews::Behind { board, doc }),
+            // The connection hands these to `Gateway::heard_caret`.
+            FromGateway::Caret { .. } => return,
         }
         self.wake();
     }
@@ -514,6 +593,7 @@ mod connection {
                 if gateway.with(|hub| hub.disconnect()).is_none() {
                     return;
                 }
+                gateway.forget_carets(true);
             }
             sleep(jitter(retry)).await;
             retry = (retry * 2).min(LAST_RETRY_MS);
@@ -548,6 +628,9 @@ mod connection {
         if !open.is_empty() && socket.send(ToGateway::Docs { open }).await.is_err() {
             return false;
         }
+        if socket.send(ToGateway::HearCarets).await.is_err() {
+            return false;
+        }
         let mut live = false;
         let ping_ms = i64::from(PING_SECS) * 1000;
         let mut next_ping = now_ms() + ping_ms;
@@ -559,7 +642,9 @@ mod connection {
                         return live;
                     }
                     while kicks.try_recv().is_ok() {}
-                    let Some((topics, open)) = gateway.with(|hub| (hub.wanted.topics(), hub.docs.clone())) else {
+                    let Some((topics, open, carets)) = gateway
+                        .with(|hub| (hub.wanted.topics(), hub.docs.clone(), std::mem::take(&mut hub.carets_out)))
+                    else {
                         return live;
                     };
                     if topics != sent {
@@ -576,8 +661,19 @@ mod connection {
                         }
                         sent_docs = ids;
                     }
+                    // After the documents: a caret in one just opened is
+                    // only taken once it's open.
+                    for (doc, caret) in carets {
+                        if socket.send(ToGateway::Caret { doc, caret }).await.is_err() {
+                            return live;
+                        }
+                    }
                 },
                 msg = socket.recv().fuse() => match msg {
+                    Ok(FromGateway::Caret { doc, user, caret, .. }) => {
+                        live = true;
+                        gateway.heard_caret(doc, user, caret);
+                    }
                     Ok(msg) => {
                         live = true;
                         gateway.with(|hub| hub.heard_from(msg));

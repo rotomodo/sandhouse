@@ -79,6 +79,29 @@ pub struct SeqEdit {
     pub edit: Bytes,
 }
 
+/// Where someone's caret is in a text being edited together: Loro cursors
+/// into the text (`LoroText::get_cursor`, encoded), which stay where they
+/// are through others' edits. `head` is the caret, `anchor` where the
+/// selection started (where the caret is, with nothing selected). Each
+/// names its text, so a LaTeX document's carets are each in their file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Caret {
+    pub anchor: Bytes,
+    pub head: Bytes,
+}
+
+impl Caret {
+    /// The most bytes of each cursor (one is a few dozen).
+    pub const MAX_CURSOR_BYTES: usize = 256;
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.anchor.0.len() > Self::MAX_CURSOR_BYTES || self.head.0.len() > Self::MAX_CURSOR_BYTES {
+            return Err("a caret that isn't one");
+        }
+        Ok(())
+    }
+}
+
 /// What the client says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ToGateway {
@@ -95,6 +118,13 @@ pub enum ToGateway {
     /// keeps going from where it is; its `head` here is only read when it's
     /// new to the set.
     Docs { open: Vec<DocAt> },
+    /// Others' carets in the documents open here may come
+    /// (`FromGateway::Caret`). Sent once a connection's up: apps from
+    /// before carets would take one as a broken message and hang up.
+    HearCarets,
+    /// Where my caret is in open document `doc` now; `None`: I've left its
+    /// editor. Said again every `CARET_REFRESH_SECS` while it's there.
+    Caret { doc: Uuid, caret: Option<Caret> },
 }
 
 /// What the gateway says.
@@ -143,6 +173,15 @@ pub enum FromGateway {
         board: Uuid,
         doc: Uuid,
     },
+    /// Where `user`'s caret is in open document `doc` (`ToGateway::Caret`);
+    /// `None`: they've left its editor. Only after `HearCarets`, never
+    /// your own.
+    Caret {
+        board: Uuid,
+        doc: Uuid,
+        user: Uuid,
+        caret: Option<Caret>,
+    },
 }
 
 /// How often the client pings, and how long the gateway waits for one
@@ -164,6 +203,12 @@ pub const MAX_OPEN_DOCS: usize = 64;
 
 /// The most of an edit in one message; past it, `EditChunk`s.
 pub const EDIT_CHUNK_BYTES: usize = 32 * 1024;
+
+/// How often an editor says where its caret is while it hasn't moved, and
+/// how long someone else's shows after the last word of it (a few missed,
+/// or they went without saying).
+pub const CARET_REFRESH_SECS: u32 = 15;
+pub const CARET_SECS: u32 = 40;
 
 /// How often a page fetches anyway while the gateway is connected: a safety
 /// net, since an event can still go missing.

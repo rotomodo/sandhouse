@@ -251,3 +251,33 @@
 .le-emoji { flex: none; font-size: 1.125rem; line-height: 1; }
 .le-emoji-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .le-menu-item:has(.le-emoji-label) .le-menu-hint { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+
+/* Others' carets in a text being edited together (js/src/shared/carets.js,
+   the LaTeX editor's too): a bar in their color (--who) with their name
+   on it, as diagrams' pointers, and what they've selected tinted. */
+.cm-other-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1.2em;
+  margin: 0 -1px;
+  border-left: 2px solid var(--who);
+  vertical-align: text-bottom;
+  pointer-events: none;
+}
+.cm-other-name {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  padding: 0 5px;
+  border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0;
+  background: var(--who);
+  color: #fff;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  user-select: none;
+}
+.cm-other-selection { background: color-mix(in srgb, var(--who) 22%, transparent); }

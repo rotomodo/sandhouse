@@ -97,10 +97,19 @@ pub fn DropdownField(
 /// Opens `Dropdown` `id`'s menu from code, as on right-clicking what it's
 /// the menu of; placed by its button, as when that's clicked. Already open,
 /// it stays so.
+///
+/// Linux's web view (WebKitGTK) fires `contextmenu` as the button goes
+/// down, and letting go then counts as a click outside the menu, which
+/// closes it. So with a button held, it opens once that's let go.
 pub fn open_menu(id: &str) {
     let _ = document::eval(
-        "const menu = document.getElementById(await dioxus.recv()); \
-         if (menu && !menu.matches(':popover-open')) menu.showPopover();",
+        "const menu = document.getElementById(await dioxus.recv());
+         const show = () => { if (menu?.isConnected && !menu.matches(':popover-open')) menu.showPopover(); };
+         if (window.__shDropdownHeld) {
+             addEventListener('pointerup', () => setTimeout(show), { once: true, capture: true });
+         } else {
+             show();
+         }",
     )
     .send(id);
 }
@@ -344,6 +353,25 @@ fn install() {
                 menu.dataset.placed = up ? 'above' : 'below';
             };
             const placeAll = () => open.forEach(place);
+            // Whether a button is held, for `open_menu`.
+            window.__shDropdownHeld = false;
+            const held = (event) => { window.__shDropdownHeld = event.buttons !== 0; };
+            for (const kind of ['pointerdown', 'pointerup', 'pointercancel']) {
+                window.addEventListener(kind, held, true);
+            }
+            // Faded in once placed: by script, not a CSS transition from
+            // `@starting-style`, which WebKitGTK could leave part-way, the
+            // menu see-through while open. An animation always ends on the
+            // menu's own style.
+            const still = matchMedia('(prefers-reduced-motion: reduce)');
+            const fadeIn = (menu) => {
+                if (still.matches || !menu.animate) return;
+                const dy = menu.dataset.placed === 'above' ? 4 : -4;
+                menu.animate(
+                    [{ opacity: 0, transform: `translateY(${dy}px)` }, { opacity: 1, transform: 'none' }],
+                    { duration: 120, easing: 'ease' },
+                );
+            };
             // `toggle` doesn't bubble, but a captured listener still hears it.
             document.addEventListener('toggle', (event) => {
                 const menu = event.target;
@@ -352,6 +380,7 @@ fn install() {
                 if (event.newState === 'open') {
                     open.add(menu);
                     place(menu);
+                    if (menu.dataset.placed) fadeIn(menu);
                 } else {
                     open.delete(menu);
                     delete menu.dataset.placed;

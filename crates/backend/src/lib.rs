@@ -6,6 +6,7 @@ pub mod actions;
 pub mod auth;
 pub mod blog;
 pub mod bus;
+pub mod carets;
 pub mod citations;
 pub mod db;
 pub mod discovery;

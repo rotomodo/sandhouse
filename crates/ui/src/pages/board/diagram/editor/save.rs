@@ -21,10 +21,6 @@ use models::{
 /// How often others' pointers are looked at again even when nobody's
 /// moved, so those who've left drop off.
 const POINTERS_MS: u32 = 10_000;
-/// Each person's pointer color, by where they are among the board's
-/// members.
-const POINTER_COLORS: [&str; 8] =
-    ["#e5484d", "#3e63dd", "#30a46c", "#f76b15", "#8e4ec6", "#0090ff", "#d6409f", "#12a594"];
 
 /// The editor, for a diagram on this device. `can_edit` is false for
 /// viewers and diagrams in the trash: they can look around, not change.
@@ -67,19 +63,13 @@ pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Sig
     use_future(move || async move {
         loop {
             if let Ok(cursors) = api::diagrams::diagram_cursors(board, id).await {
-                let board = ctx.board.peek();
                 let others: Vec<Presence> = cursors
                     .into_iter()
                     .map(|cursor| {
-                        let place = board.members.iter().position(|m| m.id == cursor.user);
-                        let name = place
-                            .and_then(|i| board.members[i].username.clone())
-                            .unwrap_or_else(|| "Someone".to_owned());
-                        let color = POINTER_COLORS[place.unwrap_or(0) % POINTER_COLORS.len()];
+                        let (name, color) = ctx.person(cursor.user);
                         Presence { x: cursor.x, y: cursor.y, name, color }
                     })
                     .collect();
-                drop(board);
                 let mut shown = state.others;
                 if *shown.peek() != others {
                     shown.set(others);
