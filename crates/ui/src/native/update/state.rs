@@ -4,12 +4,13 @@
 //! take, so it isn't tried again by itself (a broken update can't loop)
 //! and the gate can say so.
 
-use std::{fs, path::PathBuf};
+use std::fs;
 
 use models::app_version::is_older;
 use serde::{Deserialize, Serialize};
 
 use super::log;
+use crate::native::app_file;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
@@ -80,31 +81,25 @@ impl Saved {
     }
 }
 
-fn path() -> Option<PathBuf> {
-    Some(log::dir()?.join("update.json"))
-}
+const FILE: &str = "update.json";
 
 /// What the last launch left; nothing if it's missing or unreadable.
 pub fn load() -> Saved {
-    path()
-        .and_then(|path| fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    app_file::load(FILE).unwrap_or_default()
 }
 
 pub fn save(saved: &Saved) {
-    let Some(path) = path() else { return };
     let written = if *saved == Saved::default() {
+        let Some(path) = app_file::path(FILE) else { return };
         match fs::remove_file(&path) {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
             result => result,
         }
     } else {
-        fs::create_dir_all(log::dir().unwrap_or_default())
-            .and_then(|()| fs::write(&path, serde_json::to_vec(saved).unwrap_or_default()))
+        app_file::save(FILE, saved)
     };
     if let Err(err) = written {
-        log::warn(format!("couldn't save {}: {err}", path.display()));
+        log::warn(format!("couldn't save {FILE}: {err}"));
     }
 }
 

@@ -17,14 +17,9 @@ use std::{
 
 use dioxus::logger::tracing;
 
-/// The app's data folder, which `window.json` and the rest are in too.
-pub fn dir() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("sandhouse"))
-}
-
-/// Where the log is.
+/// Where the log is, in the app's data folder.
 pub fn path() -> Option<PathBuf> {
-    Some(dir()?.join("update.log"))
+    crate::native::app_file::path("update.log")
 }
 
 /// What the app logs right before handing over to an installer (followed

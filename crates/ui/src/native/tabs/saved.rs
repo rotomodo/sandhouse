@@ -2,7 +2,7 @@
 //! whose they are, each one's page and name, which was open, and whether
 //! the names were showing. Not their Back and Forward.
 
-use std::{path::PathBuf, sync::Mutex};
+use std::sync::Mutex;
 
 use dioxus::logger::tracing;
 use serde::{Deserialize, Serialize};
@@ -26,12 +26,10 @@ pub(super) struct SavedTab {
     pub title: String,
 }
 
-fn path() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("sandhouse").join("tabs.json"))
-}
+const FILE: &str = "tabs.json";
 
 pub(super) fn load() -> Option<Saved> {
-    serde_json::from_str(&std::fs::read_to_string(path()?).ok()?).ok()
+    crate::native::app_file::load(FILE)
 }
 
 /// What was written last, so following a link that changes nothing saved
@@ -44,16 +42,8 @@ pub(super) fn store(saved: &Saved) {
     if written.as_ref() == Some(saved) {
         return;
     }
-    match write(saved) {
+    match crate::native::app_file::save(FILE, saved) {
         Ok(()) => *written = Some(saved.clone()),
         Err(err) => tracing::warn!("saving the tabs: {err}"),
     }
-}
-
-fn write(saved: &Saved) -> std::io::Result<()> {
-    let path = path().ok_or_else(|| std::io::Error::other("no data folder"))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, serde_json::to_string(saved).map_err(std::io::Error::other)?)
 }

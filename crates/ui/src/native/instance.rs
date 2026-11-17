@@ -105,7 +105,7 @@ mod imp {
     fn path(key: &str) -> Option<PathBuf> {
         let dir = match dirs::runtime_dir() {
             Some(dir) => dir,
-            None => dirs::data_local_dir()?.join("sandhouse"),
+            None => crate::native::app_file::dir()?,
         };
         std::fs::create_dir_all(&dir).ok()?;
         Some(dir.join(format!("sandhouse-{key}.sock")))

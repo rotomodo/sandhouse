@@ -79,6 +79,8 @@ use crate::{Route, components::Mutation};
 
 #[cfg(feature = "desktop")]
 pub mod agents;
+#[cfg(feature = "desktop")]
+pub mod app_file;
 #[cfg(target_os = "ios")]
 pub mod apple;
 #[cfg(any(feature = "desktop", target_os = "ios"))]
