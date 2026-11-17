@@ -65,7 +65,7 @@ async fn a_capped_token_names_only_your_boards_and_stops_at_the_cap(pool: PgPool
     };
 
     let Created::Token(token) = make("Scoped", Some(vec![mine]), 2).await else { panic!("made") };
-    assert_eq!(api_tokens::list(&pool, maya.id).await.unwrap(), [token.clone()], "as the list shows it");
+    assert_eq!(api_tokens::list(&pool, maya.id).await.unwrap(), std::slice::from_ref(&token), "as the list shows it");
     let boards = token.boards.unwrap();
     assert_eq!((boards[0].id, boards[0].name.as_deref()), (mine, Some("Mine")));
     assert!(matches!(make("Theirs", Some(vec![mine, theirs]), 2).await, Created::NotOnBoards));

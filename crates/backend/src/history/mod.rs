@@ -260,7 +260,7 @@ pub async fn load(files: &FileStore, manifest: &Manifest) -> Result<Rows, Histor
     let packs: Vec<Vec<u8>> = stream::iter(&manifest.packs)
         .map(|key| async move {
             let bytes = files.get(key).await?.ok_or_else(|| HistoryError::Broken(format!("{key} is missing")))?;
-            Ok::<_, HistoryError>(blocking(move || format::decompress(&bytes)).await?)
+            blocking(move || format::decompress(&bytes)).await
         })
         .buffered(8)
         .collect::<Vec<_>>()
