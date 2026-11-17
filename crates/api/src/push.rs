@@ -6,6 +6,10 @@ use dioxus::prelude::*;
 use models::push::PushFeed;
 
 #[cfg(feature = "server")]
+use axum::Extension;
+#[cfg(feature = "server")]
+use axum_extra::extract::CookieJar;
+#[cfg(feature = "server")]
 use backend::{
     auth::session::{self, CurrentUser, SESSION_COOKIE},
     db,
@@ -14,9 +18,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
-#[cfg(feature = "server")]
-use axum_extra::extract::CookieJar;
+use models::push::{normalize_device_token, validate_device_token};
 
 /// How far back a desktop app's first look after a while goes, in minutes:
 /// anything older isn't news.
@@ -28,21 +30,18 @@ const RECENT_MINUTES: i32 = 10;
 /// token only APNs' sandbox takes.
 #[post("/api/push/devices", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
 pub async fn register_device(token: String, sandbox: bool) -> Result<(), HttpError> {
-    let token = token.trim().to_ascii_lowercase();
-    // 32 bytes today; Apple says not to count on the length.
-    if !(32..=200).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(bad_request("that isn't a device token".into()));
-    }
+    let token = normalize_device_token(&token);
+    validate_device_token(&token).map_err(bad_request)?;
     // CurrentUser already found this cookie's session, so it's there.
     let session = jar.get(SESSION_COOKIE).map(|c| session::hash_token(c.value())).unwrap_or_default();
     db::push::register_device(&state.db, &token, user.0.id, &session, sandbox).await.or_internal()
 }
 
 /// Stops pushing to this device: notifications were turned off in the app.
+/// Only your own; someone else's token is left alone.
 #[post("/api/push/devices/forget", user: CurrentUser, state: Extension<AppState>)]
 pub async fn forget_device(token: String) -> Result<(), HttpError> {
-    let _ = user;
-    db::push::forget_device(&state.db, token.trim().to_ascii_lowercase().as_str()).await.or_internal()
+    db::push::forget_own_device(&state.db, &normalize_device_token(&token), user.0.id).await.or_internal()
 }
 
 /// What's new after `after` (the last `cursor` this app had), read or not

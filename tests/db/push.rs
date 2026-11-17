@@ -190,6 +190,19 @@ async fn a_device_goes_with_its_session(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn only_its_owner_turns_a_device_off(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    sessions::create(&pool, b"maya-session", maya.id, 30).await.unwrap();
+    push::register_device(&pool, "ab12", maya.id, b"maya-session", false).await.unwrap();
+
+    push::forget_own_device(&pool, "ab12", jonah.id).await.unwrap();
+    assert_eq!(push::devices(&pool, maya.id).await.unwrap().len(), 1, "not Jonah's to forget");
+    push::forget_own_device(&pool, "ab12", maya.id).await.unwrap();
+    assert!(push::devices(&pool, maya.id).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
 async fn old_rows_are_pruned(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
