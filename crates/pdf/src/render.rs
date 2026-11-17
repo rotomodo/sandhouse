@@ -32,8 +32,10 @@ use typst_layout::PagedDocument;
 
 use crate::markup::{self, Document};
 
-/// Tries before turning every equation and picture off.
+/// Tries before turning every equation and picture off. At least one, so
+/// the fallback knows how many pieces there are.
 const ATTEMPTS: usize = 4;
+const _: () = assert!(ATTEMPTS > 0);
 
 /// Emoji, in black and white (Noto Emoji, SIL Open Font License,
 /// `fonts/NotoEmoji-OFL.txt`): `typst-assets` has none.
@@ -71,8 +73,11 @@ pub fn render(request: &PdfRequest, pictures: Vec<(String, Bytes)>) -> anyhow::R
     }
 
     let mut off = HashSet::new();
+    // Every try has the same pieces, whichever are off.
+    let mut pieces_count = 0;
     for _ in 0..ATTEMPTS {
         let document = markup::document(&request, &by_url, &off);
+        pieces_count = document.pieces.len();
         let pieces = document.pieces.clone();
         let placed = document.placed.clone();
         let page = Page::new(document, &files, set.as_ref());
@@ -112,8 +117,7 @@ pub fn render(request: &PdfRequest, pictures: Vec<(String, Bytes)>) -> anyhow::R
     }
 
     // Everything that could fail, off.
-    let document = markup::document(&request, &by_url, &HashSet::new());
-    let all = (0..document.pieces.len()).collect();
+    let all = (0..pieces_count).collect();
     let page = Page::new(markup::document(&request, &by_url, &all), &files, None);
     compile(&page).map_err(|errors| anyhow!("Typst failed: {:?}", messages(&errors)))
 }

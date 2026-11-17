@@ -262,7 +262,7 @@ impl Kind for DiagramKind {
     /// The form assistants write: arrows' ends as shapes' ids or points,
     /// both heads said.
     fn render(&self, value: &Value) -> String {
-        let Ok(file) = serde_json::from_value::<DiagramFile>(value.clone()) else {
+        let Ok(file) = DiagramFile::deserialize(value) else {
             return serde_json::to_string_pretty(value).unwrap_or_default();
         };
         let end = |end: &End| match end.shape {

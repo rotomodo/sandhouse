@@ -3,8 +3,8 @@
 //! `fill_ids`).
 
 use loro::LoroDoc;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -82,13 +82,15 @@ pub trait Kind: Sync {
 /// `Kind::parse` for a kind whose file is `T`: read as `T` (which should
 /// refuse unknown keys), checked, and back to JSON, which settles how
 /// every value is written (a whole number as `2.0` where a number may be
-/// a fraction), so `write` sees no change where there's none.
+/// a fraction), so `write` sees no change where there's none. `check` may
+/// put it right first (trim it, fill in what's missing): what it checked
+/// is what's saved.
 pub fn parse_as<T: Serialize + DeserializeOwned>(
     value: Value,
-    check: impl Fn(&T) -> Result<(), String>,
+    check: impl FnOnce(&mut T) -> Result<(), String>,
 ) -> Result<Value, DocError> {
-    let typed: T = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-    check(&typed).map_err(DocError)?;
+    let mut typed: T = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
+    check(&mut typed).map_err(DocError)?;
     serde_json::to_value(&typed).map_err(|e| err(e.to_string()))
 }
 
@@ -96,7 +98,7 @@ pub fn parse_as<T: Serialize + DeserializeOwned>(
 /// pretty JSON. Falls back to the JSON as it is if it doesn't read as `T`
 /// (a document an older kind wrote).
 pub fn render_as<T: Serialize + DeserializeOwned>(value: &Value) -> String {
-    let pretty = match serde_json::from_value::<T>(value.clone()) {
+    let pretty = match <T as Deserialize>::deserialize(value) {
         Ok(typed) => serde_json::to_string_pretty(&typed),
         Err(_) => serde_json::to_string_pretty(value),
     };

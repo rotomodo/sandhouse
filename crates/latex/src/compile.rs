@@ -64,13 +64,7 @@ pub async fn compile(config: &Config, request: &CompileRequest) -> anyhow::Resul
                 status: CompileStatus::Invalid,
                 pdf: None,
                 synctex: None,
-                diagnostics: vec![Diagnostic {
-                    severity: Severity::Error,
-                    file: None,
-                    line: None,
-                    message: why,
-                    details: String::new(),
-                }],
+                diagnostics: vec![error(why)],
                 log: String::new(),
                 output: String::new(),
                 took_ms: 0,
@@ -119,8 +113,27 @@ async fn run(
     cache_writable: bool,
 ) -> anyhow::Result<CompileResult> {
     let job = tempfile::Builder::new().prefix("job-").tempdir_in(&config.work).context("making the job's folder")?;
-    let src = job.path().join("src");
-    let out = job.path().join("out");
+    let result = run_in(config, project, options, cache_writable, job.path()).await;
+    // Deleting it (up to `LATEX_FILE_MB` of output) blocks: not on a
+    // runtime thread.
+    match tokio::task::spawn_blocking(move || job.close()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => tracing::warn!(%err, "couldn't delete a job's folder"),
+        Err(err) => tracing::warn!(%err, "deleting a job's folder panicked"),
+    }
+    result
+}
+
+/// The compile itself, in `job`'s folder.
+async fn run_in(
+    config: &Config,
+    project: &Project,
+    options: Options,
+    cache_writable: bool,
+    job: &Path,
+) -> anyhow::Result<CompileResult> {
+    let src = job.join("src");
+    let out = job.join("out");
     tokio::fs::create_dir(&src).await?;
     tokio::fs::create_dir(&out).await?;
     project.write(&src).await.context("writing the document's files")?;
@@ -154,6 +167,7 @@ async fn run(
         limits: config.limits,
         program: config.tectonic.clone(),
         args,
+        parent: Some(std::process::id()),
     };
 
     let ran = sandboxed(config, &spec, &src, &out).await?;
@@ -249,10 +263,16 @@ async fn sandboxed(config: &Config, spec: &Spec, cwd: &Path, home: &Path) -> any
 
 fn kill_group(child: &mut tokio::process::Child) {
     if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-        // SAFETY: a plain syscall; the group is the child's own (process_group(0)).
         #[cfg(target_os = "linux")]
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+        {
+            // SAFETY: kill touches no memory. `child.id()` is only `Some`
+            // until tokio reaps the child, so it hasn't been reaped and
+            // its pid can't have been reused; with `process_group(0)` that
+            // pid is also its group's, so this signals only the helper and
+            // what it started.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
         }
         #[cfg(not(target_os = "linux"))]
         let _ = pid;

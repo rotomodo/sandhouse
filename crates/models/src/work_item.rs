@@ -773,43 +773,44 @@ impl crate::space_doc::Kind for WorkItemKind {
     }
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
-        use crate::space_doc::{DocError, err, object_uuid};
-        let mut body: WorkItemBody = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-        body.title = body.title.trim().to_owned();
-        check_len(&body.title, WorkItemInput::MAX_TITLE, "the title").map_err(DocError)?;
-        if body.description.chars().count() > WorkItemInput::MAX_DESCRIPTION {
-            return Err(err(format!("descriptions are at most {} characters", WorkItemInput::MAX_DESCRIPTION)));
-        }
-        if body.checklists.len() > Checklist::MAX_PER_ITEM {
-            return Err(err(format!("an item has at most {} checklists", Checklist::MAX_PER_ITEM)));
-        }
-        if body.count().total as usize > SubItem::MAX_PER_ITEM {
-            return Err(err(format!("an item has at most {} sub-items", SubItem::MAX_PER_ITEM)));
-        }
-        let mut ids = std::collections::HashSet::new();
-        for (i, list) in body.checklists.iter_mut().enumerate() {
-            list.title = list.title.trim().to_owned();
-            check_len(&list.title, Checklist::MAX_TITLE, "a checklist's title").map_err(DocError)?;
-            let name = if list.id.trim().is_empty() { format!("checklist {i}") } else { list.id.clone() };
-            list.id = object_uuid(name.trim()).to_string();
-            for (j, item) in list.items.iter_mut().enumerate() {
-                item.title = item.title.trim().to_owned();
-                check_len(&item.title, SubItem::MAX_TITLE, "a sub-item's title").map_err(DocError)?;
-                let name = if item.id.trim().is_empty() { format!("item {i} {j}") } else { item.id.clone() };
-                item.id = object_uuid(name.trim()).to_string();
+        use crate::space_doc::{object_uuid, parse_as};
+        parse_as(value, |body: &mut WorkItemBody| {
+            body.title = body.title.trim().to_owned();
+            check_len(&body.title, WorkItemInput::MAX_TITLE, "the title")?;
+            if body.description.chars().count() > WorkItemInput::MAX_DESCRIPTION {
+                return Err(format!("descriptions are at most {} characters", WorkItemInput::MAX_DESCRIPTION));
             }
-        }
-        for id in body
-            .checklists
-            .iter()
-            .map(|list| &list.id)
-            .chain(body.checklists.iter().flat_map(|l| l.items.iter().map(|i| &i.id)))
-        {
-            if !ids.insert(id.clone()) {
-                return Err(err(format!("two things have the id {id}")));
+            if body.checklists.len() > Checklist::MAX_PER_ITEM {
+                return Err(format!("an item has at most {} checklists", Checklist::MAX_PER_ITEM));
             }
-        }
-        serde_json::to_value(&body).map_err(|e| err(e.to_string()))
+            if body.count().total as usize > SubItem::MAX_PER_ITEM {
+                return Err(format!("an item has at most {} sub-items", SubItem::MAX_PER_ITEM));
+            }
+            let mut ids = std::collections::HashSet::new();
+            for (i, list) in body.checklists.iter_mut().enumerate() {
+                list.title = list.title.trim().to_owned();
+                check_len(&list.title, Checklist::MAX_TITLE, "a checklist's title")?;
+                let name = if list.id.trim().is_empty() { format!("checklist {i}") } else { list.id.clone() };
+                list.id = object_uuid(name.trim()).to_string();
+                for (j, item) in list.items.iter_mut().enumerate() {
+                    item.title = item.title.trim().to_owned();
+                    check_len(&item.title, SubItem::MAX_TITLE, "a sub-item's title")?;
+                    let name = if item.id.trim().is_empty() { format!("item {i} {j}") } else { item.id.clone() };
+                    item.id = object_uuid(name.trim()).to_string();
+                }
+            }
+            for id in body
+                .checklists
+                .iter()
+                .map(|list| &list.id)
+                .chain(body.checklists.iter().flat_map(|l| l.items.iter().map(|i| &i.id)))
+            {
+                if !ids.insert(id.clone()) {
+                    return Err(format!("two things have the id {id}"));
+                }
+            }
+            Ok(())
+        })
     }
 
     fn render(&self, value: &serde_json::Value) -> String {
@@ -833,12 +834,12 @@ impl crate::space_doc::Kind for WorkItemKind {
 
     /// How many sub-items it has.
     fn size(&self, value: &serde_json::Value) -> i32 {
-        serde_json::from_value::<WorkItemBody>(value.clone()).map_or(0, |body| body.count().total)
+        WorkItemBody::deserialize(value).map_or(0, |body| body.count().total)
     }
 
     /// Its sub-items done, of all (`SubItemCount`).
     fn summary(&self, value: &serde_json::Value) -> serde_json::Value {
-        let count = serde_json::from_value::<WorkItemBody>(value.clone()).map(|body| body.count()).unwrap_or_default();
+        let count = WorkItemBody::deserialize(value).map(|body| body.count()).unwrap_or_default();
         serde_json::json!({ "done": count.done, "total": count.total })
     }
 }

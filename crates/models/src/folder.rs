@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::{
     space::SpaceKind,
-    space_doc::{DocError, Field, Kind, Shape, err},
+    space_doc::{DocError, Field, Kind, Shape, parse_as},
 };
 
 /// The longest a folder's name may be.
@@ -69,10 +69,10 @@ impl Kind for FolderKind {
     }
 
     fn parse(&self, value: Value) -> Result<Value, DocError> {
-        let mut folder: FolderFile = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-        folder.title = folder.title.trim().to_owned();
-        validate_title(&folder.title).map_err(DocError)?;
-        serde_json::to_value(&folder).map_err(|e| err(e.to_string()))
+        parse_as(value, |folder: &mut FolderFile| {
+            folder.title = folder.title.trim().to_owned();
+            validate_title(&folder.title)
+        })
     }
 
     fn render(&self, value: &Value) -> String {

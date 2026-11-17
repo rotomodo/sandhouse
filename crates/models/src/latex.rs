@@ -549,38 +549,39 @@ impl crate::space_doc::Kind for LatexKind {
     }
 
     fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
-        use crate::space_doc::{DocError, err, object_uuid};
-        let mut project: LatexProject = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
-        project.title = project.title.trim().to_owned();
-        LatexDoc::validate_title(&project.title).map_err(DocError)?;
-        if project.files.len() > MAX_FILES {
-            return Err(err(format!("a document has at most {MAX_FILES} files")));
-        }
-        let mut paths = std::collections::HashSet::new();
-        let mut ids = std::collections::HashSet::new();
-        for (i, file) in project.files.iter_mut().enumerate() {
-            file.path = clean_path(&file.path);
-            check_path(&file.path).map_err(DocError)?;
-            if !is_text_path(&file.path) {
-                return Err(err(format!("`{}` isn't a text file: upload it instead", file.path)));
+        use crate::space_doc::{object_uuid, parse_as};
+        parse_as(value, |project: &mut LatexProject| {
+            project.title = project.title.trim().to_owned();
+            LatexDoc::validate_title(&project.title)?;
+            if project.files.len() > MAX_FILES {
+                return Err(format!("a document has at most {MAX_FILES} files"));
             }
-            if file.body.len() > MAX_TEXT_FILE {
-                return Err(err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024)));
+            let mut paths = std::collections::HashSet::new();
+            let mut ids = std::collections::HashSet::new();
+            for (i, file) in project.files.iter_mut().enumerate() {
+                file.path = clean_path(&file.path);
+                check_path(&file.path)?;
+                if !is_text_path(&file.path) {
+                    return Err(format!("`{}` isn't a text file: upload it instead", file.path));
+                }
+                if file.body.len() > MAX_TEXT_FILE {
+                    return Err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024));
+                }
+                if !paths.insert(file.path.to_lowercase()) {
+                    return Err(format!("two files are called `{}`", file.path));
+                }
+                let name = if file.id.trim().is_empty() { format!("file {i} {}", file.path) } else { file.id.clone() };
+                file.id = object_uuid(name.trim()).to_string();
+                if !ids.insert(file.id.clone()) {
+                    return Err(format!("two files have the id {}", file.id));
+                }
             }
-            if !paths.insert(file.path.to_lowercase()) {
-                return Err(err(format!("two files are called `{}`", file.path)));
+            project.main = clean_path(&project.main);
+            if !project.files.is_empty() && project.text(&project.main).is_none() {
+                return Err(format!("there's no file `{}` to compile", project.main));
             }
-            let name = if file.id.trim().is_empty() { format!("file {i} {}", file.path) } else { file.id.clone() };
-            file.id = object_uuid(name.trim()).to_string();
-            if !ids.insert(file.id.clone()) {
-                return Err(err(format!("two files have the id {}", file.id)));
-            }
-        }
-        project.main = clean_path(&project.main);
-        if !project.files.is_empty() && project.text(&project.main).is_none() {
-            return Err(err(format!("there's no file `{}` to compile", project.main)));
-        }
-        serde_json::to_value(&project).map_err(|e| err(e.to_string()))
+            Ok(())
+        })
     }
 
     fn render(&self, value: &serde_json::Value) -> String {

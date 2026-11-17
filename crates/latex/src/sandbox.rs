@@ -34,6 +34,10 @@ pub struct Spec {
     /// What to run: an absolute path, one of `exec`.
     pub program: PathBuf,
     pub args: Vec<OsString>,
+    /// The service's pid, taken before it started the helper: if the
+    /// helper's parent isn't this once it has asked to die with it, the
+    /// service died first and the helper stops.
+    pub parent: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +70,10 @@ impl Spec {
             args.push(flag.into());
             args.push(value.to_string().into());
         }
+        if let Some(parent) = self.parent {
+            args.push("--parent".into());
+            args.push(parent.to_string().into());
+        }
         args.push("--".into());
         args.push(self.program.clone().into());
         args.extend(self.args.iter().cloned());
@@ -89,6 +97,9 @@ impl Spec {
             let number = || -> Result<u64, String> {
                 value.to_str().and_then(|v| v.parse().ok()).ok_or_else(|| format!("{flag} needs a number"))
             };
+            let pid = || -> Result<u32, String> {
+                value.to_str().and_then(|v| v.parse().ok()).ok_or_else(|| format!("{flag} needs a pid"))
+            };
             match flag.as_str() {
                 "--read" => spec.read.push(value.into()),
                 "--write" => spec.write.push(value.into()),
@@ -96,6 +107,7 @@ impl Spec {
                 "--cpu" => spec.limits.cpu_secs = number()?,
                 "--memory" => spec.limits.memory_mb = number()?,
                 "--file" => spec.limits.file_mb = number()?,
+                "--parent" => spec.parent = Some(pid()?),
                 _ => return Err(format!("unknown flag {flag}")),
             }
         }
@@ -157,9 +169,11 @@ mod imp {
 
     fn limit(spec: &Spec) -> Result<(), String> {
         let limits = spec.limits;
-        let set = |resource, value: u64, name: &str| {
-            let limit = libc::rlimit { rlim_cur: value as libc::rlim_t, rlim_max: value as libc::rlim_t };
-            // SAFETY: a plain syscall on a valid struct.
+        let set = |resource, soft: u64, hard: u64, name: &str| {
+            let limit = libc::rlimit { rlim_cur: soft as libc::rlim_t, rlim_max: hard as libc::rlim_t };
+            // SAFETY: `limit` is a fully initialised `rlimit` on the stack
+            // that outlives the call, and setrlimit only reads it; an
+            // unknown resource or a bad value is an error return, not UB.
             if unsafe { libc::setrlimit(resource, &limit) } == 0 {
                 Ok(())
             } else {
@@ -167,21 +181,26 @@ mod imp {
             }
         };
         // SIGXCPU at the soft limit, SIGKILL a second later.
-        let cpu = libc::rlimit {
-            rlim_cur: limits.cpu_secs as libc::rlim_t,
-            rlim_max: limits.cpu_secs.saturating_add(1) as libc::rlim_t,
-        };
-        // SAFETY: as above.
-        if unsafe { libc::setrlimit(libc::RLIMIT_CPU, &cpu) } != 0 {
-            return Err(format!("couldn't limit CPU time: {}", std::io::Error::last_os_error()));
-        }
-        set(libc::RLIMIT_AS, limits.memory_mb.saturating_mul(MB), "memory")?;
-        set(libc::RLIMIT_FSIZE, limits.file_mb.saturating_mul(MB), "file size")?;
-        set(libc::RLIMIT_CORE, 0, "core dumps")?;
-        set(libc::RLIMIT_NOFILE, 256, "open files")?;
-        // Die with the service. SAFETY: a plain syscall.
-        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
+        set(libc::RLIMIT_CPU, limits.cpu_secs, limits.cpu_secs.saturating_add(1), "CPU time")?;
+        let memory = limits.memory_mb.saturating_mul(MB);
+        set(libc::RLIMIT_AS, memory, memory, "memory")?;
+        let file = limits.file_mb.saturating_mul(MB);
+        set(libc::RLIMIT_FSIZE, file, file, "file size")?;
+        set(libc::RLIMIT_CORE, 0, 0, "core dumps")?;
+        set(libc::RLIMIT_NOFILE, 256, 256, "open files")?;
+        // Die with the service.
+        // SAFETY: prctl is variadic, and PR_SET_PDEATHSIG reads exactly one
+        // more argument, an unsigned long signal number, which is what's
+        // passed; it touches no memory of ours.
+        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong) } != 0 {
             return Err(format!("couldn't set the parent-death signal: {}", std::io::Error::last_os_error()));
+        }
+        // The service may have died before that took: then this process
+        // was handed to another parent and the signal will never come.
+        if let Some(parent) = spec.parent
+            && std::os::unix::process::parent_id() != parent
+        {
+            return Err("the service is gone".into());
         }
         Ok(())
     }
@@ -262,6 +281,7 @@ mod tests {
             limits: Limits { cpu_secs: 5, memory_mb: 100, file_mb: 7 },
             program: "/usr/bin/tectonic".into(),
             args: vec!["-X".into(), "compile".into(), "--weird -- arg".into()],
+            parent: Some(42),
         };
         assert_eq!(Spec::parse(spec.to_args()), Ok(spec));
     }
@@ -271,5 +291,6 @@ mod tests {
         assert!(Spec::parse(["--".into(), "tectonic".into()]).is_err());
         assert!(Spec::parse(["--read".into()]).is_err());
         assert!(Spec::parse(["--cpu".into(), "lots".into(), "--".into(), "/bin/true".into()]).is_err());
+        assert!(Spec::parse(["--parent".into(), "-1".into(), "--".into(), "/bin/true".into()]).is_err());
     }
 }
