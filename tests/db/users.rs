@@ -223,13 +223,17 @@ async fn a_provider_sign_in_takes_over_an_unverified_password_account(pool: PgPo
 
 #[sqlx::test]
 async fn admins_list_accounts_newest_first_without_guests(pool: PgPool) {
+    // Every database has a few accounts from the start (App Review's, from
+    // a migration): counted from there.
+    let before = db::users::counts(&pool).await.unwrap();
     let older = user(&pool, "older").await;
     let newer = user(&pool, "newer").await;
     db::boards::create(&pool, newer.id, "Study group").await.unwrap();
     db::guests::create(&pool).await.unwrap();
 
     let listed = db::users::for_admin(&pool, None, None, 10).await.unwrap();
-    assert_eq!(listed.iter().map(|row| row.user.id).collect::<Vec<_>>(), [newer.id, older.id]);
+    assert_eq!(listed.iter().take(2).map(|row| row.user.id).collect::<Vec<_>>(), [newer.id, older.id]);
+    assert_eq!(listed.len() as i64, before.accounts + 2, "guests aren't listed");
     assert_eq!(listed[0].email, "newer@test.invalid");
     assert_eq!(listed[0].sign_in, ["password"]);
     assert_eq!((listed[0].boards, listed[1].boards), (1, 0));
@@ -237,7 +241,8 @@ async fn admins_list_accounts_newest_first_without_guests(pool: PgPool) {
 
     // The next page goes on after the last one shown.
     let next = db::users::for_admin(&pool, None, Some(listed[0].created_at), 10).await.unwrap();
-    assert_eq!(next.iter().map(|row| row.user.id).collect::<Vec<_>>(), [older.id]);
+    assert_eq!(next.first().map(|row| row.user.id), Some(older.id));
+    assert_eq!(next.len(), listed.len() - 1);
 
     // By part of the email or username, in any case; LIKE's wildcards
     // only match themselves.
@@ -246,5 +251,8 @@ async fn admins_list_accounts_newest_first_without_guests(pool: PgPool) {
     assert!(db::users::for_admin(&pool, Some("%"), None, 10).await.unwrap().is_empty());
 
     let counts = db::users::counts(&pool).await.unwrap();
-    assert_eq!((counts.accounts, counts.verified, counts.new_this_week, counts.guests), (2, 0, 2, 1));
+    assert_eq!(
+        (counts.accounts, counts.verified, counts.new_this_week, counts.guests),
+        (before.accounts + 2, before.verified, before.new_this_week + 2, before.guests + 1)
+    );
 }

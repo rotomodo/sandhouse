@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.username, u.avatar_url, u.email, u.email_verified, u.is_superuser,\n                  u.suspended_at IS NOT NULL AS \"suspended!\", u.created_at,\n                  EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id = u.id) AS \"has_password!\",\n                  ARRAY(SELECT i.provider FROM user_identities i WHERE i.user_id = u.id ORDER BY i.provider)\n                      AS \"providers!\",\n                  ui.intent AS \"intent?: Intent\",\n                  m.member AS \"member?: Member\",\n                  m.school AS \"school?\",\n                  (SELECT count(*) FROM board_members b WHERE b.user_id = u.id AND b.joined_at IS NOT NULL)\n                      AS \"boards!\",\n                  (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_sign_in\n           FROM users u\n           LEFT JOIN user_interests ui ON ui.user_id = u.id\n           LEFT JOIN user_match_profiles m ON m.user_id = u.id\n           WHERE NOT u.is_guest\n             AND ($1::timestamptz IS NULL OR u.created_at < $1)\n             AND ($2::text IS NULL OR u.email ILIKE $2 OR u.username ILIKE $2)\n           ORDER BY u.created_at DESC\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "email",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "email_verified",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_superuser",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "suspended!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "has_password!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "providers!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 10,
+        "name": "intent?: Intent",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "member?: Member",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "school?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "boards!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 14,
+        "name": "last_sign_in",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      true,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "e863bb05155b6dbf4907968971846f3805efbd2fde34071d4dec96478c95e7a7"
+}
