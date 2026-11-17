@@ -20,7 +20,7 @@ use crate::{
     actions::{signed_in, state as actions_state},
     presentations::new_presentation,
     study::new_deck,
-    statements,
+    set_public, statements,
     trash::new_space,
     user,
 };
@@ -282,10 +282,10 @@ async fn public_things_on_your_other_boards_can_be_found(pool: PgPool) {
     let other = boards::create(&pool, fred.id, "Zine").await.unwrap();
     let rays = boards::create(&pool, ray.id, "Ray's").await.unwrap();
     let wiki = new_space(&pool, board, SpaceKind::Wiki, fred.id, false).await;
-    assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
+    assert!(set_public(&pool, board, wiki, true).await);
     let guide = page(new_page(&pool, board, wiki, fred.id, "Guide").await);
     let public_maps = new_space(&pool, other, SpaceKind::Diagram, fred.id, false).await;
-    assert!(spaces::set_public(&pool, other, public_maps, true).await.unwrap());
+    assert!(set_public(&pool, other, public_maps, true).await);
     new_diagram(&pool, other, public_maps, fred.id, "Map of the zine").await;
     new_diagram(
         &pool,
@@ -296,7 +296,7 @@ async fn public_things_on_your_other_boards_can_be_found(pool: PgPool) {
     )
     .await;
     let ray_maps = new_space(&pool, rays, SpaceKind::Diagram, ray.id, false).await;
-    assert!(spaces::set_public(&pool, rays, ray_maps, true).await.unwrap());
+    assert!(set_public(&pool, rays, ray_maps, true).await);
     new_diagram(&pool, rays, ray_maps, ray.id, "Map Ray made").await;
 
     // From a public wiki page: the public map on Fred's other board, with
@@ -313,13 +313,13 @@ async fn changing_who_sees_a_space_says_what_it_hides(pool: PgPool) {
     let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
     let other = boards::create(&pool, fred.id, "Zine").await.unwrap();
     let maps = new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await;
-    assert!(spaces::set_public(&pool, board, maps, true).await.unwrap());
+    assert!(set_public(&pool, board, maps, true).await);
     let map = new_diagram(&pool, board, maps, fred.id, "Map").await;
     let wiki = new_space(&pool, board, SpaceKind::Wiki, fred.id, false).await;
-    assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
+    assert!(set_public(&pool, board, wiki, true).await);
     let team = new_space(&pool, board, SpaceKind::Pages, fred.id, false).await;
     let zine_wiki = new_space(&pool, other, SpaceKind::Wiki, fred.id, false).await;
-    assert!(spaces::set_public(&pool, other, zine_wiki, true).await.unwrap());
+    assert!(set_public(&pool, other, zine_wiki, true).await);
     for (board, space, title) in [(board, wiki, "Guide"), (board, team, "Plan"), (other, zine_wiki, "Zine guide")] {
         let id = new_page(&pool, board, space, fred.id, title).await;
         assert!(crate::save_page(&pool, board, id, fred.id, title, &map.embed_markdown()).await.unwrap());
@@ -335,7 +335,7 @@ async fn changing_who_sees_a_space_says_what_it_hides(pool: PgPool) {
     let private = Audience::Private { board, owner: fred.id };
     assert_eq!(items::hidden_by(&pool, board, maps, &private).await.unwrap(), HiddenLinks { here: 2, elsewhere: 1 });
     // Already members only, unpublishing again hides nothing more.
-    assert!(spaces::set_public(&pool, board, maps, false).await.unwrap());
+    assert!(set_public(&pool, board, maps, false).await);
     assert_eq!(items::hidden_by(&pool, board, maps, &Audience::Board(board)).await.unwrap(), HiddenLinks::default());
 }
 
@@ -358,7 +358,7 @@ async fn diagrams_slides_and_study_spaces_can_be_public(pool: PgPool) {
     assert!(spaces::public_wiki(&pool, maps).await.unwrap().is_none());
 
     for space in [maps, talks, words] {
-        assert!(spaces::set_public(&pool, board, space, true).await.unwrap());
+        assert!(set_public(&pool, board, space, true).await);
     }
     let found = items::public_diagram(&pool, map.id).await.unwrap().unwrap();
     assert_eq!((found.title.as_str(), found.place.board_name.as_str()), ("Map", "SandHouse"));
@@ -378,8 +378,8 @@ async fn diagrams_slides_and_study_spaces_can_be_public(pool: PgPool) {
     // Plain pages and todo boards never are public.
     let notes = new_space(&pool, board, SpaceKind::Pages, fred.id, false).await;
     let todo = new_space(&pool, board, SpaceKind::Todo, fred.id, false).await;
-    assert!(!spaces::set_public(&pool, board, notes, true).await.unwrap());
-    assert!(!spaces::set_public(&pool, board, todo, true).await.unwrap());
+    assert!(!set_public(&pool, board, notes, true).await);
+    assert!(!set_public(&pool, board, todo, true).await);
 }
 
 #[sqlx::test]
@@ -439,7 +439,7 @@ async fn pictures_in_public_things_show_to_anyone(pool: PgPool) {
     assert!(study::card_image(&pool, shown, Some(ray.id)).await.unwrap().is_none());
     assert!(study::card_image(&pool, shown, None).await.unwrap().is_none());
     // Public: the picture on a card shows to anyone; one on nothing doesn't.
-    assert!(spaces::set_public(&pool, board, words, true).await.unwrap());
+    assert!(set_public(&pool, board, words, true).await);
     assert!(study::card_image(&pool, shown, None).await.unwrap().is_some());
     assert!(study::card_image(&pool, shown, Some(ray.id)).await.unwrap().is_some());
     assert!(study::card_image(&pool, unused, None).await.unwrap().is_none());

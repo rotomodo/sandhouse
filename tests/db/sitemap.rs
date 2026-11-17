@@ -10,7 +10,7 @@ use models::{
 };
 use sqlx::PgPool;
 
-use crate::{post, user};
+use crate::{post, set_public, user};
 
 #[sqlx::test]
 async fn only_public_boards_are_listed(pool: PgPool) {
@@ -51,7 +51,7 @@ async fn only_pages_of_public_wikis_out_of_the_trash_are_listed(pool: PgPool) {
     assert!(space_docs::trash(&pool, board, gone, &PAGE, maya.id).await.unwrap());
     pages::create(&pool, board, draft.id, None, maya.id, "Backstory", "").await.unwrap().unwrap();
     pages::create(&pool, board, notes.id, None, maya.id, "Ideas", "").await.unwrap().unwrap();
-    assert!(spaces::set_public(&pool, board, guide.id, true).await.unwrap());
+    assert!(set_public(&pool, board, guide.id, true).await);
 
     let listed = |pool: PgPool| async move {
         sitemap::public(&pool)
@@ -92,7 +92,7 @@ async fn public_diagrams_slides_and_decks_are_listed(pool: PgPool) {
     let note = pages::create(&pool, board, study_space.id, None, maya.id, "Glossary", "").await.unwrap().unwrap();
     let talk = new_presentation(&pool, board, talks.id, maya.id, "Pitch", &SlideDoc::starter()).await;
     for space in [maps.id, study_space.id, talks.id] {
-        assert!(spaces::set_public(&pool, board, space, true).await.unwrap());
+        assert!(set_public(&pool, board, space, true).await);
     }
 
     let public = sitemap::public(&pool).await.unwrap();

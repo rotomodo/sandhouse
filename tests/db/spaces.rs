@@ -16,7 +16,7 @@ use models::{
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{
-    ANYONE,
+    ANYONE, set_public,
     trash::{Kind, new_space, trash_contract},
     user,
 };
@@ -178,9 +178,9 @@ async fn only_public_wikis_can_be_read_by_anyone(pool: PgPool) {
 
     // Private till made public; only wikis can be.
     assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_none());
-    assert!(!spaces::set_public(&pool, board, notes.id, true).await.unwrap());
+    assert!(!set_public(&pool, board, notes.id, true).await);
     assert!(spaces::public_wiki(&pool, notes.id).await.unwrap().is_none());
-    assert!(spaces::set_public(&pool, board, wiki.id, true).await.unwrap());
+    assert!(set_public(&pool, board, wiki.id, true).await);
 
     let public = spaces::public_wiki(&pool, wiki.id).await.unwrap().unwrap();
     assert_eq!((public.space.title.as_str(), public.board_name.as_str()), ("Player guide", "Co-op puzzle game"));
@@ -192,7 +192,7 @@ async fn only_public_wikis_can_be_read_by_anyone(pool: PgPool) {
     assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_none());
     assert!(spaces::restore(&pool, board, wiki.id).await.unwrap());
     assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_some());
-    assert!(spaces::set_public(&pool, board, wiki.id, false).await.unwrap());
+    assert!(set_public(&pool, board, wiki.id, false).await);
     assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_none());
 }
 
@@ -336,12 +336,10 @@ async fn a_space_made_private_drops_others_notices_and_goes_unpublished(pool: Pg
     assert!(spaces::set_visibility(&pool, board, todo.id, &Visibility::Board, maya.id).await.unwrap());
     assert_eq!(spaces::list(&pool, board, jonah.id).await.unwrap().len(), 2);
 
-    // A public wiki stops being public when it goes private, and a private
-    // one can't be published.
-    assert!(spaces::set_public(&pool, board, wiki.id, true).await.unwrap());
+    // A public wiki stops being public when it goes private.
+    assert!(set_public(&pool, board, wiki.id, true).await);
     assert!(spaces::set_visibility(&pool, board, wiki.id, &Visibility::Private, maya.id).await.unwrap());
     let (found, _) = spaces::find(&pool, board, wiki.id).await.unwrap().unwrap();
     assert!(found.private && !found.is_public);
-    assert!(!spaces::set_public(&pool, board, wiki.id, true).await.unwrap());
     assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_none());
 }

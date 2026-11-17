@@ -11,7 +11,7 @@ use models::{
 };
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{notes, space_of, user};
+use crate::{notes, set_public, space_of, user};
 
 /// The page's revisions, newest first.
 async fn history(pool: &PgPool, board: Uuid, page: Uuid) -> Vec<Version> {
@@ -218,7 +218,7 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
     // Members only, to start with.
     assert!(spaces::public_wiki(&pool, wiki).await.unwrap().is_none());
 
-    assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
+    assert!(set_public(&pool, board, wiki, true).await);
     let public = spaces::public_wiki(&pool, wiki).await.unwrap().unwrap();
     assert_eq!(
         (public.board_name.as_str(), public.space.kind, public.space.is_public),
@@ -231,10 +231,10 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
     assert_eq!(public.space.count, 2);
 
     // Only wikis can be, and only through their own board.
-    assert!(!spaces::set_public(&pool, board, notes, true).await.unwrap());
+    assert!(!set_public(&pool, board, notes, true).await);
     assert!(spaces::public_wiki(&pool, notes).await.unwrap().is_none());
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(!spaces::set_public(&pool, zine, wiki, false).await.unwrap());
+    assert!(!set_public(&pool, zine, wiki, false).await);
 
     // In the trash, it's gone for everyone else, and back when it is.
     assert!(spaces::trash(&pool, board, wiki, maya.id).await.unwrap());
@@ -242,7 +242,7 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
     assert!(spaces::restore(&pool, board, wiki).await.unwrap());
     assert!(spaces::public_wiki(&pool, wiki).await.unwrap().is_some());
 
-    assert!(spaces::set_public(&pool, board, wiki, false).await.unwrap());
+    assert!(set_public(&pool, board, wiki, false).await);
     assert!(spaces::public_wiki(&pool, wiki).await.unwrap().is_none());
 }
 
@@ -331,6 +331,6 @@ async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: P
 
     // The public: nothing until it's public.
     assert!(found(&pool, wiki, None, "dragon").await.is_empty());
-    assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
+    assert!(set_public(&pool, board, wiki, true).await);
     assert_eq!(found(&pool, wiki, None, "dragon").await, ["Secret dragon", "Dragons", "Setup"]);
 }

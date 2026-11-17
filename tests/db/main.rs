@@ -86,7 +86,7 @@ use models::{
     latex::{LATEX, LatexDoc, LatexProject},
     page::{PAGE, PageSummary, PageVersion},
     post::{PostInput, PostKind},
-    space::SpaceKind,
+    space::{SpaceKind, Visibility},
     space_doc::{DocState, Kind, VersionView},
     sync::{Known, PushDoc, Pushed},
     user::User,
@@ -94,6 +94,13 @@ use models::{
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
+
+/// Makes a space public, or the board's again (`set_visibility`, which
+/// needs no one to make it private to for either).
+pub async fn set_public(db: &PgPool, board: Uuid, space: Uuid, public: bool) -> bool {
+    let to = if public { Visibility::Public } else { Visibility::Board };
+    db::spaces::set_visibility(db, board, space, &to, Uuid::nil()).await.unwrap()
+}
 
 /// A signed-up user called `username`, with a matching email.
 pub async fn user(db: &PgPool, username: &str) -> User {
