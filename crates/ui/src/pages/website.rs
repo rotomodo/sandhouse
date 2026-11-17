@@ -4,7 +4,8 @@
 //! (`components::WebsiteLink`). These stand in for them at the same
 //! addresses, for a link that lands on one anyway (from a post, say): a
 //! line saying where it is, and a button to open it there. Support and the
-//! policies are in the apps.
+//! policies are in the apps. The admin page, only ever built into the web
+//! app, has a stand-in here too.
 
 use dioxus::prelude::*;
 
@@ -32,6 +33,11 @@ fn OnTheWebsite(route: Route, title: &'static str) -> Element {
 #[component]
 pub fn About() -> Element {
     rsx! { OnTheWebsite { route: Route::About {}, title: "About SandHouse" } }
+}
+
+#[component]
+pub fn Admin() -> Element {
+    rsx! { OnTheWebsite { route: Route::Admin {}, title: "Admin" } }
 }
 
 #[component]

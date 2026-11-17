@@ -62,6 +62,9 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/post_page.css"),
     asset!("/assets/styles/auth.css"),
     asset!("/assets/styles/safety.css"),
+    // The admin page is the web app's only (`pages::admin`).
+    #[cfg(not(feature = "native"))]
+    asset!("/assets/styles/admin.css"),
     asset!("/assets/styles/account.css"),
     asset!("/assets/styles/profile.css"),
     asset!("/assets/styles/compose.css"),

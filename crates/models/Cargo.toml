@@ -15,6 +15,9 @@ server = ["dep:sqlx", "dep:rustrict"]
 # `HttpError` from `text::Invalid`, so server functions answer a failed
 # check with `?`. `backend`'s own `dioxus` feature turns it on.
 dioxus = ["dep:dioxus"]
+# Built into the native apps (`ui`'s `native` turns it on): leaves out
+# what only the web app has, like the admin page's types (`admin`).
+native = []
 
 [dependencies]
 base64.workspace = true

@@ -2,6 +2,9 @@
 #[cfg(not(feature = "native"))]
 mod about;
 mod account;
+// The admin page: the web app's only, never built into the apps, which
+// stand in for it like the website's pages (`website`).
+#[cfg(not(feature = "native"))]
 mod admin;
 #[cfg(not(feature = "native"))]
 mod blog;
@@ -41,6 +44,7 @@ mod website;
 #[cfg(not(feature = "native"))]
 pub use about::About;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, MatchSettings, Preferences};
+#[cfg(not(feature = "native"))]
 pub use admin::Admin;
 #[cfg(not(feature = "native"))]
 pub use blog::{Blog, BlogArticle};
@@ -78,6 +82,6 @@ pub use public_wiki::{PublicWiki, PublicWikiPage};
 pub use support::Support;
 pub use terms::Terms;
 #[cfg(feature = "native")]
-pub use website::{About, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
+pub use website::{About, Admin, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;
