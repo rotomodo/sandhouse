@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Ctx, Tool, ToolError, ToolResult, board_id, enum_schema, members_named, number_schema, object, one_of, refused,
+    Ctx, Tool, ToolError, ToolResult, board_id, by, enum_schema, members_named, number_schema, object, one_of, refused,
     space_id, spaces_of, subitems,
 };
 use crate::{
@@ -217,7 +217,7 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
                     "title": item.title,
                     "state": item.state.slug(),
                     "priority": item.priority.slug(),
-                    "assignee": item.assignee.as_ref().and_then(|user| user.username.clone()),
+                    "assignee": by(&item.assignee),
                     "due_on": item.due_on,
                     "space_id": item.space_id,
                     "subitems": { "done": item.subitems.done, "total": item.subitems.total },
@@ -252,7 +252,7 @@ async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
 fn comment_json(comment: &Comment) -> Value {
     json!({
         "id": comment.id,
-        "author": comment.author.as_ref().and_then(|user| user.username.clone()),
+        "author": by(&comment.author),
         "body": comment.body,
         "created_at": comment.created_at,
         "edited_at": comment.edited_at,
@@ -287,10 +287,10 @@ pub(super) async fn item_json(ctx: &Ctx<'_>, item: &WorkItem) -> ToolResult {
         "description": item.description,
         "state": item.state.slug(),
         "priority": item.priority.slug(),
-        "assignee": item.assignee.as_ref().and_then(|user| user.username.clone()),
+        "assignee": by(&item.assignee),
         "due_on": item.due_on,
         "space_id": item.space_id,
-        "created_by": item.created_by.as_ref().and_then(|user| user.username.clone()),
+        "created_by": by(&item.created_by),
         "updated_at": item.updated_at,
         "in_trash": item.trashed_at.is_some(),
         "labels": label_names(&ctx.state.db, item).await?,
