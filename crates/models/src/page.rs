@@ -415,7 +415,7 @@ impl crate::space_doc::Kind for PageKind {
     /// Markdown under a header: `---`, `key: value` lines (values as JSON
     /// strings), `---`.
     fn render(&self, value: &serde_json::Value) -> String {
-        let page: PageFile = serde_json::from_value(value.clone()).unwrap_or(PageFile {
+        let page = PageFile::deserialize(value).unwrap_or(PageFile {
             title: value["title"].as_str().unwrap_or_default().to_owned(),
             emoji: None,
             template: false,

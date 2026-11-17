@@ -3,8 +3,8 @@
 //! `fill_ids`).
 
 use loro::LoroDoc;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -98,7 +98,7 @@ pub fn parse_as<T: Serialize + DeserializeOwned>(
 /// pretty JSON. Falls back to the JSON as it is if it doesn't read as `T`
 /// (a document an older kind wrote).
 pub fn render_as<T: Serialize + DeserializeOwned>(value: &Value) -> String {
-    let pretty = match serde_json::from_value::<T>(value.clone()) {
+    let pretty = match <T as Deserialize>::deserialize(value) {
         Ok(typed) => serde_json::to_string_pretty(&typed),
         Err(_) => serde_json::to_string_pretty(value),
     };

@@ -834,12 +834,12 @@ impl crate::space_doc::Kind for WorkItemKind {
 
     /// How many sub-items it has.
     fn size(&self, value: &serde_json::Value) -> i32 {
-        serde_json::from_value::<WorkItemBody>(value.clone()).map_or(0, |body| body.count().total)
+        WorkItemBody::deserialize(value).map_or(0, |body| body.count().total)
     }
 
     /// Its sub-items done, of all (`SubItemCount`).
     fn summary(&self, value: &serde_json::Value) -> serde_json::Value {
-        let count = serde_json::from_value::<WorkItemBody>(value.clone()).map(|body| body.count()).unwrap_or_default();
+        let count = WorkItemBody::deserialize(value).map(|body| body.count()).unwrap_or_default();
         serde_json::json!({ "done": count.done, "total": count.total })
     }
 }
