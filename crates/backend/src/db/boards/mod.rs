@@ -138,14 +138,16 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
         id,
         board.owner_id,
     )
-    .fetch_all(db)
-    .await?;
+    .fetch_all(db);
+    let access = async {
+        match viewer {
+            Some(viewer) => member_access(db, id, viewer).await,
+            None => Ok(None),
+        }
+    };
+    let (rows, access) = tokio::try_join!(rows, access)?;
 
     let is_owner = viewer == Some(board.owner_id);
-    let access = match viewer {
-        Some(viewer) => member_access(db, id, viewer).await?,
-        None => None,
-    };
     let manages = access.as_ref().is_some_and(|access| access.can(models::board::Permission::Invite));
     let mut membership = Membership::None;
     let mut members = Vec::new();

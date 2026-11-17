@@ -194,15 +194,35 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
     .await
 }
 
+/// How many `busy_channels` `user` has, without listing them.
+pub async fn busy_count(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!"
+           FROM board_members m
+           JOIN board_channels c ON c.board_id = m.board_id AND c.kind = 'text'
+           LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = m.user_id
+           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND channel_visible(c.id, c.members_only, m.user_id)
+             AND chat_notify_level(m.user_id, c.id) = 'all'
+             AND EXISTS (
+                 SELECT 1 FROM channel_messages msg
+                 WHERE msg.channel_id = c.id AND msg.thread_id IS NULL AND msg.author_id <> m.user_id
+                   AND msg.created_at > COALESCE(r.read_at, m.joined_at))"#,
+        user,
+    )
+    .fetch_one(db)
+    .await
+}
+
 /// What `user`'s inbox shows: their newest `limit` notices, channels with
 /// unread messages, and recent mentions.
 pub async fn feed(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<InboxFeed> {
-    Ok(InboxFeed {
-        notices: notices(db, user, limit).await?,
-        channels: busy_channels(db, user).await?,
-        mentions: mentions(db, user, limit).await?,
-        comments: comment_notices(db, user, limit).await?,
-    })
+    let (notices, channels, mentions, comments) = tokio::try_join!(
+        notices(db, user, limit),
+        busy_channels(db, user),
+        mentions(db, user, limit),
+        comment_notices(db, user, limit),
+    )?;
+    Ok(InboxFeed { notices, channels, mentions, comments })
 }
 
 /// `user`'s notices of comments on work items (`NoticeKind::WorkItemComment`),
@@ -305,10 +325,15 @@ pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<M
 /// notices and busy channels. Its total is the app icon's badge
 /// (`push`).
 pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
-    let mut counts = super::direct::counts(db, user).await?;
-    counts.friend_requests = super::friends::incoming_count(db, user).await?;
-    counts.inbox =
-        unread(db, user).await? + busy_channels(db, user).await?.len() as i64 + unread_mentions(db, user).await?;
+    let (mut counts, friend_requests, notices, channels, mentions) = tokio::try_join!(
+        super::direct::counts(db, user),
+        super::friends::incoming_count(db, user),
+        unread(db, user),
+        busy_count(db, user),
+        unread_mentions(db, user),
+    )?;
+    counts.friend_requests = friend_requests;
+    counts.inbox = notices + channels + mentions;
     Ok(counts)
 }
 
