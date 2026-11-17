@@ -862,11 +862,14 @@ fn parse_quiz_json(text: &str) -> Result<QuizInput, Invalid> {
     use serde_json::Value;
     const NO_LIST: &str = "the JSON needs a \"questions\" list";
     let value: Value = serde_json::from_str(text).map_err(|err| format!("that isn't JSON we can read ({err})"))?;
-    let (title, list) = match &value {
-        Value::Array(list) => (String::new(), list.clone()),
-        Value::Object(map) => {
+    let (title, list) = match value {
+        Value::Array(list) => (String::new(), list),
+        Value::Object(mut map) => {
             let title = map.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
-            (title, map.get("questions").and_then(Value::as_array).cloned().ok_or(NO_LIST)?)
+            match map.get_mut("questions").map(Value::take) {
+                Some(Value::Array(list)) => (title, list),
+                _ => return Err(NO_LIST.into()),
+            }
         }
         _ => return Err(NO_LIST.into()),
     };
