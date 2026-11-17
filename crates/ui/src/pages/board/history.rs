@@ -15,7 +15,7 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        Avatar, EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
+        Avatar, ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
         editor::LiveEditor,
         icon::{self, Icon},
         not_found, use_mutation,
@@ -213,7 +213,7 @@ fn RevisionPane(
     let restoring = use_mutation();
     let name = editor_name(&revision);
 
-    let restore = move |_| {
+    let restore = move |_: ()| {
         restoring.run_as(
             "restore it",
             api::space_docs::doc_action(board, page, DocAction::RestoreVersion(id)),
@@ -289,10 +289,14 @@ fn RevisionPane(
             }
             if confirming() {
                 div { class: "hs-confirm", role: "alertdialog", "aria-label": "Restore this version?",
-                    span { "Put the page back to this version? What it says now stays in the history." }
-                    button { class: "button button-primary button-small", r#type: "button", disabled: restoring.busy(), onclick: restore, "Restore" }
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: restoring.busy(),
-                        onclick: move |_| confirming.set(false), "Cancel"
+                    ConfirmAction {
+                        mutation: restoring,
+                        open: confirming,
+                        prompt: "Put the page back to this version? What it says now stays in the history.",
+                        prompt_class: "hs-confirm-text",
+                        label: "Restore",
+                        danger: false,
+                        on_confirm: restore,
                     }
                 }
             }
