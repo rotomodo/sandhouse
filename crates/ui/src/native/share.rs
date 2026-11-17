@@ -13,6 +13,7 @@
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_foundation::{NSArray, NSString, NSURL};
 
+#[cfg(target_os = "macos")]
 use super::platform;
 
 /// The link, as the one item to share.
@@ -44,16 +45,20 @@ fn present(items: Retained<NSArray<AnyObject>>, rect: Option<[f64; 4]>) -> Resul
     use objc2::MainThreadOnly;
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_ui_kit::{UIActivityViewController, UIViewController, UIWindow};
-    use platform::tao::platform::ios::WindowExtIOS;
 
     // Dioxus runs the UI and its tasks on the main thread, as UIKit wants.
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    // SAFETY: a freshly allocated controller, initialized once, on the main
+    // thread (`mtm`); `items` holds NSURLs, which it can share.
     let sheet = unsafe {
-        UIActivityViewController::initWithActivityItems_applicationActivities(UIActivityViewController::alloc(mtm), &items, None)
+        UIActivityViewController::initWithActivityItems_applicationActivities(
+            UIActivityViewController::alloc(mtm),
+            &items,
+            None,
+        )
     };
 
-    // SAFETY: tao hands out its live UIWindow.
-    let window = unsafe { Retained::retain(platform::window().window.ui_window().cast::<UIWindow>()) }.ok_or("no window")?;
+    let window = super::apple::window().ok_or("no window")?.downcast::<UIWindow>().map_err(|_| "not a UIWindow")?;
     // Over whatever's showing already (the keyboard's accessory, say).
     let mut over: Retained<UIViewController> = window.rootViewController().ok_or("no view controller")?;
     while let Some(next) = over.presentedViewController() {
@@ -96,6 +101,8 @@ pub fn show(url: &str, _title: &str, rect: Option<[f64; 4]>) -> Result<(), Strin
     // Dioxus runs the UI and its tasks on the main thread, as AppKit wants.
     MainThreadMarker::new().ok_or("not on the main thread")?;
     let items = items(url)?;
+    // SAFETY: a freshly allocated picker, initialized once; `items` holds an
+    // NSURL, which it can share.
     let picker = unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &items) };
 
     let webview = platform::window().webview.webview();
