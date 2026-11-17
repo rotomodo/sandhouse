@@ -448,7 +448,7 @@ fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> El
 fn add_note(ctx: BoardCtx, space: Uuid, folder: Option<Uuid>, menu: Mutation) {
     menu.clear();
     if let Err(err) = new_page(ctx, space, folder) {
-        menu.fail(format!("Couldn't add a note: {err}"));
+        menu.fail(err);
     }
 }
 
