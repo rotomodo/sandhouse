@@ -79,6 +79,19 @@ impl From<std::io::Error> for HistoryError {
     }
 }
 
+/// Runs `work` (packing or unpacking rows: zstd, JSON, hashes, up to
+/// `format::MAX_UNPACKED` of them) on the blocking pool, so it doesn't hold
+/// up the async runtime's threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, HistoryError> {
+    let done = tokio::task::spawn_blocking(work).await.map_err(|err| {
+        tracing::error!("a board history task failed: {err}");
+        std::io::Error::other("a board history task failed")
+    })?;
+    Ok(done?)
+}
+
 /// The schema the code is written for: its latest migration's version. A
 /// snapshot keeps the one it was taken under (`restore::upgrade`).
 pub fn schema_version() -> i64 {
@@ -217,7 +230,7 @@ pub async fn save(
     let mut written = Vec::new();
     let pack_bytes = match &new_pack {
         Some(key) => {
-            let bytes = pack.finish()?;
+            let bytes = blocking(move || pack.finish()).await?;
             let size = bytes.len() as i64;
             files.put(key, "application/zstd", bytes).await?;
             written.push(key.clone());
@@ -227,7 +240,8 @@ pub async fn save(
     };
     let manifest_key = format!("boards/{board}/snapshots/manifests/{}", Uuid::new_v4());
     let recorded = async {
-        files.put(&manifest_key, "application/zstd", format::encode_manifest(&manifest)?).await?;
+        let bytes = blocking(move || format::encode_manifest(&manifest)).await?;
+        files.put(&manifest_key, "application/zstd", bytes).await?;
         written.push(manifest_key.clone());
         let new = NewSnapshot {
             board,
@@ -259,7 +273,7 @@ pub async fn save(
 /// A snapshot's manifest.
 pub async fn load_manifest(files: &FileStore, key: &str) -> Result<Manifest, HistoryError> {
     let bytes = files.get(key).await?.ok_or_else(|| HistoryError::Broken(format!("{key} is missing")))?;
-    Ok(format::decode_manifest(&bytes)?)
+    blocking(move || format::decode_manifest(&bytes)).await
 }
 
 /// A snapshot's rows, read out of its packs (a few at a time).
@@ -267,22 +281,27 @@ pub async fn load(files: &FileStore, manifest: &Manifest) -> Result<Rows, Histor
     let packs: Vec<Vec<u8>> = stream::iter(&manifest.packs)
         .map(|key| async move {
             let bytes = files.get(key).await?.ok_or_else(|| HistoryError::Broken(format!("{key} is missing")))?;
-            Ok::<_, HistoryError>(format::decompress(&bytes)?)
+            Ok::<_, HistoryError>(blocking(move || format::decompress(&bytes)).await?)
         })
         .buffered(8)
         .collect::<Vec<_>>()
         .await
         .into_iter()
         .collect::<Result<_, _>>()?;
-    let mut rows = Rows::new();
-    for (table, entries) in &manifest.tables {
-        let mut table_rows = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let pack =
-                packs.get(entry.2 as usize).ok_or_else(|| HistoryError::Broken("a row's pack isn't listed".into()))?;
-            table_rows.push(Row { key: entry.key().to_owned(), json: format::read_row(pack, entry)?.to_owned() });
+    // Each row's text checked against its hash: as much work as unpacking.
+    let tables = manifest.tables.clone();
+    blocking(move || {
+        let mut rows = Rows::new();
+        for (table, entries) in tables {
+            let mut table_rows = Vec::with_capacity(entries.len());
+            for entry in &entries {
+                let pack =
+                    packs.get(entry.2 as usize).ok_or_else(|| std::io::Error::other("a row's pack isn't listed"))?;
+                table_rows.push(Row { key: entry.key().to_owned(), json: format::read_row(pack, entry)?.to_owned() });
+            }
+            rows.insert(table, table_rows);
         }
-        rows.insert(table.clone(), table_rows);
-    }
-    Ok(rows)
+        Ok(rows)
+    })
+    .await
 }
