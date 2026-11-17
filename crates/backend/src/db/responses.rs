@@ -84,20 +84,35 @@ pub async fn by_responder(db: &PgPool, responder: Uuid) -> sqlx::Result<Vec<Post
     select(db, None, None, Some(responder), &ResponseFilter::default()).await
 }
 
-/// None if this user has already responded to the post.
-pub async fn create(db: &PgPool, post: Uuid, responder: Uuid, input: &ResponseInput) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar!(
-        "INSERT INTO post_responses (post_id, responder_id, message, attachment_url)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (post_id, responder_id) DO NOTHING
-         RETURNING id",
+/// The response as made (as `find` reads it), or `None` if this user has
+/// already responded to the post.
+pub async fn create(
+    db: &PgPool,
+    post: Uuid,
+    responder: Uuid,
+    input: &ResponseInput,
+) -> sqlx::Result<Option<PostResponse>> {
+    let row = sqlx::query_as!(
+        ResponseRow,
+        r#"WITH r AS (
+               INSERT INTO post_responses (post_id, responder_id, message, attachment_url)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (post_id, responder_id) DO NOTHING
+               RETURNING id, post_id, responder_id, message, attachment_url, status, created_at, updated_at
+           )
+           SELECT r.id AS "id!", r.post_id AS "post_id!", r.responder_id AS "responder_id!",
+                  u.username AS responder_username, u.avatar_url AS responder_avatar_url,
+                  r.message AS "message!", r.attachment_url AS "attachment_url?",
+                  r.status AS "status!: ResponseStatus", r.created_at AS "created_at!", r.updated_at AS "updated_at!"
+           FROM r JOIN users u ON u.id = r.responder_id"#,
         post,
         responder,
         input.message,
         input.attachment_url,
     )
     .fetch_optional(db)
-    .await
+    .await?;
+    Ok(row.map(PostResponse::from))
 }
 
 /// The post's author and the responder, for permission checks.

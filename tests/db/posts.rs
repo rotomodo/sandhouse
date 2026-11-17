@@ -1,8 +1,8 @@
 //! `db::posts`: what the feed and profiles list, who can change a post, and
 //! likes.
 
-use models::post::{PostInput, PostKind, PostStatus};
 use backend::db::{self, posts::PostFilter};
+use models::post::{PostInput, PostKind, PostStatus};
 use sqlx::PgPool;
 
 use crate::{post, post_input, user};
@@ -61,7 +61,10 @@ async fn keyword_ranking_puts_the_best_match_first_and_skips_closed_posts(pool: 
     let focused = db::posts::create(
         &pool,
         maya.id,
-        &PostInput { body: "A concept album about rivers, and an album tour after.".into(), ..post_input(PostKind::Music, "Album recording") },
+        &PostInput {
+            body: "A concept album about rivers, and an album tour after.".into(),
+            ..post_input(PostKind::Music, "Album recording")
+        },
         None,
     )
     .await
@@ -106,6 +109,36 @@ async fn only_the_author_can_change_a_post(pool: PgPool) {
 
     assert!(db::posts::update(&pool, id, maya.id, &edit).await.unwrap());
     assert!(db::posts::delete(&pool, id, maya.id).await.unwrap());
+}
+
+#[sqlx::test]
+async fn writing_a_post_returns_it_as_its_author_sees_it(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+
+    let made = db::posts::publish(&pool, maya.id, &post_input(PostKind::Game, "Co-op puzzler"), None).await.unwrap();
+    assert!(made.mine && made.title == "Co-op puzzler");
+    assert_eq!(Some(&made), db::posts::find(&pool, Some(maya.id), made.id).await.unwrap().as_ref());
+
+    let edit = post_input(PostKind::Art, "Mural");
+    assert!(db::posts::edit(&pool, made.id, jonah.id, &edit).await.unwrap().is_none(), "not his");
+    let edited = db::posts::edit(&pool, made.id, maya.id, &edit).await.unwrap().unwrap();
+    assert_eq!((edited.title.as_str(), edited.kind), ("Mural", PostKind::Art));
+}
+
+#[sqlx::test]
+async fn a_response_comes_back_as_made_and_only_once(pool: PgPool) {
+    use models::response::{ResponseInput, ResponseStatus};
+
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let id = post(&pool, maya.id, PostKind::Game, "Co-op puzzler").await;
+    let input = ResponseInput { message: "I'd like to help".into(), attachment_url: None };
+
+    let made = db::responses::create(&pool, id, jonah.id, &input).await.unwrap().unwrap();
+    assert_eq!((made.post_id, made.responder.id, made.status), (id, jonah.id, ResponseStatus::Pending));
+    assert_eq!(Some(&made), db::responses::find(&pool, made.id).await.unwrap().as_ref());
+    assert!(db::responses::create(&pool, id, jonah.id, &input).await.unwrap().is_none(), "only once");
 }
 
 #[sqlx::test]

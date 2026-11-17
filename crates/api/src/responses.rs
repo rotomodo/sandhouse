@@ -9,7 +9,7 @@ use models::response::{PostResponse, ResponseInput, ResponseStatus};
 #[cfg(feature = "server")]
 use crate::safety::ensure_not_blocked;
 #[cfg(feature = "server")]
-use models::{event::EventKind, post::PostStatus, response::ResponseFilter};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     auth::session::CurrentUser,
@@ -18,7 +18,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::{event::EventKind, post::PostStatus, response::ResponseFilter};
 
 #[post("/api/posts/{id}/responses", user: CurrentUser, state: Extension<AppState>)]
 pub async fn respond(id: Uuid, mut input: ResponseInput) -> Result<PostResponse, HttpError> {
@@ -32,10 +32,9 @@ pub async fn respond(id: Uuid, mut input: ResponseInput) -> Result<PostResponse,
     (status == PostStatus::Open).or_bad_request("this post isn't taking responses")?;
 
     let created = db::responses::create(&state.db, id, user.0.id, &input).await.or_internal()?;
-    let response_id = created.or_http_error(StatusCode::CONFLICT, "you've already responded to this post")?;
+    let response = created.or_http_error(StatusCode::CONFLICT, "you've already responded to this post")?;
     db::events::log(&state.db, user.0.id, EventKind::Respond, Some(id), None).await;
-    let response = db::responses::find(&state.db, response_id).await.or_internal()?;
-    response.or_internal_server_error("response vanished after insert")
+    Ok(response)
 }
 
 /// Everything sent to one of your posts, newest first, narrowed by status,
@@ -49,14 +48,9 @@ pub async fn list_responses(
 ) -> Result<Vec<PostResponse>, HttpError> {
     let post = db::posts::author_and_status(&state.db, id).await.or_internal()?;
     // Someone else's post looks the same as a missing one.
-    post.filter(|(author, _)| *author == user.0.id)
-        .or_not_found("no such post of yours")?;
+    post.filter(|(author, _)| *author == user.0.id).or_not_found("no such post of yours")?;
 
-    let filter = ResponseFilter {
-        status,
-        has_attachment,
-        text: text.filter(|t| !t.trim().is_empty()),
-    };
+    let filter = ResponseFilter { status, has_attachment, text: text.filter(|t| !t.trim().is_empty()) };
     db::responses::for_post(&state.db, id, &filter).await.or_internal()
 }
 
@@ -80,9 +74,7 @@ pub async fn accept_response(id: Uuid) -> Result<Uuid, HttpError> {
 #[post("/api/responses/{id}/decline", user: CurrentUser, state: Extension<AppState>)]
 pub async fn decline_response(id: Uuid) -> Result<(), HttpError> {
     ensure_post_author(&state, id, user.0.id).await?;
-    db::responses::set_status(&state.db, id, ResponseStatus::Declined)
-        .await
-        .or_internal()?;
+    db::responses::set_status(&state.db, id, ResponseStatus::Declined).await.or_internal()?;
     log_answer(&state, id, user.0.id, EventKind::Decline).await;
     Ok(())
 }
@@ -97,9 +89,7 @@ pub async fn withdraw_response(id: Uuid) -> Result<(), HttpError> {
 #[cfg(feature = "server")]
 async fn ensure_post_author(state: &AppState, response: Uuid, user: Uuid) -> Result<(), HttpError> {
     let parties = db::responses::parties(&state.db, response).await.or_internal()?;
-    parties
-        .filter(|(author, _)| *author == user)
-        .or_not_found("no such response to your posts")?;
+    parties.filter(|(author, _)| *author == user).or_not_found("no such response to your posts")?;
     Ok(())
 }
 

@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use super::Affects;
 use crate::db::boards;
@@ -89,7 +89,7 @@ impl From<PostRow> for Post {
 /// up when asked for by id or by author. Posts by suspended accounts never
 /// show, nor posts between the viewer and someone either of them blocked.
 async fn select(
-    db: &PgPool,
+    db: impl PgExecutor<'_>,
     viewer: Option<Uuid>,
     id: Option<Uuid>,
     ids: Option<&[Uuid]>,
@@ -198,7 +198,12 @@ pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uu
 }
 
 /// Links the post to `board` if given; callers check the author owns it.
-pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<Uuid>) -> sqlx::Result<Uuid> {
+pub async fn create(
+    db: impl PgExecutor<'_>,
+    author: Uuid,
+    input: &PostInput,
+    board: Option<Uuid>,
+) -> sqlx::Result<Uuid> {
     let id = sqlx::query_scalar!(
         "INSERT INTO posts (author_id, kind, title, body, image_url, board_id)
          VALUES ($1, $2, $3, $4, $5, $6)
@@ -218,7 +223,7 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<
 // Writes below match on the author too, so they're no-ops (false) on someone
 // else's post; callers turn that into a 404.
 
-pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<bool> {
+pub async fn update(db: impl PgExecutor<'_>, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<bool> {
     sqlx::query!(
         "UPDATE posts SET kind = $3, title = $4, body = $5, image_url = $6
          WHERE id = $1 AND author_id = $2",
@@ -231,6 +236,27 @@ pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> s
     )
     .one(db)
     .await
+}
+
+/// `create`, and the new post as its author sees it, in one transaction.
+pub async fn publish(db: &PgPool, author: Uuid, input: &PostInput, board: Option<Uuid>) -> sqlx::Result<Post> {
+    let mut tx = db.begin().await?;
+    let id = create(&mut *tx, author, input, board).await?;
+    let post = select(&mut *tx, Some(author), Some(id), None, &PostFilter::default(), 1).await?.pop();
+    tx.commit().await?;
+    post.ok_or(sqlx::Error::RowNotFound)
+}
+
+/// `update`, and the post as its author sees it now, in one transaction.
+/// `None` if it isn't theirs.
+pub async fn edit(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<Option<Post>> {
+    let mut tx = db.begin().await?;
+    if !update(&mut *tx, id, author, input).await? {
+        return Ok(None);
+    }
+    let post = select(&mut *tx, Some(author), Some(id), None, &PostFilter::default(), 1).await?.pop();
+    tx.commit().await?;
+    Ok(post)
 }
 
 pub async fn set_status(db: &PgPool, id: Uuid, author: Uuid, status: PostStatus) -> sqlx::Result<bool> {
