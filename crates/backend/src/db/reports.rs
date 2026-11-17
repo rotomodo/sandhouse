@@ -2,7 +2,7 @@
 //! suspend its author.
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::Affects;
 use models::{
@@ -149,7 +149,7 @@ pub struct ReportRef {
     pub subject_id: Option<Uuid>,
 }
 
-pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ReportRef>> {
+pub async fn find(db: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<Option<ReportRef>> {
     sqlx::query_as!(
         ReportRef,
         r#"SELECT target_kind AS "target_kind: ReportTarget", target_id, subject_id
@@ -162,7 +162,7 @@ pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ReportRef>> {
 
 /// Closes every open report on the same thing as report `id`: dealing with
 /// one deals with them all. Returns how many it closed.
-pub async fn resolve(db: &PgPool, id: Uuid, status: ReportStatus, admin: Uuid) -> sqlx::Result<u64> {
+pub async fn resolve(db: impl PgExecutor<'_>, id: Uuid, status: ReportStatus, admin: Uuid) -> sqlx::Result<u64> {
     let result = sqlx::query!(
         "UPDATE reports o SET status = $2, resolved_at = now(), resolved_by = $3
          FROM reports r
@@ -179,18 +179,70 @@ pub async fn resolve(db: &PgPool, id: Uuid, status: ReportStatus, admin: Uuid) -
 
 /// Deletes reported content, whoever wrote it. `false` if it was already
 /// gone; a user can't be "removed" this way (suspend them instead).
-pub async fn remove_content(db: &PgPool, kind: ReportTarget, id: Uuid) -> sqlx::Result<bool> {
+pub async fn remove_content(
+    db: impl Acquire<'_, Database = Postgres>,
+    kind: ReportTarget,
+    id: Uuid,
+) -> sqlx::Result<bool> {
+    if let ReportTarget::User = kind {
+        return Ok(false);
+    }
+    let mut conn = db.acquire().await?;
     match kind {
         ReportTarget::User => Ok(false),
-        ReportTarget::Post => sqlx::query!("DELETE FROM posts WHERE id = $1", id).any(db).await,
-        ReportTarget::Comment => sqlx::query!("DELETE FROM post_comments WHERE id = $1", id).any(db).await,
-        ReportTarget::Message => super::channels::remove(db, id).await,
+        ReportTarget::Post => sqlx::query!("DELETE FROM posts WHERE id = $1", id).any(&mut *conn).await,
+        ReportTarget::Comment => sqlx::query!("DELETE FROM post_comments WHERE id = $1", id).any(&mut *conn).await,
+        ReportTarget::Message => super::channels::remove(&mut *conn, id).await,
     }
+}
+
+/// Deletes what report `id` is about and closes every open report on it,
+/// in one go. What it was, or `None` if there's no such report.
+pub async fn remove_reported(db: &PgPool, id: Uuid, admin: Uuid) -> sqlx::Result<Option<ReportTarget>> {
+    let mut tx = db.begin().await?;
+    let Some(report) = find(&mut *tx, id).await? else {
+        return Ok(None);
+    };
+    remove_content(&mut *tx, report.target_kind, report.target_id).await?;
+    resolve(&mut *tx, id, ReportStatus::Actioned, admin).await?;
+    tx.commit().await?;
+    Ok(Some(report.target_kind))
+}
+
+/// What came of `suspend_reported`.
+#[derive(Debug, PartialEq)]
+pub enum Suspension {
+    /// No such report.
+    NoReport,
+    /// The account it's about has since been deleted.
+    NoAccount,
+    /// They're suspended already, or an admin: nothing changed.
+    Unchanged,
+    /// This account is suspended now, and the reports on it are closed.
+    Suspended(Uuid),
+}
+
+/// Suspends whoever report `id` is about (`suspend`) and closes every open
+/// report on the same thing, in one go.
+pub async fn suspend_reported(db: &PgPool, id: Uuid, admin: Uuid) -> sqlx::Result<Suspension> {
+    let mut tx = db.begin().await?;
+    let Some(report) = find(&mut *tx, id).await? else {
+        return Ok(Suspension::NoReport);
+    };
+    let Some(subject) = report.subject_id else {
+        return Ok(Suspension::NoAccount);
+    };
+    if !suspend(&mut *tx, subject).await? {
+        return Ok(Suspension::Unchanged);
+    }
+    resolve(&mut *tx, id, ReportStatus::Actioned, admin).await?;
+    tx.commit().await?;
+    Ok(Suspension::Suspended(subject))
 }
 
 /// Suspends an account and ends its sessions. Admins can't be suspended
 /// this way, so nobody locks the last admin out by mistake.
-pub async fn suspend(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
+pub async fn suspend(db: impl Acquire<'_, Database = Postgres>, user: Uuid) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let suspended = sqlx::query_scalar!(
         r#"UPDATE users SET suspended_at = now()

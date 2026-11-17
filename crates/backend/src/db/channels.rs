@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{Acquire, PgPool, Postgres, types::Uuid};
 
 use super::Affects;
 use models::{
@@ -773,13 +773,17 @@ pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) 
 
 /// Deletes any message, whoever wrote it, as `delete_message` does: a
 /// moderator taking down reported content. False if it's already gone.
-pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
+pub async fn remove(db: impl Acquire<'_, Database = Postgres>, id: Uuid) -> sqlx::Result<bool> {
     delete_where(db, id, None).await
 }
 
 /// Deletes message `id`; with `by`, only if it's in that channel and by
 /// that author.
-async fn delete_where(db: &PgPool, id: Uuid, by: Option<(Uuid, Uuid)>) -> sqlx::Result<bool> {
+async fn delete_where(
+    db: impl Acquire<'_, Database = Postgres>,
+    id: Uuid,
+    by: Option<(Uuid, Uuid)>,
+) -> sqlx::Result<bool> {
     let (channel, author) = by.unzip();
     let mut tx = db.begin().await?;
     let found = sqlx::query!(
