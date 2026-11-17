@@ -52,47 +52,106 @@ impl Mutation {
     /// Sends `call`, busy until it answers; then `on_ok` with its answer
     /// (the error cleared), or the error says why. Ignored while one is
     /// already out. `busy` is cleared before `on_ok`, which may set it again
-    /// to stay disabled (while leaving the page, say).
-    pub fn run<T: 'static>(self, call: impl Future<Output = Result<T, HttpError>> + 'static, on_ok: impl FnOnce(T) + 'static) {
-        self.run_with(call, on_ok, |err| Some(error_text(&err)));
+    /// to stay disabled (while leaving the page, say). `call` may fail with
+    /// a server function's `HttpError` or a sentence (`String`): see
+    /// `MutationError`.
+    pub fn run<T: 'static, E: MutationError>(
+        self,
+        call: impl Future<Output = Result<T, E>> + 'static,
+        on_ok: impl FnOnce(T) + 'static,
+    ) {
+        self.run_with(call, on_ok, |err| Some(err.sentence()));
     }
 
     /// `run`, with the error as "Couldn't {what}: {why}".
-    pub fn run_as<T: 'static>(
+    pub fn run_as<T: 'static, E: MutationError>(
         self,
         what: impl std::fmt::Display + 'static,
-        call: impl Future<Output = Result<T, HttpError>> + 'static,
+        call: impl Future<Output = Result<T, E>> + 'static,
         on_ok: impl FnOnce(T) + 'static,
     ) {
-        self.run_with(call, on_ok, move |err| Some(format!("Couldn't {what}: {}", error_text(&err))));
+        self.run_with(call, on_ok, move |err| Some(format!("Couldn't {what}: {}", err.sentence())));
     }
 
     /// `run`, with `on_err` turning the error into what to show (`None`
     /// for nothing: it was dealt with, say by going to sign in).
-    pub fn run_with<T: 'static>(
+    pub fn run_with<T: 'static, E: MutationError>(
         mut self,
-        call: impl Future<Output = Result<T, HttpError>> + 'static,
+        call: impl Future<Output = Result<T, E>> + 'static,
         on_ok: impl FnOnce(T) + 'static,
-        on_err: impl FnOnce(HttpError) -> Option<String> + 'static,
+        on_err: impl FnOnce(E) -> Option<String> + 'static,
+    ) {
+        self.start(
+            call,
+            move |value| {
+                self.busy.set(false);
+                on_ok(value);
+                std::future::ready(())
+            },
+            on_err,
+        );
+    }
+
+    /// `run`, with an `on_ok` that waits on something too (fetching the
+    /// side panel again, `ctx.fetch_nav().await`): busy until it's done.
+    pub fn run_then<T: 'static, E: MutationError, F: Future<Output = ()> + 'static>(
+        mut self,
+        call: impl Future<Output = Result<T, E>> + 'static,
+        on_ok: impl FnOnce(T) -> F + 'static,
+    ) {
+        self.start(
+            call,
+            move |value| async move {
+                on_ok(value).await;
+                self.busy.set(false);
+            },
+            |err| Some(err.sentence()),
+        );
+    }
+
+    /// Busy, `call`, then `on_ok` (which clears `busy` itself) or the error.
+    fn start<T: 'static, E: MutationError, F: Future<Output = ()> + 'static>(
+        mut self,
+        call: impl Future<Output = Result<T, E>> + 'static,
+        on_ok: impl FnOnce(T) -> F + 'static,
+        on_err: impl FnOnce(E) -> Option<String> + 'static,
     ) {
         if *self.busy.peek() {
             return;
         }
         self.busy.set(true);
         spawn(async move {
-            let result = call.await;
-            self.busy.set(false);
-            match result {
+            match call.await {
                 Ok(value) => {
                     self.error.set(None);
-                    on_ok(value);
+                    on_ok(value).await;
                 }
                 Err(err) => {
+                    self.busy.set(false);
                     crate::haptics::play(crate::haptics::Haptic::Error);
                     self.error.set(on_err(err));
                 }
             }
         });
+    }
+}
+
+/// What a `Mutation`'s call can fail with, and the sentence it shows: a
+/// server function's `HttpError` (its message), or a `String` that already
+/// is one (a context method's, a check's).
+pub trait MutationError: 'static {
+    fn sentence(&self) -> String;
+}
+
+impl MutationError for HttpError {
+    fn sentence(&self) -> String {
+        error_text(self)
+    }
+}
+
+impl MutationError for String {
+    fn sentence(&self) -> String {
+        self.clone()
     }
 }
 

@@ -63,7 +63,7 @@ pub use dropdown::{
 pub use dropped_files::{take_dropped_files, take_picked_files};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};
 pub use footer::Footer;
-pub use form::{ErrorLine, FormStatus, Mutation, StatusLine, SubmitButton, fit_to_text, use_mutation};
+pub use form::{ErrorLine, FormStatus, Mutation, MutationError, StatusLine, SubmitButton, fit_to_text, use_mutation};
 pub use friend_button::FriendButton;
 pub use guest_note::GuestNote;
 pub use hydrated::use_hydrated;
@@ -72,7 +72,7 @@ pub use join_button::JoinButton;
 pub use link_icon::LinkIcon;
 pub use markdown::Markdown;
 pub use pdf_button::{PdfButton, PdfMenuItem, board_page_pdf, public_wiki_page_pdf};
-pub use popover::PopoverDialog;
+pub use popover::{DialogActions, PopoverDialog};
 pub use post_card::{PostCard, ago};
 pub use post_form::PostForm;
 pub use profile_card::{ProfileCard, ProfileLinks, joined};

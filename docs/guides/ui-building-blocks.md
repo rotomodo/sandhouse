@@ -22,6 +22,12 @@ ErrorLine { error: restore.error() }
   shows "Couldn't {what}: {message}"; `run_with(call, on_ok, on_err)` lets
   `on_err` decide (return `None` to show nothing, after going to sign in on
   a 401, say). A second `run` while one is out is ignored.
+- `run_then(call, on_ok)` takes an async `on_ok` and stays busy until it's
+  done: `move |()| async move { ctx.fetch_nav().await; popover::hide(DIALOG) }`.
+- The call may fail with a server function's `HttpError` or a sentence
+  already made (`Result<_, String>`: a context method's, `voice.join`,
+  local work); both are `MutationError`s, so no hand-rolled `busy` and
+  `error` signals for those either.
 - `fail(message)` shows an error found before calling (a failed check).
 - `ErrorLine` is `p.form-error` by default; `class` and `inline` (a `span`)
   for the places that differ.
@@ -99,6 +105,12 @@ Something small that loads on a page (a status pill, a count) uses
 `PopoverDialog { id, class, title, … }` is the `popover` with a heading and
 a close button (the contact form, the space and meeting dialogs).
 `popover::show(id)` and `popover::hide(id)` open and close it from code.
+
+`DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy() }` is
+a dialog form's footer: the button that submits it and Cancel, which
+closes `dialog`. `busy_label` ("Saving…") while busy, `disabled` when
+there's nothing to save yet; `onclick` makes it a plain button that does
+that instead of submitting, `danger` a red one.
 
 ## Keeping a page up to date
 

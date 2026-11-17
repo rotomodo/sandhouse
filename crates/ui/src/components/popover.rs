@@ -36,6 +36,50 @@ pub fn PopoverDialog(
     }
 }
 
+/// A dialog form's footer: its button (`label`, `busy_label` while `busy`)
+/// and Cancel, which closes `dialog`. The button submits the form, or,
+/// given `onclick`, is a plain button doing that (`danger` for a red one,
+/// a Delete).
+#[component]
+pub fn DialogActions(
+    dialog: &'static str,
+    #[props(into)] label: String,
+    #[props(default)] busy: bool,
+    /// What the button says while `busy` ("Deleting…"); `label` if empty.
+    #[props(default)]
+    busy_label: &'static str,
+    /// Off for another reason too (nothing changed yet).
+    #[props(default)]
+    disabled: bool,
+    #[props(default)] danger: bool,
+    onclick: Option<EventHandler<MouseEvent>>,
+) -> Element {
+    let class = if danger { "button button-danger button-small" } else { "button button-primary button-small" };
+    let kind = if onclick.is_some() { "button" } else { "submit" };
+    rsx! {
+        div { class: "contact-actions space-actions",
+            button {
+                class,
+                r#type: kind,
+                disabled: busy || disabled,
+                onclick: move |event| {
+                    if let Some(onclick) = onclick {
+                        onclick.call(event);
+                    }
+                },
+                if busy && !busy_label.is_empty() { "{busy_label}" } else { "{label}" }
+            }
+            button {
+                class: "button button-ghost button-small",
+                r#type: "button",
+                "popovertarget": dialog,
+                "popovertargetaction": "hide",
+                "Cancel"
+            }
+        }
+    }
+}
+
 /// Opens popover `id` from code (a button can use `popovertarget`).
 pub fn show(id: &str) {
     let _ = document::eval("document.getElementById(await dioxus.recv())?.showPopover()").send(id);

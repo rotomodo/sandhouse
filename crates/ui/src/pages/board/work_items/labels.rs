@@ -11,6 +11,7 @@ use crate::{
     components::{
         Dropdown, DropdownAction, DropdownLabel, DropdownToggle, ErrorLine, PopoverDialog,
         icon::{self, Icon},
+        use_mutation,
     },
     error_text,
 };
@@ -71,8 +72,7 @@ pub(in crate::pages::board) fn LabelSelect(
     compact: bool,
 ) -> Element {
     let mut query = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let adding = use_mutation();
     let chosen = labels_of(&labels, &value);
     let typed = query.read().trim().to_owned();
     let lower = typed.to_lowercase();
@@ -110,24 +110,16 @@ pub(in crate::pages::board) fn LabelSelect(
         let taken = labels.len();
         move |_: ()| {
             let name = query.read().trim().to_owned();
-            if name.is_empty() || busy() {
+            if name.is_empty() {
                 return;
             }
-            busy.set(true);
             let value = value.clone();
-            spawn(async move {
-                match create_label(board, space, name, taken).await {
-                    Ok((labels, id)) => {
-                        on_labels.call(labels);
-                        let mut next = value;
-                        next.push(id);
-                        onchange.call(next);
-                        query.set(String::new());
-                        error.set(None);
-                    }
-                    Err(err) => error.set(Some(err)),
-                }
-                busy.set(false);
+            adding.run(create_label(board, space, name, taken), move |(labels, id)| {
+                on_labels.call(labels);
+                let mut next = value;
+                next.push(id);
+                onchange.call(next);
+                query.set(String::new());
             });
         }
     });
@@ -198,11 +190,11 @@ pub(in crate::pages::board) fn LabelSelect(
                 DropdownToggle { on: false, onclick: move |_| create(()),
                     Icon { paths: icon::PLUS, size: 16 }
                     span { class: "dropdown-item-text",
-                        if busy() { "Adding…" } else { "Add “{typed}”" }
+                        if adding.busy() { "Adding…" } else { "Add “{typed}”" }
                     }
                 }
             }
-            ErrorLine { error: error(), class: "wi-quick-error wi-labels-error" }
+            ErrorLine { error: adding.error(), class: "wi-quick-error wi-labels-error" }
             if try_use_context::<ItemsCtx>().is_some_and(|ctx| ctx.can_edit) {
                 DropdownAction { onclick: move |_| crate::components::popover::show(DIALOG),
                     Icon { paths: icon::GEAR, size: 16 }
@@ -251,26 +243,15 @@ pub(super) fn LabelsDialog() -> Element {
     let labels = ctx.labels.read().clone();
     let items = ctx.items.read().clone();
     let mut draft = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let adding = use_mutation();
 
     let add = move |event: FormEvent| {
         event.prevent_default();
         let name = draft.read().trim().to_owned();
-        if name.is_empty() || busy() {
+        if name.is_empty() {
             return;
         }
-        busy.set(true);
-        spawn(async move {
-            match ctx.add_label(name).await {
-                Ok(()) => {
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(err)),
-            }
-            busy.set(false);
-        });
+        adding.run(ctx.add_label(name), move |()| draft.set(String::new()));
     };
 
     rsx! {
@@ -296,12 +277,12 @@ pub(super) fn LabelsDialog() -> Element {
                     "aria-label": "New label",
                     oninput: move |event| draft.set(event.value()),
                 }
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
+                button { class: "button button-primary button-small", r#type: "submit", disabled: adding.busy(),
                     Icon { paths: icon::PLUS, size: 16 }
-                    if busy() { "Adding…" } else { "Add" }
+                    if adding.busy() { "Adding…" } else { "Add" }
                 }
             }
-            ErrorLine { error: error(), class: "wi-quick-error" }
+            ErrorLine { error: adding.error(), class: "wi-quick-error" }
         }
     }
 }

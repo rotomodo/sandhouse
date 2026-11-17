@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{channel_dialog::channel_title, use_board};
 use crate::{
     Route,
-    components::{ErrorLine, Mutation, PopoverDialog, capitalized, chat::TO_ITEM, popover},
+    components::{DialogActions, ErrorLine, PopoverDialog, capitalized, chat::TO_ITEM, popover, use_mutation},
     keyed,
     shell::use_me,
 };
@@ -59,10 +59,8 @@ fn ToWorkItemForm(channel: Channel, message: ChannelMessage) -> Element {
     let mut title = use_signal(|| input.peek().title.clone());
     let spaces = todo_spaces(ctx);
     let mut space = use_signal(|| spaces.first().map(|space| space.id));
-    let busy = use_signal(|| false);
-    let error = use_signal(|| None::<String>);
     let mut made = use_signal(|| None::<i32>);
-    let saving = Mutation { busy, error };
+    let saving = use_mutation();
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
@@ -123,17 +121,8 @@ fn ToWorkItemForm(channel: Channel, message: ChannelMessage) -> Element {
                 }
             }
             p { class: "form-hint", "The message is quoted in its description, with a link back to it." }
-            ErrorLine { error: error() }
-            div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "Make work item" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": TO_ITEM,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
+            ErrorLine { error: saving.error() }
+            DialogActions { dialog: TO_ITEM, label: "Make work item", busy: saving.busy() }
         }
     }
 }
