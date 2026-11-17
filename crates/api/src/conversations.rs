@@ -1,19 +1,14 @@
 //! Direct messages: who you're talking with, and message requests. Anyone
 //! signed in can message anyone (`start_conversation`); from someone who
 //! isn't your friend, it's a message request (see `models::conversation`).
-//! Accepting a response to your post (`responses::accept_response`) opens
-//! one too.
 //!
 //! A conversation is a direct chat, a channel on no board: its messages go
-//! through `api::chats` like any chat's. `list_messages`, `send_message`
-//! and `mark_read` are for apps from before that, and read and write the
-//! same chat as plain text.
+//! through `api::chats` like any chat's.
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::conversation::{ConversationSummary, InboxCounts, Message};
+use models::conversation::{ConversationSummary, InboxCounts};
 
 #[cfg(feature = "server")]
 use backend::{
@@ -25,39 +20,12 @@ use backend::{
 };
 #[cfg(feature = "server")]
 use axum::Extension;
-#[cfg(feature = "server")]
-use models::channel::ChannelMessage;
-
-/// Messages per page of `list_messages`.
-pub const PAGE_SIZE: i64 = 50;
 
 /// Your inbox, both folders, most recently active first. Requests you
 /// declined are left out.
 #[get("/api/conversations", user: CurrentUser, state: Extension<AppState>)]
 pub async fn list_conversations() -> Result<Vec<ConversationSummary>, HttpError> {
     db::direct::list(&state.db, user.0.id).await.or_internal()
-}
-
-#[get("/api/conversations/{id}", user: CurrentUser, state: Extension<AppState>)]
-pub async fn get_conversation(id: Uuid) -> Result<ConversationSummary, HttpError> {
-    db::direct::find(&state.db, user.0.id, id).await.found_or("no such conversation")
-}
-
-/// Newest first, as text. For older messages, pass the oldest one's
-/// `created_at` as `before`. For apps from before `chats::chat_messages`.
-#[get("/api/conversations/{id}/messages?before", user: CurrentUser, state: Extension<AppState>)]
-pub async fn list_messages(id: Uuid, before: Option<DateTime<Utc>>) -> Result<Vec<Message>, HttpError> {
-    // Before any message at that time: nil is the smallest id.
-    let before = before.map(|at| (at, Uuid::nil()));
-    let page = actions::chats::messages(&Actor::app(&state, &user), None, id, before).await?;
-    Ok(page.into_iter().filter(|message| !message.deleted).map(as_text).collect())
-}
-
-/// For apps from before `chats::send_chat_message`.
-#[post("/api/conversations/{id}/messages", user: CurrentUser, state: Extension<AppState>)]
-pub async fn send_message(id: Uuid, body: String) -> Result<Message, HttpError> {
-    let sent = actions::chats::send(&Actor::app(&state, &user), None, id, None, &body, &[]).await?;
-    Ok(as_text(sent))
 }
 
 /// Messages someone, opening a conversation with them if there isn't one.
@@ -99,16 +67,4 @@ pub async fn inbox_counts() -> Result<Option<InboxCounts>, HttpError> {
 #[post("/api/conversations/{id}/read", user: CurrentUser, state: Extension<AppState>)]
 pub async fn mark_read(id: Uuid) -> Result<(), HttpError> {
     Ok(actions::chats::mark_read(&Actor::app(&state, &user), None, id).await?)
-}
-
-/// A direct chat's message as older apps read it: its text alone.
-#[cfg(feature = "server")]
-fn as_text(message: ChannelMessage) -> Message {
-    Message {
-        id: message.id,
-        conversation_id: message.channel_id,
-        sender_id: message.author.id,
-        body: message.body,
-        created_at: message.created_at,
-    }
 }

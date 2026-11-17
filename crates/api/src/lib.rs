@@ -44,7 +44,6 @@ pub mod people;
 pub mod posts;
 pub mod profiles;
 pub mod push;
-pub mod responses;
 pub mod safety;
 pub mod slides;
 pub mod space_docs;

@@ -1,12 +1,12 @@
-//! Posts, their comments and likes, and finding posts and people: search,
-//! similar posts, recommendations and people who might fit a post.
+//! Posts and their comments, and finding posts: search and
+//! recommendations.
 
 use chrono::{DateTime, Utc};
 use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
 use models::{
-    discovery::{PersonMatch, RecommendedPosts},
+    discovery::RecommendedPosts,
     post::{Comment, Post, PostInput, PostKind, PostStatus},
 };
 
@@ -15,7 +15,6 @@ use crate::safety::ensure_not_blocked;
 #[cfg(feature = "server")]
 use models::{
     board::Permission,
-    event::EventKind,
     post::{POST_IMAGE_HOURLY_LIMIT, POST_IMAGE_MAX_BYTES, POST_IMAGE_SIDE, post_image_url},
 };
 #[cfg(feature = "server")]
@@ -101,23 +100,6 @@ async fn search(state: &AppState, viewer: Option<Uuid>, text: &str, kind: Option
     db::posts::find_many(&state.db, viewer, &ids).await.or_internal()
 }
 
-/// Open posts about the same kind of thing as this one, by other people.
-/// Empty until the post has a vector.
-#[get("/api/posts/{id}/similar", user: MaybeUser, state: Extension<AppState>)]
-pub async fn similar_posts(id: Uuid) -> Result<Vec<Post>, HttpError> {
-    const LIMIT: i64 = 6;
-
-    let (author, _) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
-    let Some(vector) = db::embeddings::post_vector(&state.db, MODEL_ID, id).await.or_internal()? else {
-        return Ok(Vec::new());
-    };
-    let filter = NearestFilter { exclude_post: Some(id), exclude_author: Some(author), ..Default::default() };
-    let hits = db::embeddings::nearest_posts(&state.db, MODEL_ID, &vector, &filter, LIMIT).await.or_internal()?;
-    let ids: Vec<Uuid> = hits.into_iter().map(|(id, _)| id).collect();
-    let viewer = user.0.map(|u| u.id);
-    db::posts::find_many(&state.db, viewer, &ids).await.or_internal()
-}
-
 /// Discover's first page, unfiltered: open posts picked for you, by others,
 /// near what your profile and interests say and what you've been opening,
 /// liking and responding to lately. Until there's anything to go on, the
@@ -156,24 +138,6 @@ pub async fn recommended_posts() -> Result<RecommendedPosts, HttpError> {
     let kinds = db::interests::kinds(&state.db, me).await.or_internal()?;
     discovery::kinds_first(&mut posts, &kinds);
     Ok(RecommendedPosts { posts, ranked: false })
-}
-
-/// People whose profile and projects are close to what your post is looking
-/// for, for its author to reach out to. Empty until the post has a vector.
-#[get("/api/posts/{id}/people", user: CurrentUser, state: Extension<AppState>)]
-pub async fn people_for_post(id: Uuid) -> Result<Vec<PersonMatch>, HttpError> {
-    const LIMIT: i64 = 8;
-
-    let post = db::posts::author_and_status(&state.db, id).await.or_internal()?;
-    // Someone else's post looks the same as a missing one.
-    post.filter(|(author, _)| *author == user.0.id)
-        .or_not_found("no such post of yours")?;
-    let Some(vector) = db::embeddings::post_vector(&state.db, MODEL_ID, id).await.or_internal()? else {
-        return Ok(Vec::new());
-    };
-    db::embeddings::nearest_people(&state.db, MODEL_ID, &vector, &[user.0.id], LIMIT)
-        .await
-        .or_internal()
 }
 
 #[get("/api/posts/{id}", user: MaybeUser, state: Extension<AppState>)]
@@ -224,39 +188,10 @@ pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
     Ok(post_image_url(id))
 }
 
-#[put("/api/posts/{id}", user: CurrentUser, state: Extension<AppState>)]
-pub async fn update_post(id: Uuid, mut input: PostInput) -> Result<Post, HttpError> {
-    input.normalize();
-    input.validate().map_err(bad_request)?;
-    db::posts::update(&state.db, id, user.0.id, &input).await.found_or("no such post of yours")?;
-    db::posts::find(&state.db, Some(user.0.id), id).await.found_or("no such post")
-}
-
 /// Close a post once it's found its people, or reopen it.
 #[post("/api/posts/{id}/status", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_post_status(id: Uuid, status: PostStatus) -> Result<(), HttpError> {
     db::posts::set_status(&state.db, id, user.0.id, status).await.found_or("no such post of yours")
-}
-
-/// Deletes the post along with its comments, likes and responses.
-#[delete("/api/posts/{id}", user: CurrentUser, state: Extension<AppState>)]
-pub async fn delete_post(id: Uuid) -> Result<(), HttpError> {
-    db::posts::delete(&state.db, id, user.0.id).await.found_or("no such post of yours")
-}
-
-#[post("/api/posts/{id}/like", user: CurrentUser, state: Extension<AppState>)]
-pub async fn like_post(id: Uuid) -> Result<(), HttpError> {
-    // Liking a post that doesn't exist fails its foreign key; check first so
-    // that's a 404 rather than a logged 500.
-    db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
-    db::posts::like(&state.db, id, user.0.id).await.or_internal()?;
-    db::events::log(&state.db, user.0.id, EventKind::Like, Some(id), None).await;
-    Ok(())
-}
-
-#[delete("/api/posts/{id}/like", user: CurrentUser, state: Extension<AppState>)]
-pub async fn unlike_post(id: Uuid) -> Result<(), HttpError> {
-    db::posts::unlike(&state.db, id, user.0.id).await.or_internal()
 }
 
 #[get("/api/posts/{id}/comments", user: MaybeUser, state: Extension<AppState>)]

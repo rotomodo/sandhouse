@@ -5,9 +5,9 @@
 //! members-only channel without a name; nobody else on the board finds,
 //! reads or hears about either.
 //!
-//! Files go up one at a time (`upload_channel_file`), to R2 or Postgres
+//! Files go up one at a time (`chats::upload_chat_file`), to R2 or Postgres
 //! (`backend::files`, under the board's prefix), and wait for the message that takes them
-//! (`send_channel_message_with_files`); they're served at
+//! (`chats::send_chat_message`); they're served at
 //! `ChannelFile::url`, to those who see the channel.
 //!
 //! New text messages reach the browser through the gateway
@@ -18,13 +18,11 @@
 //! itself goes through the media server (LiveKit), which joining gives a
 //! token for (see `models::voice`, `backend::voice`).
 
-use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use dioxus::fullstack::FileStream;
 use models::{
-    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, ChannelThread},
+    channel::{Channel, ChannelKind},
     notify::NotifyLevel,
     voice::{VoiceDevice, VoiceTicket},
 };
@@ -42,9 +40,11 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::{board::Permission, voice::MAX_IN_CALL};
+use dioxus::fullstack::FileStream;
+#[cfg(feature = "server")]
+use models::{board::Permission, channel::ChannelFile, voice::MAX_IN_CALL};
 
-/// Messages per page of `list_channel_messages`.
+/// Messages per page of `chats::chat_messages`.
 pub const PAGE_SIZE: i64 = 50;
 #[cfg(feature = "server")]
 const _: () = assert!(PAGE_SIZE == actions::chats::PAGE_SIZE);
@@ -200,146 +200,6 @@ pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError>
     Ok(())
 }
 
-/// Newest first. For older messages, pass the oldest one's `created_at` as
-/// `before` and its id as `before_id`. The newest page marks the channel
-/// read.
-#[get("/api/boards/{board}/channels/{channel}/messages?before&before_id", user: BoardUser, state: Extension<AppState>)]
-pub async fn list_channel_messages(
-    board: Uuid,
-    channel: Uuid,
-    before: Option<DateTime<Utc>>,
-    before_id: Option<Uuid>,
-) -> Result<Vec<ChannelMessage>, HttpError> {
-    Ok(actions::chats::messages(&Actor::app(&state, &user), Some(board), channel, before.zip(before_id)).await?)
-}
-
-/// A message of text alone. Apps from before files could be sent use this;
-/// `send_channel_message_with_files` is the same with files.
-#[post("/api/boards/{board}/channels/{channel}/messages", user: BoardUser, state: Extension<AppState>)]
-pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> Result<ChannelMessage, HttpError> {
-    Ok(actions::chats::send(&Actor::app(&state, &user), Some(board), channel, None, &body, &[]).await?)
-}
-
-/// A message with `files` on it, in that order: yours, uploaded to this
-/// channel (`upload_channel_file`) and not sent yet. Its text may be empty
-/// when there are files.
-#[post("/api/boards/{board}/channels/{channel}/messages/with-files", user: BoardUser, state: Extension<AppState>)]
-pub async fn send_channel_message_with_files(
-    board: Uuid,
-    channel: Uuid,
-    body: String,
-    files: Vec<Uuid>,
-) -> Result<ChannelMessage, HttpError> {
-    Ok(actions::chats::send(&Actor::app(&state, &user), Some(board), channel, None, &body, &files).await?)
-}
-
-/// When you last read the channel, if ever, before opening it now: where
-/// its "New" line goes. Ask before `list_channel_messages`, which marks it
-/// read.
-#[get("/api/boards/{board}/channels/{channel}/read-at", user: BoardUser, state: Extension<AppState>)]
-pub async fn channel_read_at(board: Uuid, channel: Uuid) -> Result<Option<DateTime<Utc>>, HttpError> {
-    Ok(actions::chats::read_at(&Actor::app(&state, &user), Some(board), channel).await?)
-}
-
-/// Says you're typing in the channel, for `TYPING_SECS`.
-#[post("/api/boards/{board}/channels/{channel}/typing", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_channel_typing(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
-    Ok(actions::chats::typing(&Actor::app(&state, &user), Some(board), channel).await?)
-}
-
-/// Who else is typing in the channel, longest first.
-#[get("/api/boards/{board}/channels/{channel}/typing", user: BoardUser, state: Extension<AppState>)]
-pub async fn channel_typing(board: Uuid, channel: Uuid) -> Result<Vec<Uuid>, HttpError> {
-    Ok(actions::chats::typing_now(&Actor::app(&state, &user), Some(board), channel).await?)
-}
-
-/// A message under `thread`, a message in the channel that isn't a reply
-/// itself, with `files` as `send_channel_message_with_files` takes them.
-/// Those in the thread hear of it, not the whole channel.
-#[post("/api/boards/{board}/channels/{channel}/threads/{thread}/replies", user: BoardUser, state: Extension<AppState>)]
-pub async fn send_channel_reply(
-    board: Uuid,
-    channel: Uuid,
-    thread: Uuid,
-    body: String,
-    files: Vec<Uuid>,
-) -> Result<ChannelMessage, HttpError> {
-    Ok(actions::chats::send(&Actor::app(&state, &user), Some(board), channel, Some(thread), &body, &files).await?)
-}
-
-/// A thread: the message it's under and its replies. Opening it marks it
-/// read, so its replies leave your inbox.
-#[get("/api/boards/{board}/channels/{channel}/threads/{thread}", user: BoardUser, state: Extension<AppState>)]
-pub async fn channel_thread(board: Uuid, channel: Uuid, thread: Uuid) -> Result<ChannelThread, HttpError> {
-    Ok(actions::chats::thread(&Actor::app(&state, &user), Some(board), channel, thread).await?)
-}
-
-/// Uploads a file (a picture or anything else, up to
-/// `ChannelFile::MAX_BYTES`) to send in this channel: the body is the file
-/// itself, `name` what it's called. It waits, seen only by you, until a
-/// message takes it (`send_channel_message_with_files`); one that isn't
-/// sent within a day goes. Pictures are redrawn (see `backend::files`).
-#[post("/api/boards/{board}/channels/{channel}/files?name", user: BoardUser, state: Extension<AppState>)]
-pub async fn upload_channel_file(
-    board: Uuid,
-    channel: Uuid,
-    name: String,
-    file: FileStream,
-) -> Result<ChannelFile, HttpError> {
-    upload_file(&state, &user, Some(board), channel, name, file).await
-}
-
-/// Takes back a file you uploaded here and haven't sent.
-#[post("/api/boards/{board}/channels/{channel}/files/{file}/discard", user: BoardUser, state: Extension<AppState>)]
-pub async fn discard_channel_file(board: Uuid, channel: Uuid, file: Uuid) -> Result<(), HttpError> {
-    Ok(actions::chats::discard_file(&Actor::app(&state, &user), Some(board), channel, file).await?)
-}
-
-/// Changes the text of one of your own messages; it shows as edited. Its
-/// text may be empty only if it has files.
-#[post("/api/boards/{board}/channels/{channel}/messages/{message}/edit", user: BoardUser, state: Extension<AppState>)]
-pub async fn edit_channel_message(board: Uuid, channel: Uuid, message: Uuid, body: String) -> Result<(), HttpError> {
-    Ok(actions::chats::edit(&Actor::app(&state, &user), Some(board), channel, message, &body).await?)
-}
-
-/// Deletes one of your own messages.
-#[post("/api/boards/{board}/channels/{channel}/messages/{message}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -> Result<(), HttpError> {
-    Ok(actions::chats::delete(&Actor::app(&state, &user), Some(board), channel, message).await?)
-}
-
-/// Reacts to a message with `emoji` (one emoji: `Reaction::clean`), or
-/// again with one it has already: up to `Reaction::MAX_PER_MESSAGE`
-/// different ones a message. Reacting twice is once.
-#[post("/api/boards/{board}/channels/{channel}/messages/{message}/reactions", user: BoardUser, state: Extension<AppState>)]
-pub async fn add_channel_reaction(board: Uuid, channel: Uuid, message: Uuid, emoji: String) -> Result<(), HttpError> {
-    Ok(actions::chats::react(&Actor::app(&state, &user), Some(board), channel, message, &emoji).await?)
-}
-
-/// Pins a message (or a reply in a thread) to the channel, or with
-/// `pinned` false, takes it off. Anyone who sees the channel may.
-#[post("/api/boards/{board}/channels/{channel}/messages/{message}/pin", user: BoardUser, state: Extension<AppState>)]
-pub async fn pin_channel_message(board: Uuid, channel: Uuid, message: Uuid, pinned: bool) -> Result<(), HttpError> {
-    Ok(actions::chats::pin(&Actor::app(&state, &user), Some(board), channel, message, pinned).await?)
-}
-
-/// The channel's pinned messages, the last pinned first.
-#[get("/api/boards/{board}/channels/{channel}/pins", user: BoardUser, state: Extension<AppState>)]
-pub async fn list_pinned_messages(board: Uuid, channel: Uuid) -> Result<Vec<ChannelMessage>, HttpError> {
-    Ok(actions::chats::pins(&Actor::app(&state, &user), Some(board), channel).await?)
-}
-
-/// Takes your `emoji` reaction off a message, if it's on it.
-#[post("/api/boards/{board}/channels/{channel}/messages/{message}/reactions/remove", user: BoardUser, state: Extension<AppState>)]
-pub async fn remove_channel_reaction(
-    board: Uuid,
-    channel: Uuid,
-    message: Uuid,
-    emoji: String,
-) -> Result<(), HttpError> {
-    Ok(actions::chats::unreact(&Actor::app(&state, &user), Some(board), channel, message, &emoji).await?)
-}
-
 /// How much of the board's chat reaches you when you're not looking: in
 /// your inbox, and on your devices. Its channels follow it unless set
 /// apart (`set_channel_notify`).
@@ -402,10 +262,10 @@ pub async fn leave_voice(channel: Uuid, session: Uuid) -> Result<(), HttpError> 
     Ok(())
 }
 
-/// Uploads a file to a chat, for `upload_channel_file` and
-/// `chats::upload_chat_file`: the check is the chat's (`actions::chats`),
-/// then what only the app does with a stream of bytes. A board's file goes
-/// under the board's prefix, a direct chat's under its own.
+/// Uploads a file to a chat, for `chats::upload_chat_file`: the check is
+/// the chat's (`actions::chats`), then what only the app does with a stream
+/// of bytes. A board's file goes under the board's prefix, a direct chat's
+/// under its own.
 #[cfg(feature = "server")]
 pub(crate) async fn upload_file(
     state: &AppState,
