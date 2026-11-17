@@ -8,6 +8,8 @@
 use models::notify::{ChannelLevel, NotifyLevel, NotifySettings};
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
+
 /// `user`'s levels on `board`. A level this server doesn't know (from a
 /// newer one) counts as not set.
 pub async fn settings(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<NotifySettings> {
@@ -73,7 +75,7 @@ pub async fn set_channel(
         .await?;
         return Ok(true);
     };
-    let set = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO channel_notify_levels (user_id, channel_id, level)
          SELECT $3, c.id, $4 FROM board_channels c WHERE c.board_id IS NOT DISTINCT FROM $1 AND c.id = $2
          ON CONFLICT (user_id, channel_id) DO UPDATE SET level = EXCLUDED.level",
@@ -82,7 +84,6 @@ pub async fn set_channel(
         user,
         level.slug(),
     )
-    .execute(db)
-    .await?;
-    Ok(set.rows_affected() == 1)
+    .one(db)
+    .await
 }

@@ -346,19 +346,20 @@ pub async fn use_refresh_token(db: &PgPool, hash: &[u8], client_id: &str) -> sql
 /// takes its whole grant along, an access token only itself. Anything else
 /// is ignored.
 pub async fn revoke_token(db: &PgPool, hash: &[u8]) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
     sqlx::query!(
         "DELETE FROM oauth_grants WHERE id IN (SELECT grant_id FROM oauth_refresh_tokens WHERE token_hash = $1)",
         hash,
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
     sqlx::query!(
         "UPDATE api_tokens SET revoked_at = now() WHERE token_hash = $1 AND kind = 'oauth' AND revoked_at IS NULL",
         hash,
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    tx.commit().await
 }
 
 /// The apps `user` has connected, newest first.

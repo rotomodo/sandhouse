@@ -23,6 +23,7 @@ use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::{
     boards::lock_board,
+    decode, like_escape,
     space_docs::{self, Place},
 };
 use models::{
@@ -33,12 +34,12 @@ use models::{
 
 /// A page's file, from its document's JSON.
 fn file(value: Value) -> sqlx::Result<PageFile> {
-    serde_json::from_value(value).map_err(|err| sqlx::Error::Decode(err.into()))
+    serde_json::from_value(value).map_err(decode)
 }
 
 /// A page's JSON, from its file.
 fn value(file: &PageFile) -> sqlx::Result<Value> {
-    serde_json::to_value(file).map_err(|err| sqlx::Error::Decode(err.into()))
+    serde_json::to_value(file).map_err(decode)
 }
 
 /// A `PageSummary` from a row with its columns. Each `query!` has its own
@@ -159,7 +160,7 @@ pub async fn create(
         return Ok(None);
     }
     let file = PageFile { title: title.to_owned(), emoji: None, template: false, body: body.to_owned() };
-    let page = PAGE.parse(value(&file)?).map_err(|err| sqlx::Error::Decode(err.0.into()))?;
+    let page = PAGE.parse(value(&file)?).map_err(decode)?;
     let id = Uuid::new_v4();
     space_docs::create(&mut tx, Place { board, space, parent }, id, &PAGE, &page, by).await?;
     tx.commit().await?;
@@ -176,7 +177,8 @@ struct Copied {
 
 /// Page `id` on `board` and every page under it, out of the trash (and
 /// its space too), parents before their children and siblings in their
-/// order. Empty if there's no such page, or it's in the trash.
+/// order. Empty if there's no such page, or it's in the trash. One
+/// statement, each page's snapshot with its edits.
 async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx::Result<Vec<Copied>> {
     // `UNION ALL` with a depth cap, in case of a loop.
     let rows = sqlx::query!(
@@ -190,7 +192,9 @@ async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx
                FROM space_docs d JOIN sub ON d.parent_id = sub.id
                WHERE d.kind = 'page' AND d.trashed_at IS NULL AND sub.depth < 100
            )
-           SELECT sub.id AS "id!", sub.space_id AS "space_id!", sub.parent_id, d.snapshot, d.folded
+           SELECT sub.id AS "id!", sub.space_id AS "space_id!", sub.parent_id, d.snapshot,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!"
            FROM sub JOIN space_docs d ON d.id = sub.id
            ORDER BY sub.depth, sub.position, sub.created_at, sub.id"#,
         board,
@@ -198,17 +202,12 @@ async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx
     )
     .fetch_all(&mut **tx)
     .await?;
-    let mut pages = Vec::with_capacity(rows.len());
-    for row in rows {
-        let doc = space_docs::load(&mut *tx, row.id, &row.snapshot, row.folded).await?;
-        pages.push(Copied {
-            id: row.id,
-            space: row.space_id,
-            parent: row.parent_id,
-            file: file(space_doc::read(&doc))?,
-        });
-    }
-    Ok(pages)
+    rows.into_iter()
+        .map(|row| {
+            let doc = space_docs::assemble(&row.snapshot, &row.edits)?;
+            Ok(Copied { id: row.id, space: row.space_id, parent: row.parent_id, file: file(space_doc::read(&doc))? })
+        })
+        .collect()
 }
 
 /// Makes a copy of each of `pages` (`tree`'s), by `by`, the first in
@@ -229,7 +228,7 @@ async fn copy(
             false => copies.iter().find(|(old, _)| Some(*old) == page.parent).map(|(_, new)| *new),
         };
         let copy = Uuid::new_v4();
-        let file = PAGE.parse(value(&page.file)?).map_err(|err| sqlx::Error::Decode(err.0.into()))?;
+        let file = PAGE.parse(value(&page.file)?).map_err(decode)?;
         space_docs::create(tx, Place { board, space, parent: under }, copy, &PAGE, &file, by).await?;
         copies.push((page.id, copy));
     }
@@ -423,9 +422,4 @@ pub async fn search_wiki(
             emoji: row.emoji,
         })
         .collect())
-}
-
-/// `text` with LIKE's wildcards taken literally.
-pub fn like_escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }

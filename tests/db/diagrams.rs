@@ -16,7 +16,7 @@ use models::{
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{
-    ANYONE, space_of,
+    ANYONE, space_of, statements,
     study::app_user,
     trash::{Kind, new_space, trash_contract},
     user,
@@ -129,6 +129,37 @@ async fn diagrams_are_written_whole_and_listed(pool: PgPool) {
     assert_eq!(shown.iter().map(|(id, file)| (*id, file.doc.shapes.len())).collect::<Vec<_>>(), [(id, 2)]);
     let counted = spaces::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(counted.iter().find(|s| s.id == space).unwrap().count, 1);
+}
+
+#[sqlx::test]
+async fn a_list_is_a_few_queries_however_many_diagrams(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (state, as_maya) = app_user(&pool, maya.id).await;
+    let app = Actor::app(&state, &as_maya);
+    let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+    let first = new_diagram(&pool, board, space, maya.id, "Flow 0", &DiagramDoc::default()).await;
+    // Drawn after it was made, so its listing takes edits in.
+    write(&app, board, first, "Flow 0", &drawing()).await.unwrap();
+    // The first look at a type looks it up; not the list's round trip.
+    listed(&pool, board, space).await;
+
+    let (one, few) = statements(space_docs::of_kind(&pool, board, space, &DIAGRAM)).await;
+    for n in 1..12 {
+        let id = new_diagram(&pool, board, space, maya.id, &format!("Flow {n}"), &DiagramDoc::default()).await;
+        write(&app, board, id, &format!("Flow {n}"), &drawing()).await.unwrap();
+    }
+    let (twelve, many) = statements(space_docs::of_kind(&pool, board, space, &DIAGRAM)).await;
+
+    assert_eq!(one.unwrap().len(), 1);
+    let twelve = twelve.unwrap();
+    assert_eq!(twelve.len(), 12);
+    for doc in twelve {
+        let file: DiagramFile = serde_json::from_value(doc.value).unwrap();
+        assert_eq!(file.doc.shapes.len(), 2, "{} has its edits", file.title);
+    }
+    assert!(few > 0, "counted");
+    assert_eq!(many, few, "the list's queries don't grow with the diagrams");
 }
 
 #[sqlx::test]

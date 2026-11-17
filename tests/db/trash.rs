@@ -1,5 +1,5 @@
-//! What every kind of thing with a trash does the same way (see
-//! `db::trash`): it goes in once, leaves its list but still opens, comes
+//! What every kind of thing with a trash does the same way (see the
+//! model-changes guide): it goes in once, leaves its list but still opens, comes
 //! back, is deleted for good only from there, stays on its own board, and
 //! in a private space is listed in its owner's trash alone. Things in a
 //! space also leave the trash list while their space is in the trash.

@@ -29,6 +29,7 @@ use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 use super::{
     Affects,
     boards::lock_board,
+    decode,
     space_docs::{self, Changed, Open, Place},
 };
 use models::{
@@ -122,15 +123,9 @@ pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<
     Ok(row.map(|row| work_item!(row)))
 }
 
-/// A stored or new document that doesn't fit its kind, which shouldn't
-/// happen.
-fn unfit(why: impl ToString) -> sqlx::Error {
-    sqlx::Error::Protocol(format!("a work item's document: {}", why.to_string()))
-}
-
 /// Item `id`'s document as its kind has it.
 pub(super) fn body(open: &Open) -> sqlx::Result<WorkItemBody> {
-    serde_json::from_value(space_doc::read(&open.doc)).map_err(unfit)
+    serde_json::from_value(space_doc::read(&open.doc)).map_err(decode)
 }
 
 /// Makes the item's document `open` hold `body`, by `by`, in `tx` (not
@@ -142,7 +137,7 @@ pub(super) async fn put(
     by: Uuid,
     body: &WorkItemBody,
 ) -> sqlx::Result<Result<(), String>> {
-    let value = serde_json::to_value(body).map_err(unfit)?;
+    let value = serde_json::to_value(body).map_err(decode)?;
     let changed = space_docs::change_open(tx, open, by, |now| {
         *now = value;
         Ok(())
@@ -236,7 +231,7 @@ pub(super) async fn create_in(
     }
     let body =
         WorkItemBody { title: input.title.clone(), description: input.description.clone(), checklists: Vec::new() };
-    let value = WORK_ITEM.parse(serde_json::to_value(&body).map_err(unfit)?).map_err(|err| unfit(err.0))?;
+    let value = WORK_ITEM.parse(serde_json::to_value(&body).map_err(decode)?).map_err(decode)?;
     // Locks the board's row until commit, so two at once get different
     // numbers.
     let number = sqlx::query_scalar!(
@@ -656,7 +651,7 @@ pub async fn search(
     text: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
-    let pattern = format!("%{}%", super::pages::like_escape(text));
+    let pattern = format!("%{}%", super::like_escape(text));
     let rows = sqlx::query!(
         r#"SELECT w.number, w.title, w.state AS "state: WorkItemState"
            FROM work_items w JOIN spaces s ON s.id = w.space_id

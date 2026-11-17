@@ -148,29 +148,40 @@ pub async fn set_places<'c, E: sqlx::PgExecutor<'c>>(db: E, model: &str, places:
 pub async fn replace_clusters(db: &PgPool, model: &str, clusters: &[NewCluster], places: &[Place]) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     sqlx::query!("DELETE FROM board_clusters WHERE model = $1", model).execute(&mut *tx).await?;
-    for cluster in clusters {
-        sqlx::query!(
-            "INSERT INTO board_clusters (model, number, centroid, boards) VALUES ($1, $2, $3, $4)",
-            model,
-            cluster.number,
-            &cluster.centroid,
-            cluster.boards,
-        )
-        .execute(&mut *tx)
-        .await?;
-        let kinds: Vec<String> = cluster.shares.iter().map(|(kind, _)| kind.slug().to_owned()).collect();
-        let shares: Vec<f32> = cluster.shares.iter().map(|(_, share)| *share).collect();
-        sqlx::query!(
-            "INSERT INTO board_cluster_kinds (model, number, kind, share)
-             SELECT $1, $2, k::space_kind, s FROM unnest($3::text[], $4::real[]) AS t(k, s)",
-            model,
-            cluster.number,
-            &kinds,
-            &shares,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
+    // Every cluster in one statement and every share in another. Centroids
+    // as text lists, as in `set_places`: cluster 0's is empty, and Postgres
+    // arrays of arrays must all be the same length.
+    let numbers: Vec<i16> = clusters.iter().map(|cluster| cluster.number).collect();
+    let centroids: Vec<String> = clusters
+        .iter()
+        .map(|cluster| cluster.centroid.iter().map(f32::to_string).collect::<Vec<_>>().join(","))
+        .collect();
+    let sizes: Vec<i32> = clusters.iter().map(|cluster| cluster.boards).collect();
+    sqlx::query!(
+        "INSERT INTO board_clusters (model, number, centroid, boards)
+         SELECT $1, c.number, string_to_array(c.centroid, ',')::real[], c.boards
+         FROM unnest($2::smallint[], $3::text[], $4::int[]) AS c(number, centroid, boards)",
+        model,
+        &numbers,
+        &centroids,
+        &sizes,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let each = clusters.iter().flat_map(|cluster| cluster.shares.iter().map(move |share| (cluster.number, share)));
+    let (of, (kinds, shares)): (Vec<i16>, (Vec<String>, Vec<f32>)) =
+        each.map(|(number, (kind, share))| (number, (kind.slug().to_owned(), *share))).unzip();
+    sqlx::query!(
+        "INSERT INTO board_cluster_kinds (model, number, kind, share)
+         SELECT $1, t.number, t.kind::space_kind, t.share
+         FROM unnest($2::smallint[], $3::text[], $4::real[]) AS t(number, kind, share)",
+        model,
+        &of,
+        &kinds,
+        &shares,
+    )
+    .execute(&mut *tx)
+    .await?;
     // A board embedded since `places` was worked out keeps the place the
     // worker gave it, by the old numbering, until the next rebuild: close
     // enough for a day.

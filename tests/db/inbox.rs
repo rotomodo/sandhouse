@@ -1,6 +1,7 @@
 //! `db::inbox` and the board invites in `db::boards`: who's told what, what
 //! still waits on them, and channels with unread messages.
 
+use backend::db::{blocks, boards, channels, inbox, notify, work_items};
 use models::{
     board::Membership,
     channel::ChannelKind,
@@ -8,7 +9,6 @@ use models::{
     notify::NotifyLevel,
     work_item::{WorkItemInput, WorkItemState},
 };
-use backend::db::{blocks, boards, channels, inbox, notify, work_items};
 use sqlx::PgPool;
 
 use crate::{todo, user};
@@ -105,10 +105,10 @@ async fn new_work_items_tell_the_other_members(pool: PgPool) {
     inbox::notify_members(&pool, board, NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();
 
     let notices = inbox::notices(&pool, maya.id, 10).await.unwrap();
-    assert_eq!(notices.iter().map(|n| (n.kind, n.work_item.clone())).collect::<Vec<_>>(), [(
-        NoticeKind::WorkItem,
-        Some((number, "Draw the title screen".to_owned()))
-    )]);
+    assert_eq!(
+        notices.iter().map(|n| (n.kind, n.work_item.clone())).collect::<Vec<_>>(),
+        [(NoticeKind::WorkItem, Some((number, "Draw the title screen".to_owned())))]
+    );
     assert!(inbox::notices(&pool, jonah.id, 10).await.unwrap().is_empty(), "not the one who added it");
     assert!(inbox::notices(&pool, asker.id, 10).await.unwrap().is_empty(), "not someone who's only asked");
 
@@ -124,25 +124,32 @@ async fn unread_channels_show_until_read_unless_turned_down(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     boards::request(&pool, board, jonah.id).await.unwrap();
     boards::accept(&pool, board, maya.id, jonah.id).await.unwrap();
-    let general = channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Text).unwrap();
+    let general =
+        channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Text).unwrap();
 
     channels::send(&pool, general.id, jonah.id, "one", &[]).await.unwrap().unwrap();
     channels::send(&pool, general.id, jonah.id, "two", &[]).await.unwrap().unwrap();
     let busy = inbox::busy_channels(&pool, maya.id).await.unwrap();
     assert_eq!(busy.iter().map(|c| (c.channel_id, c.unread)).collect::<Vec<_>>(), [(general.id, 2)]);
+    assert_eq!(inbox::busy_count(&pool, maya.id).await.unwrap(), 1);
     assert!(inbox::busy_channels(&pool, jonah.id).await.unwrap().is_empty(), "their own messages don't count");
+    assert_eq!(inbox::busy_count(&pool, jonah.id).await.unwrap(), 0);
 
     channels::mark_read(&pool, general.id, maya.id).await.unwrap();
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
+    assert_eq!(inbox::busy_count(&pool, maya.id).await.unwrap(), 0);
 
     // Only mentions, or nothing, from the board or the channel: not shown.
     channels::send(&pool, general.id, jonah.id, "three", &[]).await.unwrap().unwrap();
     notify::set_board(&pool, board, maya.id, NotifyLevel::Mentions).await.unwrap();
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
+    assert_eq!(inbox::busy_count(&pool, maya.id).await.unwrap(), 0);
     assert!(notify::set_channel(&pool, Some(board), general.id, maya.id, Some(NotifyLevel::All)).await.unwrap());
     assert_eq!(inbox::busy_channels(&pool, maya.id).await.unwrap().len(), 1);
+    assert_eq!(inbox::busy_count(&pool, maya.id).await.unwrap(), 1);
     assert!(notify::set_channel(&pool, Some(board), general.id, maya.id, Some(NotifyLevel::Nothing)).await.unwrap());
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
+    assert_eq!(inbox::busy_count(&pool, maya.id).await.unwrap(), 0);
 }
 
 #[sqlx::test]

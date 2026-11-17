@@ -16,7 +16,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgExecutor, PgPool, types::Uuid};
 
-use super::{Affects, boards::lock_board, trash::trash_ops};
+use super::{Affects, boards::lock_board};
 use models::{
     order::insert_before,
     space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility},
@@ -199,48 +199,6 @@ pub async fn set_public(db: &PgPool, board: Uuid, id: Uuid, public: bool) -> sql
     .await
 }
 
-/// Makes a shared space private to `by`, who must have created it (and
-/// unpublishes it, if it's a public wiki), or shares one that's private to
-/// them with the board. False if there's no such space of theirs out of the
-/// trash, or it's that way already.
-pub async fn set_private(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, private: bool) -> sqlx::Result<bool> {
-    let result = if private {
-        let result = sqlx::query!(
-            "UPDATE spaces SET private_to = $3, is_public = false, members_only = false
-             WHERE board_id = $1 AND id = $2 AND created_by = $3 AND private_to IS NULL AND trashed_at IS NULL",
-            board,
-            id,
-            by,
-        )
-        .execute(db)
-        .await?;
-        if result.rows_affected() == 0 {
-            return Ok(false);
-        }
-        // Nobody else's inbox goes on naming its work items.
-        sqlx::query!(
-            "DELETE FROM notifications n USING work_items w
-             WHERE n.work_item_id = w.id AND w.space_id = $1 AND n.user_id <> $2",
-            id,
-            by,
-        )
-        .execute(db)
-        .await?;
-        result
-    } else {
-        sqlx::query!(
-            "UPDATE spaces SET private_to = NULL
-             WHERE board_id = $1 AND id = $2 AND private_to = $3 AND trashed_at IS NULL",
-            board,
-            id,
-            by,
-        )
-        .execute(db)
-        .await?
-    };
-    Ok(result.rows_affected() == 1)
-}
-
 /// Makes a space private to `by`, members only (`members`, which callers
 /// make sure include `by`), the board's, or public. Clears what the new
 /// level doesn't have: a list, `private_to`, `is_public`; and inbox notices
@@ -265,9 +223,9 @@ pub async fn set_visibility(db: &PgPool, board: Uuid, id: Uuid, to: &Visibility,
         members_only,
         public,
     )
-    .execute(&mut *tx)
+    .any(&mut *tx)
     .await?;
-    if updated.rows_affected() == 0 {
+    if !updated {
         return Ok(false);
     }
     let members: &[Uuid] = match to {
@@ -419,16 +377,39 @@ pub async fn place(db: &PgPool, board: Uuid, id: Uuid, before: Option<Uuid>) -> 
     Ok(true)
 }
 
-trash_ops! { "spaces", "id": Uuid;
-    /// Moves a space, and everything in it, to the trash. False if there's
-    /// no such space, or it's there already.
-    trash => pub trash;
-    /// Takes a space out of the trash, with everything in it. False if
-    /// there's no such space there.
-    restore => pub restore;
-    /// Deletes a space for good, with everything in it. Only from the
-    /// trash: false if there's no such space there.
-    delete => pub delete;
+/// Moves a space, and everything in it, to the trash. False if there's no
+/// such space, or it's there already.
+pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces SET trashed_at = now(), trashed_by = $3
+         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
+        board,
+        id,
+        by,
+    )
+    .one(db)
+    .await
+}
+
+/// Takes a space out of the trash, with everything in it. False if there's
+/// no such space there.
+pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces SET trashed_at = NULL, trashed_by = NULL
+         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
+        board,
+        id,
+    )
+    .one(db)
+    .await
+}
+
+/// Deletes a space for good, with everything in it. Only from the trash:
+/// false if there's no such space there.
+pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!("DELETE FROM spaces WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL", board, id)
+        .one(db)
+        .await
 }
 
 /// The spaces in the board's trash `viewer` can see, most recently trashed

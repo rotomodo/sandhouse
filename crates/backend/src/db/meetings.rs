@@ -133,9 +133,9 @@ pub async fn update(db: &PgPool, board: Uuid, meeting: Uuid, input: &MeetingInpu
         input.repeat_until,
         input.channel_id,
     )
-    .execute(&mut *tx)
+    .any(&mut *tx)
     .await?;
-    if updated.rows_affected() == 0 {
+    if !updated {
         return Ok(None);
     }
     forget_lost_times(&mut tx, meeting).await?;
@@ -198,9 +198,9 @@ pub async fn stop_after(db: &PgPool, board: Uuid, meeting: Uuid, last: DateTime<
         meeting,
         last,
     )
-    .execute(&mut *tx)
+    .any(&mut *tx)
     .await?;
-    if stopped.rows_affected() == 0 {
+    if !stopped {
         return Ok(false);
     }
     forget_lost_times(&mut tx, meeting).await?;

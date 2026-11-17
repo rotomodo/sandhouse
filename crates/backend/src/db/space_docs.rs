@@ -27,7 +27,7 @@ use models::{
 use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
-use super::Affects;
+use super::{Affects, decode};
 
 /// How many edits a document's log runs to past its snapshot before `fold`
 /// puts them in it.
@@ -40,13 +40,8 @@ const VERSION_WINDOW_MINUTES: i32 = 10;
 /// How many versions a document's history keeps.
 const MAX_VERSIONS: i64 = 200;
 
-/// A stored document that doesn't read back, which shouldn't happen.
-fn corrupt(err: impl ToString) -> sqlx::Error {
-    sqlx::Error::Decode(err.to_string().into())
-}
-
 fn kind_named(name: &str) -> sqlx::Result<&'static dyn Kind> {
-    space_doc::kind(name).ok_or_else(|| corrupt(format!("no kind of space document called {name}")))
+    space_doc::kind(name).ok_or_else(|| decode(format!("no kind of space document called {name}")))
 }
 
 /// The board document `id` is on, if there's one.
@@ -86,10 +81,10 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i6
 }
 
 /// A snapshot with `edits` (those after it, in order) taken in.
-fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
-    let doc = space_doc::load(snapshot).map_err(corrupt)?;
+pub(super) fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
+    let doc = space_doc::load(snapshot).map_err(decode)?;
     if !edits.is_empty() {
-        doc.import_batch(edits).map_err(corrupt)?;
+        doc.import_batch(edits).map_err(decode)?;
     }
     Ok(doc)
 }
@@ -157,8 +152,8 @@ pub async fn create(
     by: Uuid,
 ) -> sqlx::Result<()> {
     let doc = space_doc::new_doc();
-    space_doc::check_value(kind.shape(), value).map_err(corrupt)?;
-    space_doc::write(&doc, kind.shape(), value).map_err(corrupt)?;
+    space_doc::check_value(kind.shape(), value).map_err(decode)?;
+    space_doc::write(&doc, kind.shape(), value).map_err(decode)?;
     create_from(tx, place, id, kind, &doc, by).await
 }
 
@@ -172,7 +167,7 @@ pub async fn create_from(
     doc: &LoroDoc,
     by: Uuid,
 ) -> sqlx::Result<()> {
-    let snapshot = doc.export(ExportMode::Snapshot).map_err(corrupt)?;
+    let snapshot = doc.export(ExportMode::Snapshot).map_err(decode)?;
     let value = space_doc::read(doc);
     // Last among what's beside it, of any kind.
     sqlx::query!(
@@ -228,7 +223,7 @@ async fn extend_version(
     title: &str,
     by: Uuid,
 ) -> sqlx::Result<bool> {
-    Ok(sqlx::query!(
+    sqlx::query!(
         "UPDATE space_doc_versions v SET version = $2, title = $3, updated_at = clock_timestamp()
          WHERE v.id = (SELECT id FROM space_doc_versions WHERE doc_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)
            AND v.edited_by = $4 AND v.updated_at > now() - make_interval(mins => $5)",
@@ -238,10 +233,8 @@ async fn extend_version(
         by,
         VERSION_WINDOW_MINUTES,
     )
-    .execute(&mut **tx)
-    .await?
-    .rows_affected()
-        == 1)
+    .one(&mut **tx)
+    .await
 }
 
 /// `record_version`'s second half: a new version (dropping the oldest past
@@ -293,7 +286,7 @@ pub(crate) async fn save_as(
     if open.doc.oplog_vv() == open.opened_at {
         return Ok(());
     }
-    let edit = open.doc.export(ExportMode::updates(&open.opened_at)).map_err(corrupt)?;
+    let edit = open.doc.export(ExportMode::updates(&open.opened_at)).map_err(decode)?;
     open.head += 1;
     let value = space_doc::read(&open.doc);
     let kind = open.kind;
@@ -326,10 +319,8 @@ pub(crate) async fn save_as(
         apart,
         VERSION_WINDOW_MINUTES,
     )
-    .execute(&mut **tx)
-    .await?
-    .rows_affected()
-        == 1;
+    .one(&mut **tx)
+    .await?;
     open.opened_at = open.doc.oplog_vv();
     if kind.record() {
         mirror(tx, open.id, kind, &value).await?;
@@ -658,7 +649,7 @@ pub async fn fold(db: &PgPool) -> sqlx::Result<usize> {
             continue;
         };
         if open.head > open.folded {
-            let snapshot = open.doc.export(ExportMode::Snapshot).map_err(corrupt)?;
+            let snapshot = open.doc.export(ExportMode::Snapshot).map_err(decode)?;
             sqlx::query!("UPDATE space_docs SET snapshot = $2, folded = $3 WHERE id = $1", row.id, snapshot, open.head)
                 .execute(&mut *tx)
                 .await?;
@@ -912,7 +903,7 @@ pub async fn bring_back(tx: &mut Transaction<'_, Postgres>, kept: &Kept, by: Uui
         Some(mut open) => {
             match value {
                 Ok(value) if open.kind.name() == kind.name() => {
-                    space_doc::write(&open.doc, kind.shape(), &value).map_err(corrupt)?;
+                    space_doc::write(&open.doc, kind.shape(), &value).map_err(decode)?;
                     save(tx, &mut open, by).await?;
                 }
                 Ok(_) => tracing::warn!(doc = %kept.id, "a snapshot's document is of another kind now; content left"),
@@ -973,10 +964,12 @@ pub struct Listing {
 
 /// The documents of `kind` in `space`, but those in the trash, oldest
 /// first, each with its JSON (for thumbnails). Empty if the space isn't
-/// one of the board's.
+/// one of the board's. One statement, each snapshot with its edits.
 pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> sqlx::Result<Vec<Listing>> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.parent_id, d.snapshot, d.folded, d.updated_at,
+        r#"SELECT d.id, d.space_id, d.parent_id, d.snapshot, d.updated_at,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!",
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM space_docs d
            LEFT JOIN users u ON u.id = d.updated_by
@@ -988,20 +981,18 @@ pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> 
     )
     .fetch_all(db)
     .await?;
-    let mut conn = db.acquire().await?;
-    let mut listed = Vec::with_capacity(rows.len());
-    for row in rows {
-        let doc = load(&mut conn, row.id, &row.snapshot, row.folded).await?;
-        listed.push(Listing {
-            id: row.id,
-            space: row.space_id,
-            parent: row.parent_id,
-            value: space_doc::read(&doc),
-            updated_at: row.updated_at,
-            updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-        });
-    }
-    Ok(listed)
+    rows.into_iter()
+        .map(|row| {
+            Ok(Listing {
+                id: row.id,
+                space: row.space_id,
+                parent: row.parent_id,
+                value: space_doc::read(&assemble(&row.snapshot, &row.edits)?),
+                updated_at: row.updated_at,
+                updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+            })
+        })
+        .collect()
 }
 
 pub use models::space_doc::Version;
@@ -1057,12 +1048,20 @@ pub async fn at_version(
     )
     .fetch_all(db)
     .await?;
-    let row = sqlx::query!("SELECT snapshot, folded FROM space_docs WHERE id = $1", id).fetch_one(db).await?;
-    let mut conn = db.acquire().await?;
-    let doc = load(&mut conn, id, &row.snapshot, row.folded).await?;
+    // One statement, so the snapshot and its edits are of one moment.
+    let row = sqlx::query!(
+        r#"SELECT d.snapshot,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!"
+           FROM space_docs d WHERE d.id = $1"#,
+        id,
+    )
+    .fetch_one(db)
+    .await?;
+    let doc = assemble(&row.snapshot, &row.edits)?;
     let read_at = |mark: &str| -> sqlx::Result<Value> {
-        let frontiers = space_doc::parse_version(mark).map_err(corrupt)?;
-        let then = doc.fork_at(&frontiers).map_err(corrupt)?;
+        let frontiers = space_doc::parse_version(mark).map_err(decode)?;
+        let then = doc.fork_at(&frontiers).map_err(decode)?;
         Ok(space_doc::read(&then))
     };
     let value = read_at(&marks[0])?;

@@ -15,7 +15,10 @@
 
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
-use super::work_items::{self, Opened, body, open_live, put};
+use super::{
+    decode,
+    work_items::{self, Opened, body, open_live, put},
+};
 use models::{
     order::insert_before,
     work_item::{
@@ -51,7 +54,7 @@ pub async fn checklists(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<V
     let Some(value) = super::space_docs::value_of(db, id).await? else {
         return Ok(Vec::new());
     };
-    let body: WorkItemBody = serde_json::from_value(value).map_err(|err| sqlx::Error::Decode(err.into()))?;
+    let body: WorkItemBody = serde_json::from_value(value).map_err(decode)?;
     Ok(body.checklists())
 }
 

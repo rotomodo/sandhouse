@@ -38,7 +38,9 @@ async fn only_its_members_find_a_private_channel(pool: PgPool) {
     // Only its members hear about its messages, or see them in the inbox.
     let state = state(&pool);
     assert!(
-        gateway::allowed(&state, jonah.id, vec![Topic::Channel(leads.id)], &Default::default()).await.contains(&Topic::Channel(leads.id))
+        gateway::allowed(&state, jonah.id, vec![Topic::Channel(leads.id)], &Default::default())
+            .await
+            .contains(&Topic::Channel(leads.id))
     );
     assert!(gateway::allowed(&state, priya.id, vec![Topic::Channel(leads.id)], &Default::default()).await.is_empty());
     channels::send(&pool, leads.id, maya.id, "plan", &[]).await.unwrap().unwrap();
@@ -60,6 +62,27 @@ async fn only_its_members_find_a_private_channel(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn members_keep_the_order_they_were_added_in(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let priya = user(&pool, "priya").await;
+    let ines = user(&pool, "ines").await;
+    let omar = user(&pool, "omar").await;
+    let board = board_with(&pool, maya.id, &[jonah.id, priya.id, ines.id, omar.id]).await;
+
+    // Not sorted by id or name: the order they were given in, repeats once.
+    let chat = channels::create_members_only(&pool, board, "", maya.id, &[priya.id, omar.id, jonah.id, priya.id], true)
+        .await
+        .unwrap();
+    assert_eq!(chat.members, Some(vec![maya.id, priya.id, omar.id, jonah.id]));
+
+    // Those added later come after.
+    assert!(channels::add_to_chat(&pool, board, chat.id, &[ines.id, jonah.id]).await.unwrap());
+    let found = channels::find(&pool, board, chat.id).await.unwrap().unwrap();
+    assert_eq!(found.members, Some(vec![maya.id, priya.id, omar.id, jonah.id, ines.id]));
+}
+
+#[sqlx::test]
 async fn a_named_chat_stands_apart_and_can_be_renamed(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
@@ -67,7 +90,8 @@ async fn a_named_chat_stands_apart_and_can_be_renamed(pool: PgPool) {
     let name_of = |id| (id == jonah.id).then(|| "jonah".to_owned());
 
     let plain = channels::create_members_only(&pool, board, "", maya.id, &[jonah.id], true).await.unwrap();
-    let named = channels::create_members_only(&pool, board, "Launch planning", maya.id, &[jonah.id], true).await.unwrap();
+    let named =
+        channels::create_members_only(&pool, board, "Launch planning", maya.id, &[jonah.id], true).await.unwrap();
     assert_eq!(named.title(Some(maya.id), name_of), "Launch planning");
     // The same people's unnamed chat is still the one found again.
     assert_eq!(channels::chat_among(&pool, board, &[jonah.id, maya.id]).await.unwrap(), Some(plain.id));

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use super::Affects;
 use models::{
@@ -72,7 +72,7 @@ pub async fn find_any(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Channel>> {
 
 /// The channel, if it's on `board`, whoever may see it: callers check
 /// (`visible`).
-pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Channel>> {
+pub async fn find(db: impl PgExecutor<'_>, board: Uuid, id: Uuid) -> sqlx::Result<Option<Channel>> {
     sqlx::query_as!(
         Channel,
         r#"SELECT c.id, c.board_id, c.kind AS "kind: ChannelKind", c.name,
@@ -139,28 +139,27 @@ pub async fn create_members_only(
     .await?;
     sqlx::query!("INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)", id, by).execute(&mut *tx).await?;
     add_in(&mut tx, board, id, members).await?;
+    let made = find(&mut *tx, board, id).await?.ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
-    Ok(find(db, board, id).await?.expect("just made"))
+    Ok(made)
 }
 
 /// Adds `members` (those on the board) to a members-only channel, after
-/// the others.
+/// the others, in their order: each is added a microsecond after the one
+/// before it.
 async fn add_in(tx: &mut sqlx::PgConnection, board: Uuid, channel: Uuid, members: &[Uuid]) -> sqlx::Result<()> {
-    // One at a time, so they keep their order.
-    for (n, member) in members.iter().enumerate() {
-        sqlx::query!(
-            "INSERT INTO channel_members (channel_id, user_id, added_at)
-             SELECT $1, m.user_id, now() + make_interval(secs => $4)
-             FROM board_members m WHERE m.board_id = $2 AND m.user_id = $3 AND m.joined_at IS NOT NULL
-             ON CONFLICT DO NOTHING",
-            channel,
-            board,
-            member,
-            (n + 1) as f64 / 1_000_000.0,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
+    sqlx::query!(
+        "INSERT INTO channel_members (channel_id, user_id, added_at)
+         SELECT $1, m.user_id, now() + make_interval(secs => (list.n / 1000000.0)::float8)
+         FROM unnest($3::uuid[]) WITH ORDINALITY AS list (id, n)
+         JOIN board_members m ON m.board_id = $2 AND m.user_id = list.id AND m.joined_at IS NOT NULL
+         ON CONFLICT DO NOTHING",
+        channel,
+        board,
+        members,
+    )
+    .execute(tx)
+    .await?;
     Ok(())
 }
 
@@ -283,15 +282,14 @@ pub async fn add_to_chat(db: &PgPool, board: Uuid, channel: Uuid, members: &[Uui
 /// Names a chat `name` (already validated); empty goes back to who's in
 /// it. False if it isn't a chat on `board`.
 pub async fn rename_chat(db: &PgPool, board: Uuid, channel: Uuid, name: &str) -> sqlx::Result<bool> {
-    let renamed = sqlx::query!(
+    sqlx::query!(
         "UPDATE board_channels SET name = $3 WHERE board_id = $1 AND id = $2 AND is_chat",
         board,
         channel,
         name,
     )
-    .execute(db)
-    .await?;
-    Ok(renamed.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Takes `user` off a members-only channel or chat; a chat nobody's left
@@ -305,10 +303,8 @@ pub async fn leave(db: &PgPool, board: Uuid, channel: Uuid, user: Uuid) -> sqlx:
         channel,
         user,
     )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
+    .one(&mut *tx)
+    .await?;
     sqlx::query!(
         "DELETE FROM board_channels c
          WHERE c.id = $1 AND c.is_chat AND NOT EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id)",

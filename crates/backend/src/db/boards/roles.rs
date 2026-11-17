@@ -160,11 +160,11 @@ pub async fn update_custom_role(
         input.description,
         &input.permissions.to_slugs(),
     )
-    .execute(db)
+    .one(db)
     .await;
     match result {
-        Ok(done) if done.rows_affected() == 1 => Ok(RoleWrite::Done(id)),
-        Ok(_) => Ok(RoleWrite::NotFound),
+        Ok(true) => Ok(RoleWrite::Done(id)),
+        Ok(false) => Ok(RoleWrite::NotFound),
         Err(sqlx::Error::Database(err)) if err.is_unique_violation() => Ok(RoleWrite::NameTaken),
         Err(err) => Err(err),
     }
