@@ -84,12 +84,15 @@ fn DeckView(deck: Deck) -> Element {
     // Its title and description as others change them, unless they're
     // being edited here.
     use_effect(use_reactive!(|deck| {
-        let untouched = (title.peek().clone(), description.peek().clone()) == *saved.peek();
-        let theirs = (deck.title.clone(), deck.description.clone());
-        if untouched && *saved.peek() != theirs {
-            title.set(theirs.0.clone());
-            description.set(theirs.1.clone());
-            saved.set(theirs);
+        let (untouched, theirs_differ) = {
+            let saved = saved.peek();
+            let untouched = *title.peek() == saved.0 && *description.peek() == saved.1;
+            (untouched, saved.0 != deck.title || saved.1 != deck.description)
+        };
+        if untouched && theirs_differ {
+            title.set(deck.title.clone());
+            description.set(deck.description.clone());
+            saved.set((deck.title.clone(), deck.description.clone()));
         }
     }));
 
@@ -107,12 +110,16 @@ fn DeckView(deck: Deck) -> Element {
 
     // The title and description save when you leave them, if changed.
     let save = move || {
-        let (new_title, new_description) = (title().trim().to_owned(), description().trim().to_owned());
-        if (new_title.clone(), new_description.clone()) == saved() {
+        let (new_title, new_description) = (title.read().trim().to_owned(), description.read().trim().to_owned());
+        let unchanged = {
+            let saved = saved.read();
+            saved.0 == new_title && saved.1 == new_description
+        };
+        if unchanged {
             return;
         }
         if new_title.is_empty() {
-            title.set(saved().0);
+            title.set(saved.read().0.clone());
             return;
         }
         let written = docs.change::<DeckFile, _>(board, id, |file| {
@@ -147,7 +154,7 @@ fn DeckView(deck: Deck) -> Element {
     };
 
     rsx! {
-        document::Title { "{saved().0} · {board_name} · SandHouse" }
+        document::Title { "{saved.read().0} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
                 span { class: "st-head-meta",
@@ -199,13 +206,13 @@ fn DeckView(deck: Deck) -> Element {
                         class: "wk-icon-button st-wide",
                         r#type: "button",
                         title: "Move to trash",
-                        "aria-label": "Move {saved().0} to the trash",
+                        "aria-label": "Move {saved.read().0} to the trash",
                         onclick: move |_| confirming.set(true),
                         Icon { paths: icon::TRASH, size: 16 }
                     }
                 }
             },
-            DeckCrumbs { deck: Deck { title: saved().0, ..deck.clone() } }
+            DeckCrumbs { space: deck.space_id, deck: deck.id, title: saved.read().0.clone() }
         }
         div { class: "bw-scroll",
             if trashed {

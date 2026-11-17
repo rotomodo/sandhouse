@@ -20,9 +20,10 @@ use super::{
 use models::work_item::{Cycle, CycleInput, CycleStatus, WorkItem, WorkItemChange};
 use crate::{
     components::{
-        Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownSeparator, ErrorLine, PopoverDialog,
+        ConfirmAction, Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownSeparator, ErrorLine,
+        PopoverDialog,
         icon::{self, Icon},
-        popover,
+        popover, use_mutation,
     },
     error_text,
 };
@@ -107,9 +108,7 @@ pub(super) fn CycleMenu() -> Element {
                 span { class: "wi-cycle-filter-text", "{name}" }
                 span { class: "wi-cycle-arrow", Icon { paths: icon::CHEVRON_DOWN, size: 12 } }
             },
-            DropdownItem { selected: shown == CycleFilter::All, onclick: move |_| filter.set(CycleFilter::All),
-                span { class: "dropdown-item-text", "All items" }
-            }
+            DropdownItem { label: "All items", selected: shown == CycleFilter::All, onclick: move |_| filter.set(CycleFilter::All) }
             if !cycles.is_empty() {
                 DropdownLabel { "Cycles" }
             }
@@ -129,14 +128,13 @@ pub(super) fn CycleMenu() -> Element {
                 }
             }
             DropdownSeparator {}
-            DropdownItem { selected: shown == CycleFilter::NoCycle, onclick: move |_| filter.set(CycleFilter::NoCycle),
-                span { class: "dropdown-item-text", "Not in a cycle" }
-            }
+            DropdownItem { label: "Not in a cycle", selected: shown == CycleFilter::NoCycle, onclick: move |_| filter.set(CycleFilter::NoCycle) }
             if ctx.can_edit {
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| popover::show(DIALOG),
-                    Icon { paths: icon::GEAR, size: 16 }
-                    span { class: "dropdown-item-text", if cycles.is_empty() { "Add a cycle…" } else { "Manage cycles…" } }
+                DropdownAction {
+                    icon: icon::GEAR,
+                    label: if cycles.is_empty() { "Add a cycle…" } else { "Manage cycles…" },
+                    onclick: move |_| popover::show(DIALOG),
                 }
             }
         }
@@ -316,9 +314,7 @@ fn CyclesDialog() -> Element {
 #[component]
 fn CycleRow(cycle: Cycle, counts: (usize, usize), today: NaiveDate, on_edit: EventHandler<()>) -> Element {
     let ctx = use_items();
-    let mut asking = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let deleting = use_mutation();
     let (all, closed) = counts;
     let id = cycle.id;
     let status = cycle.status(today);
@@ -335,37 +331,24 @@ fn CycleRow(cycle: Cycle, counts: (usize, usize), today: NaiveDate, on_edit: Eve
                 span { "{closed} of {all} done" }
             }
             div { class: "wi-cycles-actions",
-                if asking() {
-                    span { class: "wk-confirm", "Delete “{cycle.name}”? Its items stay, in no cycle." }
-                    button {
-                        class: "button button-danger button-small",
-                        r#type: "button",
-                        disabled: busy(),
-                        onclick: move |_| {
-                            busy.set(true);
-                            spawn(async move {
-                                if let Err(err) = ctx.delete_cycle(id).await {
-                                    error.set(Some(err));
-                                    asking.set(false);
-                                }
-                                busy.set(false);
-                            });
-                        },
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| asking.set(false), "Cancel" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_edit.call(()),
-                        Icon { paths: icon::PENCIL, size: 14 }
-                        "Edit"
-                    }
-                    button { class: "button button-ghost button-small wi-delete", r#type: "button", onclick: move |_| asking.set(true),
-                        Icon { paths: icon::TRASH, size: 14 }
-                        "Delete"
-                    }
+                ConfirmAction {
+                    mutation: deleting,
+                    prompt: format!("Delete “{}”? Its items stay, in no cycle.", cycle.name),
+                    label: "Delete",
+                    busy_label: "Deleting…",
+                    trigger_class: "button button-ghost button-small wi-delete",
+                    before: rsx! {
+                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_edit.call(()),
+                            Icon { paths: icon::PENCIL, size: 14 }
+                            "Edit"
+                        }
+                    },
+                    on_confirm: move |()| deleting.run(ctx.delete_cycle(id), |()| {}),
+                    Icon { paths: icon::TRASH, size: 14 }
+                    "Delete"
                 }
             }
-            ErrorLine { error: error(), class: "wi-quick-error" }
+            ErrorLine { error: deleting.error(), class: "wi-quick-error" }
         }
     }
 }
@@ -377,27 +360,15 @@ fn CycleForm(id: Option<Uuid>, draft: Draft, on_done: EventHandler<()>) -> Eleme
     let ctx = use_items();
     let mut form = use_signal(|| draft.clone());
     let save_label = if id.is_some() { "Save" } else { "Add cycle" };
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
-        if busy() {
-            return;
-        }
         let input = match form.read().input() {
             Ok(input) => input,
-            Err(err) => return error.set(Some(err)),
+            Err(err) => return saving.fail(err),
         };
-        busy.set(true);
-        spawn(async move {
-            let saved = ctx.save_cycle(id, input).await;
-            busy.set(false);
-            match saved {
-                Ok(()) => on_done.call(()),
-                Err(err) => error.set(Some(err)),
-            }
-        });
+        saving.run(ctx.save_cycle(id, input), move |()| on_done.call(()));
     };
 
     rsx! {
@@ -434,14 +405,14 @@ fn CycleForm(id: Option<Uuid>, draft: Draft, on_done: EventHandler<()>) -> Eleme
                 }
             }
             div { class: "wi-cycle-form-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                    if busy() { "Saving…" } else { "{save_label}" }
+                button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(),
+                    if saving.busy() { "Saving…" } else { "{save_label}" }
                 }
                 if id.is_some() {
                     button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
                 }
             }
-            ErrorLine { error: error(), class: "wi-quick-error" }
+            ErrorLine { error: saving.error(), class: "wi-quick-error" }
         }
     }
 }

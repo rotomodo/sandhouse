@@ -2,7 +2,7 @@
 //!
 //! - `/boards/<id>/s/<space>` (`DiagramSpace`, here): the space's diagrams,
 //!   each as a card with a thumbnail of it, and the editor's ⋯ menu
-//!   (`DiagramMenu`) on hovering or right-clicking it.
+//!   (`DocMenu`) on hovering or right-clicking it.
 //! - `/boards/<id>/diagrams/<diagram>` (`DiagramPage`, here): one, in the
 //!   editor (`editor/`), which keeps it on the device as it goes
 //!   (`device_docs`) and takes in what others draw at the same time.
@@ -14,20 +14,20 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader,
-    folders::{self, FolderBar, MoveTo},
+    doc_space::{
+        DocCard, DocMenu, DocPageMissing, DocTitle, DocTrashed, ErrorBanner, NewButton, SpaceHead, back_to_space,
+        create_doc, rename_doc, use_space_docs,
+    },
+    folders::FolderBar,
     page::SpaceCrumb,
     pages_space::when_edited,
-    space::SpaceIcon,
-    space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation, NotHere,
-        SaveStatusBadge, TitleField, ago, download,
-        icon::{self, Icon},
-        open_menu, use_mutation,
+        DropdownAction, EmptyState, ErrorLine, Loading, Mutation, SaveStatusBadge, TitleField, ago, download, icon,
+        use_mutation,
     },
     device_docs::{DeviceDocs, DocHere, SaveLine, use_device_doc, use_device_docs, use_doc_meta},
     keyed,
@@ -48,6 +48,9 @@ pub(crate) use canvas::DiagramThumb;
 use editor::DiagramEditor;
 pub(crate) use editor::{DiagramCanvas, DiagramState, use_diagram_state};
 
+/// What a diagram's ⋯ says it holds.
+const MENU_LABEL: &str = "Rename, duplicate and more";
+
 /// `/boards/<id>/s/<space>` for a diagram space: its diagrams, in
 /// `folder` if one's open.
 #[component]
@@ -58,45 +61,28 @@ pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
     // Adding one; also what goes wrong in the ⋯ menus.
     let adding = use_mutation();
     let can_edit = ctx.can_in(space_id, Permission::Edit);
-    let board_name = ctx.board.read().name.clone();
-
     // As they are on this device.
     let docs = use_device_docs();
-    let listed = docs.listed(board);
-    let mut diagrams: Vec<DocMeta> = docs
-        .metas(board)
-        .into_iter()
-        .filter(|meta| meta.space == space_id && meta.kind == DIAGRAM.name() && meta.trashed_at.is_none())
-        .collect();
-    diagrams.sort_by_key(|meta| meta.position);
-    let any = !diagrams.is_empty();
-    diagrams.retain(|meta| meta.parent == folder);
+    let diagrams = use_space_docs(space_id, &DIAGRAM, folder);
 
-    let add = move || {
-        let made = serde_json::to_value(DiagramFile { title: "Untitled diagram".into(), ..DiagramFile::default() })
-            .map_err(|err| err.to_string())
-            .and_then(|value| docs.create(board, space_id, folder, &DIAGRAM, &value));
-        match made {
+    let add = move |_: MouseEvent| {
+        let file = DiagramFile { title: "Untitled diagram".into(), ..DiagramFile::default() };
+        match create_doc(docs, board, space_id, folder, &DIAGRAM, &file) {
             Ok(diagram) => {
                 navigator().push(Route::DiagramPage { id: board, diagram });
             }
             Err(err) => adding.fail(format!("Couldn't add a diagram: {err}")),
         }
     };
-    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
 
-    let body = if !listed {
+    let body = if !diagrams.listed {
         rsx! { Loading {} }
-    } else if !any && bare {
+    } else if diagrams.empty {
         rsx! {
             EmptyState { icon: icon::DIAGRAM, title: "No diagrams yet",
                 action: rsx! {
                     if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button",
-                            onclick: move |_| add(),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "New diagram"
-                        }
+                        NewButton { label: "New diagram", onclick: add }
                     }
                 },
                 "Draw flowcharts, system maps, org charts and sketches together: drop in boxes, "
@@ -107,7 +93,7 @@ pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
         rsx! {
             FolderBar { space: space.clone(), folder, onerror: move |err| adding.fail(err) }
             div { class: "dg-cards",
-                for diagram in diagrams {
+                for diagram in diagrams.here {
                     DiagramCard { key: "{diagram.id}", diagram, errors: adding, on_change: move |_| docs.refresh(board) }
                 }
             }
@@ -115,20 +101,12 @@ pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
     };
 
     rsx! {
-        document::Title { "{space.title} · {board_name} · SandHouse" }
-        PaneHeader {
+        SpaceHead { space: space.clone(), errors: adding,
             actions: rsx! {
-                SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button",
-                        onclick: move |_| add(),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New diagram"
-                    }
+                    NewButton { label: "New diagram", onclick: add }
                 }
             },
-            SpaceIcon { kind: space.kind, emoji: space.emoji.clone(), size: 16 }
-            span { "{space.title}" }
         }
         div { class: "bw-scroll",
             ErrorLine { error: adding.error(), class: "feed-note feed-error" }
@@ -137,10 +115,10 @@ pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
     }
 }
 
-/// A diagram in the space's list, with its ⋯ (`DiagramMenu`) in the
-/// corner on hovering it, and on right-clicking it. Renaming it there turns
-/// its title into a box to type in; trashing it reloads the list
-/// (`on_change`). What goes wrong goes to `errors`.
+/// A diagram in the space's list, with its ⋯ (`DocMenu`) in the corner on
+/// hovering it, and on right-clicking it. Renaming it there turns its title
+/// into a box to type in; trashing it reloads the list (`on_change`). What
+/// goes wrong goes to `errors`.
 #[component]
 fn DiagramCard(diagram: DocMeta, errors: Mutation, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
@@ -153,154 +131,57 @@ fn DiagramCard(diagram: DocMeta, errors: Mutation, on_change: EventHandler<()>) 
     let title = diagram.title.clone();
     let edited = when_edited(&ago(diagram.updated_at));
     let by = diagram.updated_by.and_then(|user| ctx.member_name(user));
-    let inside = rsx! {
-        div { class: "dg-card-thumb",
-            if let Some(file) = file {
-                DiagramThumb { doc: file.doc }
-            }
-        }
-        div { class: "dg-card-text",
-            if renaming() {
-                TitleField {
-                    title: title.clone(),
-                    label: "Diagram title",
-                    max: MAX_TITLE,
-                    on_done: move |next: Option<String>| {
-                        renaming.set(false);
-                        if let Some(next) = next {
-                            save_title(docs, board, id, next, errors);
-                        }
-                    },
-                }
-            } else {
-                span { class: "dg-card-title", "{title}" }
-            }
-            span { class: "dg-card-meta",
-                "Edited {edited}"
-                if let Some(by) = by { " by {by}" }
-            }
-        }
-    };
     rsx! {
-        div {
-            class: "item-card",
-            oncontextmenu: move |event| {
-                event.prevent_default();
-                open_menu(&menu_id("card", id));
+        DocCard {
+            doc: id,
+            route: Route::DiagramPage { id: board, diagram: id },
+            class: "card dg-card",
+            renaming: renaming(),
+            inside: rsx! {
+                div { class: "dg-card-thumb",
+                    if let Some(file) = file {
+                        DiagramThumb { doc: file.doc }
+                    }
+                }
+                div { class: "dg-card-text",
+                    if renaming() {
+                        TitleField {
+                            title: title.clone(),
+                            label: "Diagram title",
+                            max: MAX_TITLE,
+                            on_done: move |next: Option<String>| {
+                                renaming.set(false);
+                                if let Some(next) = next {
+                                    rename_doc(docs, board, id, next, errors);
+                                }
+                            },
+                        }
+                    } else {
+                        span { class: "dg-card-title", "{title}" }
+                    }
+                    span { class: "dg-card-meta",
+                        "Edited {edited}"
+                        if let Some(by) = by { " by {by}" }
+                    }
+                }
             },
-            if renaming() {
-                div { class: "card dg-card", {inside} }
-            } else {
-                Link { class: "card dg-card", to: Route::DiagramPage { id: board, diagram: id }, {inside} }
-            }
-            span { class: "page-actions item-card-actions",
-                DiagramMenu {
-                    board,
-                    diagram: id,
+            menu: rsx! {
+                DocMenu {
+                    doc: id,
                     space: diagram.space,
                     parent: diagram.parent,
-                    title,
+                    title: title.clone(),
+                    route: Route::DiagramPage { id: board, diagram: id },
                     place: "card",
+                    label: MENU_LABEL,
+                    on_duplicated: move |copy| {
+                        navigator().push(Route::DiagramPage { id: board, diagram: copy });
+                    },
                     menu: errors,
                     on_rename: move |_| renaming.set(true),
                     on_trashed: move |_| on_change.call(()),
                 }
-            }
-        }
-    }
-}
-
-/// Which `DiagramMenu` is whose: `place` tells the editor's from a card's.
-fn menu_id(place: &str, diagram: Uuid) -> String {
-    format!("diagram-{place}-{diagram}")
-}
-
-/// A diagram's ⋯: rename, duplicate, download, copy link, move to the
-/// trash. The same in the editor's header and on its card in the space's
-/// list. Renaming is up to where it is (`on_rename`, then `TitleField`), as
-/// is what follows trashing or moving it (`on_trashed`); duplicating opens
-/// the copy.
-/// Calls run on `menu`, and fail into its error. Download only where the
-/// editor's canvas is on screen (`download`), as it saves what's drawn there.
-#[component]
-fn DiagramMenu(
-    board: Uuid,
-    diagram: Uuid,
-    space: Uuid,
-    /// The folder it's in, for moving it from a card.
-    #[props(default)]
-    parent: Option<Uuid>,
-    title: String,
-    place: &'static str,
-    #[props(default)] trashed: bool,
-    #[props(default)] download: bool,
-    menu: Mutation,
-    on_rename: EventHandler<()>,
-    on_trashed: EventHandler<()>,
-) -> Element {
-    let ctx = use_board();
-    let docs = use_device_docs();
-    let can_edit = ctx.can_in(space, Permission::Edit) && !trashed && ctx.space(space).is_some();
-    let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
-
-    let on_duplicate = move |_| {
-        menu.run_as("duplicate it", docs.duplicate(board, diagram, None), move |copy| {
-            navigator().push(Route::DiagramPage { id: board, diagram: copy });
-        });
-    };
-    let on_trash = move |_| {
-        docs.trash(board, diagram, true);
-        on_trashed.call(());
-    };
-    rsx! {
-        Dropdown {
-            id: menu_id(place, diagram),
-            class: "page-action",
-            label: format!("Rename, duplicate and more: {title}"),
-            align_end: true,
-            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-            // Not in its own header, where it's open already. Trashing
-            // brings its own line.
-            if place != "head" {
-                DropdownNewTab { to: Route::DiagramPage { id: board, diagram } }
-                if can_edit || download {
-                    DropdownSeparator {}
-                }
-            }
-            if can_edit {
-                DropdownAction { onclick: move |_| on_rename.call(()),
-                    Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Rename" }
-                }
-                DropdownAction { onclick: on_duplicate,
-                    Icon { paths: icon::COPY, size: 16 }
-                    span { class: "dropdown-item-text", "Duplicate" }
-                }
-            }
-            if download {
-                DropdownAction { onclick: { let title = title.clone(); move |_| export(docs, board, diagram, &title, Export::Png, menu) },
-                    Icon { paths: icon::DOWNLOAD, size: 16 }
-                    span { class: "dropdown-item-text", "Download as PNG" }
-                }
-                DropdownAction { onclick: { let title = title.clone(); move |_| export(docs, board, diagram, &title, Export::Svg, menu) },
-                    Icon { paths: icon::DOWNLOAD, size: 16 }
-                    span { class: "dropdown-item-text", "Download as SVG" }
-                }
-                DropdownAction { onclick: { let title = title.clone(); move |_| export(docs, board, diagram, &title, Export::Drawio, menu) },
-                    Icon { paths: icon::DOWNLOAD, size: 16 }
-                    span { class: "dropdown-item-text", "Download for draw.io" }
-                }
-            }
-            if can_edit && place == "card" {
-                MoveTo { space, doc: diagram, parent, on_moved: move |_| on_trashed.call(()) }
-            }
-            if can_delete {
-                DropdownSeparator {}
-                DropdownAction { danger: true, onclick: on_trash,
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Move to trash" }
-                }
-            }
+            },
         }
     }
 }
@@ -335,13 +216,6 @@ fn export(docs: DeviceDocs, board: Uuid, diagram: Uuid, title: &str, format: Exp
     });
 }
 
-/// Gives a diagram a new title, failing into `menu`'s error.
-fn save_title(docs: DeviceDocs, board: Uuid, diagram: Uuid, next: String, menu: Mutation) {
-    if let Err(err) = docs.change::<DiagramFile, _>(board, diagram, |file| file.title = next) {
-        menu.fail(format!("Couldn't rename it: {err}"));
-    }
-}
-
 /// `/boards/<id>/diagrams/<diagram>`: a diagram, to draw on.
 #[component]
 pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
@@ -350,96 +224,73 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let docs = use_device_docs();
     let here = use_doc_meta(id, diagram);
     let status = use_signal(SaveLine::default);
-    // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
-    // the banner.
+    // The ⋯ menu's duplicate, and the rest; they fail into the banner.
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
 
     let found = match here {
-        DocHere::Waiting => {
-            return rsx! {
-                PaneHeader { span { "Diagram" } }
-                div { class: "bw-scroll", Loading {} }
-            };
-        }
         DocHere::Here(found) if found.kind == DIAGRAM.name() => found,
-        DocHere::Here(_) | DocHere::Gone => {
-            return rsx! {
-                PaneHeader { span { "Diagram" } }
-                div { class: "bw-scroll",
-                    NotHere { icon: icon::DIAGRAM, noun: "diagram", back: Route::BoardPage { id },
-                        hint: "It may have been deleted, or moved somewhere you can't see."
-                    }
-                }
-            };
+        here => {
+            let gone = !matches!(here, DocHere::Waiting);
+            return rsx! { DocPageMissing { heading: "Diagram", noun: "diagram", icon: icon::DIAGRAM, gone } };
         }
     };
-    let trashed = found.trashed_at.is_some();
-    let space_live = ctx.space(found.space).is_some();
-    let can_edit = ctx.can_in(found.space, Permission::Edit) && !trashed && space_live;
+    let can_edit = ctx.can_change(&found);
     let can_delete = ctx.can_in(found.space, Permission::Delete);
     let title = found.title.clone();
     let space_id = found.space;
+    // Downloads save what's drawn on the canvas, so only here.
+    let downloads = rsx! {
+        for to in Export::ALL {
+            DropdownAction {
+                key: "{to.extension()}",
+                icon: icon::DOWNLOAD,
+                label: to.label(),
+                onclick: {
+                    let title = title.clone();
+                    move |_| export(docs, id, diagram, &title, to, menu)
+                },
+            }
+        }
+    };
 
-    let on_restore = move |_| docs.trash(id, diagram, false);
     rsx! {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
                 SaveStatusBadge { line: status(), class: "dg-status" }
-                DiagramMenu {
-                    board: id,
-                    diagram,
+                DocMenu {
+                    doc: diagram,
                     space: space_id,
                     title: title.clone(),
+                    route: Route::DiagramPage { id, diagram },
                     place: "head",
-                    trashed,
-                    download: true,
+                    trashed: found.trashed_at.is_some(),
+                    label: MENU_LABEL,
+                    on_duplicated: move |copy| {
+                        navigator().push(Route::DiagramPage { id, diagram: copy });
+                    },
+                    extra: downloads,
                     menu,
                     on_rename: move |_| renaming.set(true),
-                    on_trashed: move |_| {
-                        let to = match ctx.space(space_id) {
-                            Some(space) => super::space::space_route(&space),
-                            None => Route::BoardPage { id },
-                        };
-                        navigator().push(to);
-                    },
+                    on_trashed: move |_| back_to_space(ctx, space_id),
                 }
             },
             SpaceCrumb { space: space_id }
             span { class: "wk-crumb-sep", "/" }
-            if renaming() {
-                TitleField {
-                    title: title.clone(),
-                    label: "Diagram title",
-                    max: MAX_TITLE,
-                    on_done: move |next: Option<String>| {
-                        renaming.set(false);
-                        if let Some(next) = next {
-                            save_title(docs, id, diagram, next, menu);
-                        }
-                    },
-                }
-            } else if can_edit {
-                button { class: "dg-title", r#type: "button", title: "Rename", onclick: move |_| renaming.set(true), "{title}" }
-            } else {
-                span { class: "dg-title", "{title}" }
+            DocTitle {
+                title: title.clone(),
+                label: "Diagram title",
+                max: MAX_TITLE,
+                can_edit,
+                renaming,
+                on_rename: move |next| rename_doc(docs, id, diagram, next, menu),
             }
         }
-        if trashed {
-            div { class: "dg-banner",
-                span { "This diagram is in the trash. Put it back to change it." }
-                if can_delete {
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: on_restore, "Put it back" }
-                }
-            }
+        if let Some(at) = found.trashed_at {
+            DocTrashed { board: id, doc: diagram, at, can_delete, noun: "diagram", delete_prompt: "Delete it for good?" }
         }
-        if let Some(err) = menu.error() {
-            div { class: "dg-banner dg-banner-error", role: "alert",
-                span { "{err}" }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| menu.clear(), "Dismiss" }
-            }
-        }
+        ErrorBanner { mutation: menu }
         // Keyed by whether it can be changed too, so the editor starts over
         // once it's out of the trash.
         {keyed(rsx! { DiagramEditor { key: "{diagram}-{can_edit}", board: id, diagram, can_edit, status_out: status } })}
@@ -455,11 +306,23 @@ enum Export {
 }
 
 impl Export {
+    /// In the order the ⋯ offers them.
+    const ALL: [Export; 3] = [Export::Png, Export::Svg, Export::Drawio];
+
     fn extension(self) -> &'static str {
         match self {
             Export::Png => "png",
             Export::Svg => "svg",
             Export::Drawio => "drawio",
+        }
+    }
+
+    /// Its line in the ⋯.
+    fn label(self) -> &'static str {
+        match self {
+            Export::Png => "Download as PNG",
+            Export::Svg => "Download as SVG",
+            Export::Drawio => "Download for draw.io",
         }
     }
 }

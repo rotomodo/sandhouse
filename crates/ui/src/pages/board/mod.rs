@@ -64,6 +64,7 @@ mod channel_to_item;
 mod ctx;
 mod diagram;
 mod dnd;
+mod doc_space;
 mod folders;
 mod history;
 mod item_comments;

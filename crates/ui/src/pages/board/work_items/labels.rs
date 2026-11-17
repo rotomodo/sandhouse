@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{ItemsCtx, use_items};
 use crate::{
     components::{
-        Dropdown, DropdownAction, DropdownLabel, DropdownToggle, ErrorLine, PopoverDialog,
+        ConfirmAction, Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownToggle, ErrorLine, PopoverDialog,
         icon::{self, Icon},
         use_mutation,
     },
@@ -177,20 +177,20 @@ pub(in crate::pages::board) fn LabelSelect(
                 DropdownToggle {
                     key: "{found_label.id}",
                     on: value.contains(&found_label.id),
+                    label: "{found_label.name}",
                     onclick: {
                         let id = found_label.id;
                         move |_| toggle(id)
                     },
                     span { class: "wi-label-dot wi-label-{found_label.color.slug()}", "aria-hidden": "true" }
-                    span { class: "dropdown-item-text", "{found_label.name}" }
                 }
             }
             if !typed.is_empty() && !exact {
-                DropdownToggle { on: false, onclick: move |_| create(()),
-                    Icon { paths: icon::PLUS, size: 16 }
-                    span { class: "dropdown-item-text",
-                        if adding.busy() { "Adding…" } else { "Add “{typed}”" }
-                    }
+                DropdownToggle {
+                    on: false,
+                    icon: icon::PLUS,
+                    label: if adding.busy() { "Adding…".to_owned() } else { format!("Add “{typed}”") },
+                    onclick: move |_| create(()),
                 }
             }
             ErrorLine { error: adding.error(), class: "wi-quick-error wi-labels-error" }
@@ -294,9 +294,9 @@ fn LabelRow(label: Label, uses: usize) -> Element {
     let ctx = use_items();
     let id = label.id;
     let mut name = use_signal(|| label.name.clone());
-    let mut asking = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    // Deleting it; saving a change fails into its error too.
+    let deleting = use_mutation();
+    let mut error = deleting.error;
     let color = label.color;
     let saved_name = label.name.clone();
 
@@ -318,18 +318,16 @@ fn LabelRow(label: Label, uses: usize) -> Element {
                 label: format!("Color of “{}”: {}", label.name, color.label()),
                 trigger: rsx! { span { class: "wi-label-dot wi-label-{color.slug()}" } },
                 for choice in LabelColor::ALL {
-                    crate::components::DropdownItem {
+                    DropdownItem {
                         key: "{choice.slug()}",
                         selected: choice == color,
-                        onclick: {
-                            move |_| {
-                                if choice != color {
-                                    save(LabelInput { name: name.peek().clone(), color: choice });
-                                }
+                        label: choice.label(),
+                        onclick: move |_| {
+                            if choice != color {
+                                save(LabelInput { name: name.peek().clone(), color: choice });
                             }
                         },
                         span { class: "wi-label-dot wi-label-{choice.slug()}", "aria-hidden": "true" }
-                        span { class: "dropdown-item-text", "{choice.label()}" }
                     }
                 }
             }
@@ -358,35 +356,17 @@ fn LabelRow(label: Label, uses: usize) -> Element {
                 },
             }
             span { class: "wi-labels-uses", if uses == 1 { "1 item" } else { "{uses} items" } }
-            if asking() {
-                button {
-                    class: "button button-danger button-small",
-                    r#type: "button",
-                    disabled: busy(),
-                    onclick: move |_| {
-                        busy.set(true);
-                        spawn(async move {
-                            if let Err(err) = ctx.delete_label(id).await {
-                                error.set(Some(err));
-                                asking.set(false);
-                            }
-                            busy.set(false);
-                        });
-                    },
-                    if busy() { "Deleting…" } else { "Delete" }
-                }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| asking.set(false), "Cancel" }
-            } else {
-                button {
-                    class: "wi-icon-button wi-delete",
-                    r#type: "button",
-                    title: "Delete “{label.name}”",
-                    "aria-label": "Delete “{label.name}”",
-                    onclick: move |_| asking.set(true),
-                    Icon { paths: icon::TRASH, size: 14 }
-                }
+            ConfirmAction {
+                mutation: deleting,
+                label: "Delete",
+                busy_label: "Deleting…",
+                trigger_class: "wi-icon-button wi-delete",
+                title: format!("Delete “{}”", label.name),
+                aria_label: format!("Delete “{}”", label.name),
+                on_confirm: move |()| deleting.run(ctx.delete_label(id), |()| {}),
+                Icon { paths: icon::TRASH, size: 14 }
             }
-            ErrorLine { error: error(), class: "wi-quick-error" }
+            ErrorLine { error: deleting.error(), class: "wi-quick-error" }
         }
     }
 }

@@ -7,13 +7,16 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    super::{folders::MoveTo, use_board},
+    super::{
+        doc_space::{DocMenu, doc_menu_id},
+        use_board,
+    },
     capitalized, plural,
 };
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, ErrorLine, Mutation,
+        DropdownAction, ErrorLine, Mutation,
         icon::{self, Icon},
         open_menu,
         popover::{self, PopoverDialog},
@@ -46,10 +49,9 @@ pub(super) enum Thing {
 }
 
 impl Thing {
-    fn menu_id(self) -> String {
+    fn id(self) -> Uuid {
         match self {
-            Thing::Deck(id) => format!("st-deck-menu-{id}"),
-            Thing::Quiz { id, .. } => format!("st-quiz-menu-{id}"),
+            Thing::Deck(id) | Thing::Quiz { id, .. } => id,
         }
     }
 
@@ -69,9 +71,12 @@ impl Thing {
     }
 }
 
+/// Where a deck's or quiz's ⋯ is: on its card or row.
+const MENU_PLACE: &str = "card";
+
 /// Opens `thing`'s ⋯, for a right-click anywhere on its card or row.
 pub(super) fn open_study_menu(thing: Thing) {
-    open_menu(&thing.menu_id());
+    open_menu(&doc_menu_id(MENU_PLACE, thing.id()));
 }
 
 /// What's being copied, and what it's called, for the copy dialog.
@@ -87,10 +92,10 @@ pub(super) fn start_copy(mut copying: Signal<Option<Copying>>, thing: Thing, tit
     popover::show(COPY_DIALOG);
 }
 
-/// A deck's or quiz's ⋯. Renaming is up to where it is (`on_rename`, then
-/// `TitleField`), as is copying (`on_copy`, then `start_copy`) and what
-/// follows trashing or moving it (`on_trashed`). Calls run on `menu`, and
-/// fail into its error.
+/// A deck's or quiz's ⋯ (`DocMenu`), with Copy to another deck. Renaming
+/// is up to where it is (`on_rename`, then `TitleField`), as is copying
+/// (`on_copy`, then `start_copy`) and what follows trashing or moving it
+/// (`on_trashed`). Calls run on `menu`, and fail into its error.
 #[component]
 pub(super) fn StudyMenu(
     thing: Thing,
@@ -105,52 +110,27 @@ pub(super) fn StudyMenu(
     on_trashed: EventHandler<()>,
 ) -> Element {
     let ctx = use_board();
-    let board = ctx.id();
-    let docs = use_device_docs();
-    let can_edit = ctx.can_in(space, Permission::Edit);
-    let can_delete = ctx.can_in(space, Permission::Delete);
-    if !can_edit && !can_delete {
+    if !ctx.can_in(space, Permission::Edit) && !ctx.can_in(space, Permission::Delete) {
         return rsx! {};
     }
-    let trashed = move |()| on_trashed.call(());
-    let on_trash = move |_| {
-        let id = match thing {
-            Thing::Deck(id) => id,
-            Thing::Quiz { id, .. } => id,
-        };
-        docs.trash(board, id, true);
-        trashed(());
-    };
     rsx! {
-        Dropdown {
-            id: thing.menu_id(),
-            class: "page-action",
-            label: format!("Rename, copy and more: {title}"),
-            align_end: true,
-            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
-            DropdownNewTab { to: thing.route(board) }
-            DropdownSeparator {}
-            if can_edit {
-                DropdownAction { onclick: move |_| on_rename.call(()),
-                    Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Rename" }
-                }
-            }
+        DocMenu {
+            doc: thing.id(),
+            space,
+            parent,
+            title,
+            route: thing.route(ctx.id()),
+            place: MENU_PLACE,
+            label: "Rename, copy and more",
+            // A quiz stays on its deck.
+            movable: matches!(thing, Thing::Deck(_)),
             // Anyone who can see it can copy it, to a deck they can change.
-            DropdownAction { onclick: move |_| on_copy.call(()),
-                Icon { paths: icon::COPY, size: 16 }
-                span { class: "dropdown-item-text", "Copy to another deck" }
-            }
-            if let (Thing::Deck(deck), true) = (thing, can_edit) {
-                MoveTo { space, doc: deck, parent, on_moved: trashed }
-            }
-            if can_delete {
-                DropdownSeparator {}
-                DropdownAction { danger: true, onclick: on_trash,
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Move to trash" }
-                }
-            }
+            extra: rsx! {
+                DropdownAction { icon: icon::COPY, label: "Copy to another deck", onclick: move |_| on_copy.call(()) }
+            },
+            menu,
+            on_rename,
+            on_trashed,
         }
     }
 }

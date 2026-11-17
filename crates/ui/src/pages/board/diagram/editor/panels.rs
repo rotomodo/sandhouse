@@ -5,7 +5,10 @@ use dioxus::prelude::*;
 
 use super::{Ed, Overlay, Tool, focus_canvas, keys::LINES};
 use crate::{
-    components::icon::{self, Icon},
+    components::{
+        IconButton,
+        icon::{self, Icon},
+    },
     pages::board::diagram::canvas::{FILLS, STROKES, ShapeOutline},
 };
 use models::diagram::{Align, Edge, Head, LineWidth, Routing, Shape, ShapeKind, TextSize, VAlign};
@@ -328,13 +331,11 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
                 div { class: "dg-heads",
                     span { "Start" }
                     HeadPicker { ed, end: false, now: edge.start_head }
-                    button {
+                    IconButton {
                         class: "dg-icon-button dg-heads-swap",
-                        r#type: "button",
-                        title: "Swap ends",
-                        "aria-label": "Swap ends",
+                        label: "Swap ends",
+                        icon: icon::SWAP,
                         onclick: move |_| ed.restyle(|_| {}, |e| std::mem::swap(&mut e.start_head, &mut e.end_head)),
-                        Icon { paths: icon::SWAP, size: 16 }
                     }
                     span { "End" }
                     HeadPicker { ed, end: true, now: edge.end_head }
@@ -454,10 +455,7 @@ fn SelectionActions(ed: Ed) -> Element {
                 onclick: move |_| ed.reorder(false),
                 Icon { paths: icon::TO_BACK, size: 16 }
             }
-            button { class: "dg-icon-button", r#type: "button", title: "Turn a quarter", "aria-label": "Turn a quarter",
-                onclick: move |_| ed.rotate_quarter(),
-                Icon { paths: icon::RESTORE, size: 16 }
-            }
+            IconButton { class: "dg-icon-button", label: "Turn a quarter", icon: icon::RESTORE, onclick: move |_| ed.rotate_quarter() }
             button {
                 class: if locked_now { "dg-icon-button dg-icon-on" } else { "dg-icon-button" },
                 r#type: "button",

@@ -145,10 +145,9 @@ pub(in crate::pages::board) fn StateSelect(
                 span { class: "wi-pill-text", "{value.label()}" }
             },
             for state in WorkItemState::ALL {
-                DropdownItem { key: "{state.slug()}", selected: state == value,
+                DropdownItem { key: "{state.slug()}", selected: state == value, label: "{state.label()}",
                     onclick: move |_| if state != value { onchange.call(state) },
                     StateIcon { state }
-                    span { class: "dropdown-item-text", "{state.label()}" }
                 }
             }
         }
@@ -174,10 +173,9 @@ pub(in crate::pages::board) fn PrioritySelect(
                 span { class: "wi-pill-text wi-pill-text-priority", "{value.label()}" }
             },
             for priority in Priority::ALL {
-                DropdownItem { key: "{priority.slug()}", selected: priority == value,
+                DropdownItem { key: "{priority.slug()}", selected: priority == value, label: "{priority.label()}",
                     onclick: move |_| if priority != value { onchange.call(priority) },
                     PriorityIcon { priority }
-                    span { class: "dropdown-item-text", "{priority.label()}" }
                 }
             }
         }
@@ -212,22 +210,17 @@ pub(in crate::pages::board) fn AssigneeSelect(
                 }
                 span { class: "wi-pill-text", "{name}" }
             },
-            DropdownItem { selected: current.is_none(),
-                onclick: move |_| if current.is_some() { onchange.call(None) },
-                Icon { paths: icon::PERSON, size: 16 }
-                span { class: "dropdown-item-text", "No one" }
-            }
+            DropdownItem { icon: icon::PERSON, label: "No one", selected: current.is_none(), onclick: move |_| if current.is_some() { onchange.call(None) } }
             if !choices.is_empty() {
                 DropdownLabel { "Members" }
             }
             for user in choices {
-                DropdownItem { key: "{user.id}", selected: current == Some(user.id),
+                DropdownItem { key: "{user.id}", selected: current == Some(user.id), label: "{user.display_name()}",
                     onclick: {
                         let user = user.clone();
                         move |_| if current != Some(user.id) { onchange.call(Some(user.clone())) }
                     },
                     Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 20 }
-                    span { class: "dropdown-item-text", "{user.display_name()}" }
                 }
             }
         }
@@ -278,11 +271,7 @@ pub(in crate::pages::board) fn CycleSelect(
                 Icon { paths: icon::FLIP, size: 14 }
                 span { class: "wi-pill-text", "{name}" }
             },
-            DropdownItem { selected: value.is_none(),
-                onclick: move |_| if value.is_some() { onchange.call(None) },
-                Icon { paths: icon::FLIP, size: 16 }
-                span { class: "dropdown-item-text", "No cycle" }
-            }
+            DropdownItem { icon: icon::FLIP, label: "No cycle", selected: value.is_none(), onclick: move |_| if value.is_some() { onchange.call(None) } }
             for (heading, group) in [("Current and upcoming", open), ("Completed", completed)] {
                 if !group.is_empty() {
                     DropdownLabel { key: "{heading}", "{heading}" }

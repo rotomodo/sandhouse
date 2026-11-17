@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    super::{PaneHeader, pages_space::when_edited, use_board},
+    super::{PaneHeader, doc_space::rename_doc, pages_space::when_edited, use_board},
     DeckCrumbs, DeckMissing, capitalized,
     menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
     plural, quiz_summary, use_deck,
@@ -140,7 +140,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                     }
                 }
             },
-            DeckCrumbs { deck: deck.clone(), here: Some("Quizzes".to_owned()) }
+            DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some("Quizzes".to_owned()) }
         }
         div { class: "bw-scroll",
             div { class: "st-page st-quizzes",
@@ -341,9 +341,8 @@ pub(super) fn QuizRow(
     let title = quiz.title.clone();
     let rename = move |next: Option<String>| {
         renaming.set(false);
-        let Some(next) = next else { return };
-        if let Err(err) = docs.change::<QuizInput, _>(board, id, |quiz| quiz.title = next) {
-            menu.fail(format!("Couldn't rename it: {err}"));
+        if let Some(next) = next {
+            rename_doc(docs, board, id, next, menu);
         }
     };
     let about = rsx! {

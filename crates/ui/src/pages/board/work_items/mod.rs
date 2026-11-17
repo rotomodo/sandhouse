@@ -57,7 +57,7 @@ use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        EmptyState, LoadError, Loading,
+        EmptyState, IconButton, LoadError, Loading,
         icon::{self, Icon},
         open_menu, use_shortcuts,
     },
@@ -465,10 +465,7 @@ fn ItemsView(
         if let Some(err) = error() {
             div { class: "wi-error", role: "alert",
                 span { "Couldn't save that: {err}" }
-                button { class: "wi-icon-button", r#type: "button", title: "Dismiss", "aria-label": "Dismiss",
-                    onclick: move |_| error.set(None),
-                    Icon { paths: icon::CLOSE, size: 14 }
-                }
+                IconButton { class: "wi-icon-button", label: "Dismiss", icon: icon::CLOSE, size: 14, onclick: move |_| error.set(None) }
             }
         }
         if all.is_empty() && !(ctx.started)() {

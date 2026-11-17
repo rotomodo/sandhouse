@@ -8,8 +8,9 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::{
+    cache::loaded,
     components::{
-        ErrorLine, LoadError, Loading,
+        ErrorLine, IconButton,
         icon::{self, Icon},
         share::copy_text,
         use_mutation,
@@ -53,15 +54,14 @@ pub(super) fn RefsDialog(board: Uuid, space: Uuid, can_edit: bool, on_close: Eve
         });
     };
 
-    let list = match &*library.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open the library", err } },
-        Some(Ok(refs)) if refs.is_empty() => rsx! {
+    let list = match loaded(library, "open the library") {
+        Err(shown) => shown,
+        Ok(refs) if refs.is_empty() => rsx! {
             p { class: "lx-note", "Nothing in the library yet. Find a paper above, or paste BibTeX." }
         },
-        Some(Ok(refs)) => rsx! {
+        Ok(refs) => rsx! {
             ul { class: "lx-refs",
-                for reference in refs.clone() {
+                for reference in refs {
                     RefRow { key: "{reference.id}", board, space, reference, can_edit, on_removed: move |_| library.restart() }
                 }
             }
@@ -83,10 +83,7 @@ pub(super) fn RefsDialog(board: Uuid, space: Uuid, can_edit: bool, on_close: Eve
                 },
                 div { class: "lx-modal-head",
                     h2 { id: "lx-refs-title", "References" }
-                    button { class: "lx-icon-button", r#type: "button", title: "Close", "aria-label": "Close",
-                        onclick: move |_| on_close.call(()),
-                        Icon { paths: icon::CLOSE, size: 18 }
-                    }
+                    IconButton { class: "lx-icon-button", label: "Close", icon: icon::CLOSE, size: 18, onclick: move |_| on_close.call(()) }
                 }
                 p { class: "lx-note",
                     "Shared by every document in this space: cite one with "
@@ -189,18 +186,17 @@ fn RefRow(board: Uuid, space: Uuid, reference: LatexRef, can_edit: bool, on_remo
                 }
                 ErrorLine { error: removing.error(), class: "form-error" }
             }
-            button {
+            IconButton {
                 class: "lx-icon-button",
-                r#type: "button",
-                title: "Copy {cite}",
-                "aria-label": "Copy {cite}",
+                label: format!("Copy {cite}"),
+                icon: if copied() { icon::CHECK } else { icon::COPY },
+                size: 14,
                 onclick: move |_| {
                     let cite = cite.clone();
                     spawn(async move {
                         copied.set(copy_text(&cite).await);
                     });
                 },
-                Icon { paths: if copied() { icon::CHECK } else { icon::COPY }, size: 14 }
             }
             if can_edit {
                 button {

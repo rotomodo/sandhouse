@@ -80,7 +80,7 @@ fn EditorPage(deck: Deck, quiz: Option<Quiz>) -> Element {
     };
     rsx! {
         document::Title { "{here} · {board_name} · SandHouse" }
-        PaneHeader { DeckCrumbs { deck: deck.clone(), here: Some(here.clone()), via } }
+        PaneHeader { DeckCrumbs { space: deck.space_id, deck: deck.id, title: deck.title.clone(), here: Some(here.clone()), via } }
         div { class: "bw-scroll",
             div { class: "st-page st-quiz-editor-page",
                 if can_edit {
