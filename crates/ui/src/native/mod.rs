@@ -61,12 +61,12 @@
 
 use std::sync::{LazyLock, Mutex};
 
+use dioxus::fullstack::http::StatusCode;
 use dioxus::fullstack::{
     HeaderMap, HeaderValue,
     http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE},
     reqwest::{self, multipart, redirect},
 };
-use dioxus::fullstack::http::StatusCode;
 use dioxus::prelude::*;
 
 #[cfg(feature = "desktop")]
@@ -80,25 +80,23 @@ use crate::{Route, components::Mutation};
 pub mod agents;
 #[cfg(target_os = "ios")]
 pub mod apple;
-#[cfg(all(feature = "desktop", target_os = "linux"))]
-pub mod chrome;
 #[cfg(any(feature = "desktop", target_os = "ios"))]
 pub mod browser_sign_in;
-pub mod download;
-pub mod links;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+pub mod chrome;
 #[cfg(target_os = "ios")]
 pub mod device;
+pub mod download;
+mod gate;
 #[cfg(target_os = "ios")]
 pub mod haptics;
-#[cfg(target_os = "ios")]
-pub mod keyboard;
-#[cfg(target_os = "ios")]
-mod web_auth;
-mod gate;
-pub mod page_files;
 #[cfg(feature = "desktop")]
 pub mod instance;
+#[cfg(target_os = "ios")]
+pub mod keyboard;
+pub mod links;
 pub mod notify;
+pub mod page_files;
 #[cfg(any(target_os = "ios", all(feature = "desktop", target_os = "macos")))]
 pub mod share;
 #[cfg(feature = "desktop")]
@@ -106,6 +104,8 @@ pub mod tabs;
 pub mod to_top;
 #[cfg(feature = "desktop")]
 mod update;
+#[cfg(target_os = "ios")]
+mod web_auth;
 #[cfg(feature = "desktop")]
 pub mod webview;
 #[cfg(feature = "desktop")]
@@ -161,6 +161,16 @@ fn cookie_header(token: &str) -> Result<HeaderValue, impl std::error::Error> {
     HeaderValue::from_str(&format!("{SESSION_COOKIE}={token}"))
 }
 
+/// `request` with the session's cookie, if signed in, as the server
+/// functions' requests have it (`use_session`).
+fn signed_in(request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    let token = TOKEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    match token {
+        Some(token) => request.header(COOKIE, format!("{SESSION_COOKIE}={token}")),
+        None => request,
+    }
+}
+
 /// Bumped when the session changes. `ui::Session` keys everything on it, so
 /// the shell and every page load again as the new user, as they would after
 /// the browser's redirect.
@@ -195,7 +205,11 @@ pub fn use_form_submit(action: &'static str, sending: Mutation) -> impl FnMut(Fo
 /// (`google`, `apple`): post `fields`, then go where the server says. An
 /// error when there was nowhere to go: the server couldn't be reached, or
 /// answered with an error of its own.
-async fn post_and_follow(action: &str, fields: Vec<(String, FormValue)>, mut epoch: Signal<u64>) -> Result<(), HttpError> {
+async fn post_and_follow(
+    action: &str,
+    fields: Vec<(String, FormValue)>,
+    mut epoch: Signal<u64>,
+) -> Result<(), HttpError> {
     let outcome = submit_form(action, fields).await?;
     if outcome.session_changed {
         // Nothing kept for whoever was signed in stays on the device.
@@ -243,15 +257,11 @@ fn unreachable() -> HttpError {
 }
 
 /// Matches reqwest's own, but never follows redirects: those are app pages.
-static FORM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder().redirect(redirect::Policy::none()).build().expect("reqwest client")
-});
+static FORM_CLIENT: LazyLock<reqwest::Client> =
+    LazyLock::new(|| reqwest::Client::builder().redirect(redirect::Policy::none()).build().expect("reqwest client"));
 
 async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Result<Outcome, HttpError> {
-    let mut request = FORM_CLIENT.post(format!("{}{action}", server_url()));
-    if let Some(token) = TOKEN.lock().unwrap().clone() {
-        request = request.header(COOKIE, format!("{SESSION_COOKIE}={token}"));
-    }
+    let mut request = signed_in(FORM_CLIENT.post(format!("{}{action}", server_url())));
 
     let has_file = fields.iter().any(|(_, value)| matches!(value, FormValue::File(Some(_))));
     request = if has_file {
@@ -366,11 +376,7 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 /// GETs `path` (`/api/...`) from the server, signed in: for the page's
 /// images (`fetch`) and for downloads (`download`).
 async fn get(path: &str) -> reqwest::Result<reqwest::Response> {
-    let mut request = CLIENT.get(format!("{}{path}", server_url()));
-    if let Some(token) = TOKEN.lock().unwrap().clone() {
-        request = request.header(COOKIE, format!("{SESSION_COOKIE}={token}"));
-    }
-    request.send().await
+    signed_in(CLIENT.get(format!("{}{path}", server_url()))).send().await
 }
 
 type ProxyResponse = platform::wry::http::Response<Vec<u8>>;
@@ -440,8 +446,8 @@ async fn fetch(path: &str) -> ProxyResponse {
             content_type.clone().unwrap_or_else(|| "application/octet-stream".to_owned()),
             body.clone(),
         );
-        // Off the UI's thread.
-        std::thread::spawn(move || crate::device_docs::keep_file(board, &path, &content_type, &body));
+        // Off the UI's thread, on tokio's pool rather than a thread each.
+        drop(tokio::task::spawn_blocking(move || crate::device_docs::keep_file(board, &path, &content_type, &body)));
     }
     let mut builder = platform::wry::http::Response::builder().status(code);
     if let Some(content_type) = content_type {
@@ -552,10 +558,7 @@ mod tests {
 
     #[test]
     fn reads_the_session_cookie() {
-        assert_eq!(
-            session_from_set_cookie("ant_session=abc; Path=/; HttpOnly; SameSite=Lax"),
-            Some("abc".to_owned())
-        );
+        assert_eq!(session_from_set_cookie("ant_session=abc; Path=/; HttpOnly; SameSite=Lax"), Some("abc".to_owned()));
         assert_eq!(session_from_set_cookie("ant_session=; Path=/; Max-Age=0"), Some(String::new()));
         assert_eq!(session_from_set_cookie("ant_oidc=xyz; Path=/api/auth/google"), None);
         assert_eq!(session_from_set_cookie("ant_session_old=abc"), None);
