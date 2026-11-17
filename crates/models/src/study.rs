@@ -120,32 +120,25 @@ impl CardInput {
     }
 
     /// The text trimmed, and drawings with nothing in them dropped.
-    pub fn trimmed(self) -> Self {
-        let drawn = |doc: Option<DiagramDoc>| doc.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty());
-        CardInput {
-            front: self.front.trim().to_owned(),
-            back: self.back.trim().to_owned(),
-            front_diagram: drawn(self.front_diagram),
-            back_diagram: drawn(self.back_diagram),
-        }
+    pub fn trimmed(mut self) -> Self {
+        trim_in_place(&mut self.front);
+        trim_in_place(&mut self.back);
+        self.front_diagram = drawn(self.front_diagram);
+        self.back_diagram = drawn(self.back_diagram);
+        self
     }
 
     /// Checks a trimmed card: each side needs text or a drawing, and
     /// neither can be too big. Both sides run it.
     pub fn validate(&self) -> Result<(), Invalid> {
-        let front = !self.front.is_empty() || self.front_diagram.is_some();
-        let back = !self.back.is_empty() || self.back_diagram.is_some();
-        if !front || !back {
-            return Err("a card needs something on the front and the back".into());
-        }
-        check_lengths(&self.front, &self.back)?;
-        for doc in [&self.front_diagram, &self.back_diagram].into_iter().flatten() {
-            if doc.shapes.len() > MAX_CARD_SHAPES {
-                return Err(Invalid(format!("a card's drawing holds at most {MAX_CARD_SHAPES} shapes")));
-            }
-            doc.validate()?;
-        }
-        Ok(())
+        check_sides(&self.front, &self.back, self.front_diagram.as_ref(), self.back_diagram.as_ref())
+    }
+
+    /// `trimmed`, then `validate`: what to save, or why not.
+    pub fn clean(self) -> Result<Self, Invalid> {
+        let this = self.trimmed();
+        this.validate()?;
+        Ok(this)
     }
 
     pub fn into_card(self, id: String, progress: Option<CardProgress>) -> Card {
@@ -304,6 +297,31 @@ pub struct CardFile {
     pub back_diagram: Option<DiagramDoc>,
 }
 
+/// A drawing, if there's anything in it.
+fn drawn(doc: Option<DiagramDoc>) -> Option<DiagramDoc> {
+    doc.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty())
+}
+
+/// `CardInput::validate`, for a card's sides wherever they're kept.
+fn check_sides(
+    front: &str,
+    back: &str,
+    front_diagram: Option<&DiagramDoc>,
+    back_diagram: Option<&DiagramDoc>,
+) -> Result<(), Invalid> {
+    if (front.is_empty() && front_diagram.is_none()) || (back.is_empty() && back_diagram.is_none()) {
+        return Err("a card needs something on the front and the back".into());
+    }
+    check_lengths(front, back)?;
+    for doc in [front_diagram, back_diagram].into_iter().flatten() {
+        if doc.shapes.len() > MAX_CARD_SHAPES {
+            return Err(Invalid(format!("a card's drawing holds at most {MAX_CARD_SHAPES} shapes")));
+        }
+        doc.validate()?;
+    }
+    Ok(())
+}
+
 impl DeckFile {
     /// Adds copies of `from`'s cards that this deck doesn't have already
     /// (the same front, back and drawings) to its end, in order, each with
@@ -311,8 +329,7 @@ impl DeckFile {
     pub fn copy_cards(&mut self, from: &DeckFile) -> usize {
         let mut copied = 0;
         for card in &from.cards {
-            let input = card.input();
-            if !self.cards.iter().any(|there| there.input() == input) {
+            if !self.cards.iter().any(|there| there.same_sides(card)) {
                 self.cards.push(CardFile { id: super::space_doc::new_id(), ..card.clone() });
                 copied += 1;
             }
@@ -331,16 +348,23 @@ impl CardFile {
         }
     }
 
-    /// As `CardInput::trimmed`: the text trimmed, empty drawings dropped.
-    pub fn trimmed(self) -> Self {
-        let input = CardInput {
-            front: self.front,
-            back: self.back,
-            front_diagram: self.front_diagram,
-            back_diagram: self.back_diagram,
-        };
-        let CardInput { front, back, front_diagram, back_diagram } = input.trimmed();
-        CardFile { id: self.id, front, back, front_diagram, back_diagram }
+    /// Whether it has the same front, back and drawings as `other`.
+    pub fn same_sides(&self, other: &CardFile) -> bool {
+        self.front == other.front
+            && self.back == other.back
+            && self.front_diagram == other.front_diagram
+            && self.back_diagram == other.back_diagram
+    }
+
+    /// As `CardInput::clean`: the text trimmed, empty drawings dropped,
+    /// and checked.
+    fn clean(mut self) -> Result<Self, Invalid> {
+        trim_in_place(&mut self.front);
+        trim_in_place(&mut self.back);
+        self.front_diagram = drawn(self.front_diagram);
+        self.back_diagram = drawn(self.back_diagram);
+        check_sides(&self.front, &self.back, self.front_diagram.as_ref(), self.back_diagram.as_ref())?;
+        Ok(self)
     }
 }
 
@@ -398,8 +422,8 @@ impl Kind for DeckKind {
             if deck.cards.len() > MAX_CARDS {
                 return Err(Invalid(format!("a deck holds at most {MAX_CARDS} cards")));
             }
-            deck.cards = std::mem::take(&mut deck.cards).into_iter().map(CardFile::trimmed).collect();
-            deck.cards.iter().try_for_each(|card| card.input().validate())
+            deck.cards = std::mem::take(&mut deck.cards).into_iter().map(CardFile::clean).collect::<Result<_, _>>()?;
+            Ok(())
         })
     }
 
@@ -610,7 +634,7 @@ impl QuizQuestion {
         }
         QuizQuestion {
             prompt: self.prompt.trim().to_owned(),
-            prompt_diagram: self.prompt_diagram.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty()),
+            prompt_diagram: drawn(self.prompt_diagram),
             choices,
             answer,
             explanation: self.explanation.trim().to_owned(),
@@ -1146,6 +1170,8 @@ mod tests {
         };
         let from =
             DeckFile { title: "A".into(), description: String::new(), cards: vec![card("a", "1"), card("b", "2")] };
+        assert!(card("x", "1").same_sides(&card("y", "1")), "ids aside");
+        assert!(!card("x", "1").same_sides(&card("x", "2")));
         let mut to = DeckFile { title: "B".into(), description: String::new(), cards: vec![card("c", "2")] };
         assert_eq!(to.copy_cards(&from), 1);
         assert_eq!(to.cards.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["2", "1"]);
