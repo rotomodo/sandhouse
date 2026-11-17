@@ -56,7 +56,6 @@ pub mod stored_objects;
 pub mod study;
 pub mod subitems;
 pub mod sync;
-pub(crate) mod trash;
 pub mod users;
 pub mod work_items;
 

@@ -16,7 +16,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgExecutor, PgPool, types::Uuid};
 
-use super::{Affects, boards::lock_board, trash::trash_ops};
+use super::{Affects, boards::lock_board};
 use models::{
     order::insert_before,
     space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility},
@@ -377,16 +377,39 @@ pub async fn place(db: &PgPool, board: Uuid, id: Uuid, before: Option<Uuid>) -> 
     Ok(true)
 }
 
-trash_ops! { "spaces", "id": Uuid;
-    /// Moves a space, and everything in it, to the trash. False if there's
-    /// no such space, or it's there already.
-    trash => pub trash;
-    /// Takes a space out of the trash, with everything in it. False if
-    /// there's no such space there.
-    restore => pub restore;
-    /// Deletes a space for good, with everything in it. Only from the
-    /// trash: false if there's no such space there.
-    delete => pub delete;
+/// Moves a space, and everything in it, to the trash. False if there's no
+/// such space, or it's there already.
+pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces SET trashed_at = now(), trashed_by = $3
+         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
+        board,
+        id,
+        by,
+    )
+    .one(db)
+    .await
+}
+
+/// Takes a space out of the trash, with everything in it. False if there's
+/// no such space there.
+pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces SET trashed_at = NULL, trashed_by = NULL
+         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
+        board,
+        id,
+    )
+    .one(db)
+    .await
+}
+
+/// Deletes a space for good, with everything in it. Only from the trash:
+/// false if there's no such space there.
+pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!("DELETE FROM spaces WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL", board, id)
+        .one(db)
+        .await
 }
 
 /// The spaces in the board's trash `viewer` can see, most recently trashed

@@ -220,12 +220,13 @@ space document, `models::space_doc::Kind`, has steps 1 and 2 already:
 
 1. Its table gets `board_id`, `space_id`, `trashed_at TIMESTAMPTZ` and
    `trashed_by UUID REFERENCES users (id) ON DELETE SET NULL`.
-2. In its `crates/backend/src/db/` module, `trash_ops!` (see `db::trash`) writes
-   `trash`, `restore` and `delete` from the table name and key column.
-   Leave one out and write it by hand if it does more (pages take the pages
-   under them along; a work item comes back on top of its column). The
-   SQL is still checked like any `query!`; regenerate `.sqlx/` (step 5)
-   for the new table's queries.
+2. In its `crates/backend/src/db/` module, write `trash`, `restore` and
+   `delete`, found by board and key, each saying with `Affects::one`
+   whether it changed the row: in the trash means `trashed_at` is set
+   (out of sight, can't be changed), and `delete` only works from there.
+   `db::spaces` has the plain three; some do more (pages take the pages
+   under them along; a work item comes back on top of its column).
+   Regenerate `.sqlx/` (step 5) for the new queries.
 3. Write its `trashed` list by hand: it joins the space, to leave out
    things whose space is in the trash or private to someone else.
 4. Add a `Holder` variant and arm to `db::spaces::space_of` (which
