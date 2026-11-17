@@ -391,7 +391,20 @@ pub(super) fn MessageRow(
                     onhold.call(id);
                 }
             },
-            if head {
+            if head && message.from_app {
+                // An app (a webhook) has no profile to go to.
+                span { class: "ch-msg-avatar", "aria-hidden": "true",
+                    Avatar { user_id: author.id, url: author.avatar_url.clone(), size: 36 }
+                }
+                div { class: "ch-msg-main",
+                    div { class: "ch-msg-meta",
+                        span { class: "ch-msg-name ch-msg-app", "{name}" }
+                        AppBadge {}
+                        time { class: "ch-msg-time", datetime: "{stamp}", title: "{full}", "{time}" }
+                    }
+                    {content}
+                }
+            } else if head {
                 // The name is the link for keyboards and screen readers.
                 Link { class: "ch-msg-avatar", to: Route::Profile { handle: author.handle() }, tabindex: "-1", "aria-hidden": "true",
                     Avatar { user_id: author.id, url: author.avatar_url.clone(), size: 36 }
@@ -410,6 +423,12 @@ pub(super) fn MessageRow(
             MessageTools { message: message.clone(), list, reporting, onpick, onitem, onthread }
         }
     }
+}
+
+/// Beside an app's name: it's not a person.
+#[component]
+pub(super) fn AppBadge() -> Element {
+    rsx! { span { class: "ch-app-badge", title: "Posted by an app through a webhook", "App" } }
 }
 
 /// A message's bar: the reaction picker, pinning it, making a work item

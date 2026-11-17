@@ -158,6 +158,8 @@
 .bs-post-actions { display: flex; gap: 6px; }
 .bs-post-actions .button { margin-top: 0; }
 .bs-post .form-error { flex-basis: 100%; margin: 0; }
+/* A webhook being changed (Integrations tab), in its row. */
+.bs-webhook-edit { flex: 1; }
 
 /* Delete. */
 .bs-danger { border-color: color-mix(in oklch, var(--down) 40%, var(--border)); }

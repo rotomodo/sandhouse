@@ -92,6 +92,21 @@
 .ch-msg-meta { display: flex; align-items: baseline; gap: 8px; line-height: 1.375rem; }
 .ch-msg-name { font-size: var(--fs-base); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-msg-name:hover { text-decoration: underline; }
+.ch-msg-app:hover { text-decoration: none; }
+/* Beside an app's name: a webhook's messages. */
+.ch-app-badge {
+  flex: none;
+  align-self: center;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
 .ch-msg-time { flex: none; font-size: var(--fs-2xs); color: var(--placeholder); font-variant-numeric: tabular-nums; }
 /* Its text: Markdown (ui::components::markdown::to_chat_html), sized for
    chat rather than for a page. */

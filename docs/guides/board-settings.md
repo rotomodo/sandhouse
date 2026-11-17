@@ -25,6 +25,7 @@ you (your role's permissions, its name or look).
 | Access     | `access.rs`     | `Settings`               | visibility, join policy |
 | Posts      | `posts.rs`      | `Settings` or `Post`     | posts about the board; unlink, close |
 | MCP        | `mcp.rs`        | `Settings`               | whether MCP clients may work in it (`mcp_enabled`); which roles may, and how to connect; see [MCP](mcp.md) |
+| Integrations | `integrations.rs` | `Integrations`         | webhooks other apps post in its channels through; see [Webhooks](webhooks.md) |
 | History    | `history.rs`    | the owner                | restoring the board's spaces to an earlier snapshot ([Board history](board-history.md)) |
 | Delete     | `danger.rs`     | the owner                | deleting the board |
 

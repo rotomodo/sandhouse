@@ -7,7 +7,7 @@ use chrono::FixedOffset;
 use dioxus::prelude::*;
 
 use super::{
-    message::{MessageFiles, body_html},
+    message::{AppBadge, MessageFiles, body_html},
     use_chat,
 };
 use crate::{
@@ -35,11 +35,17 @@ pub(super) fn ListedMessage(
         li { class: "ch-listed-item",
             div { class: "ch-listed-head",
                 Avatar { user_id: message.author.id, url: message.author.avatar_url.clone(), size: 24 }
-                Link {
-                    class: "ch-msg-name",
-                    to: Route::Profile { handle: message.author.handle() },
-                    onclick: move |_| popover::hide(dialog),
-                    "{message.author.display_name()}"
+                if message.from_app {
+                    // An app (a webhook) has no profile to go to.
+                    span { class: "ch-msg-name ch-msg-app", "{message.author.display_name()}" }
+                    AppBadge {}
+                } else {
+                    Link {
+                        class: "ch-msg-name",
+                        to: Route::Profile { handle: message.author.handle() },
+                        onclick: move |_| popover::hide(dialog),
+                        "{message.author.display_name()}"
+                    }
                 }
                 span { class: "ch-msg-time", {message.created_at.with_timezone(&offset).format("%b %-d, %H:%M").to_string()} }
             }
