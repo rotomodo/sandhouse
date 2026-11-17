@@ -33,6 +33,7 @@ pub mod routes;
 pub mod seed;
 #[cfg(feature = "dioxus")]
 mod server_fns;
+pub mod service;
 pub mod space_order;
 pub mod state;
 pub mod voice;

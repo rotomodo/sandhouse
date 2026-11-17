@@ -176,7 +176,7 @@ async fn pdf(
     };
     let pdf = state.pdf.render(&request).await.map_err(|err| match err {
         PdfError::NotSetUp => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "PDF export isn't set up on this server"),
-        PdfError::Failed(err) => {
+        err => {
             tracing::error!(page = %page.id, %err, "PDF export failed");
             ApiError::new(StatusCode::BAD_GATEWAY, "couldn't make the PDF; try again in a moment")
         }

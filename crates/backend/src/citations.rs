@@ -23,12 +23,17 @@ pub struct CitationClient {
     http: reqwest::Client,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CitationError {
     /// Nothing by that DOI or arXiv id.
+    #[error("not found")]
     NotFound,
-    /// The service didn't answer, or answered something else.
-    Failed(String),
+    /// The service didn't answer, or answered something that isn't JSON.
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+    /// It answered, with something other than a success.
+    #[error("status {0}")]
+    Status(reqwest::StatusCode),
 }
 
 impl CitationClient {
@@ -57,14 +62,14 @@ impl CitationClient {
     }
 
     async fn get_json(&self, url: &str) -> Result<Value, CitationError> {
-        let response = self.http.get(url).send().await.map_err(|err| CitationError::Failed(err.to_string()))?;
+        let response = self.http.get(url).send().await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Err(CitationError::NotFound);
         }
         if !response.status().is_success() {
-            return Err(CitationError::Failed(format!("status {}", response.status())));
+            return Err(CitationError::Status(response.status()));
         }
-        response.json().await.map_err(|err| CitationError::Failed(err.to_string()))
+        Ok(response.json().await?)
     }
 
     async fn by_doi(&self, doi: &str) -> Result<FoundRef, CitationError> {
@@ -75,11 +80,11 @@ impl CitationClient {
 
     async fn by_arxiv(&self, id: &str) -> Result<FoundRef, CitationError> {
         let url = format!("https://export.arxiv.org/api/query?id_list={}", url_escape(id));
-        let response = self.http.get(&url).send().await.map_err(|err| CitationError::Failed(err.to_string()))?;
+        let response = self.http.get(&url).send().await?;
         if !response.status().is_success() {
-            return Err(CitationError::Failed(format!("status {}", response.status())));
+            return Err(CitationError::Status(response.status()));
         }
-        let xml = response.text().await.map_err(|err| CitationError::Failed(err.to_string()))?;
+        let xml = response.text().await?;
         arxiv(&xml, id).ok_or(CitationError::NotFound)
     }
 
