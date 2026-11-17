@@ -81,7 +81,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i6
 }
 
 /// A snapshot with `edits` (those after it, in order) taken in.
-fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
+pub(super) fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
     let doc = space_doc::load(snapshot).map_err(decode)?;
     if !edits.is_empty() {
         doc.import_batch(edits).map_err(decode)?;
@@ -968,10 +968,12 @@ pub struct Listing {
 
 /// The documents of `kind` in `space`, but those in the trash, oldest
 /// first, each with its JSON (for thumbnails). Empty if the space isn't
-/// one of the board's.
+/// one of the board's. One statement, each snapshot with its edits.
 pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> sqlx::Result<Vec<Listing>> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.parent_id, d.snapshot, d.folded, d.updated_at,
+        r#"SELECT d.id, d.space_id, d.parent_id, d.snapshot, d.updated_at,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!",
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM space_docs d
            LEFT JOIN users u ON u.id = d.updated_by
@@ -983,20 +985,18 @@ pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> 
     )
     .fetch_all(db)
     .await?;
-    let mut conn = db.acquire().await?;
-    let mut listed = Vec::with_capacity(rows.len());
-    for row in rows {
-        let doc = load(&mut conn, row.id, &row.snapshot, row.folded).await?;
-        listed.push(Listing {
-            id: row.id,
-            space: row.space_id,
-            parent: row.parent_id,
-            value: space_doc::read(&doc),
-            updated_at: row.updated_at,
-            updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-        });
-    }
-    Ok(listed)
+    rows.into_iter()
+        .map(|row| {
+            Ok(Listing {
+                id: row.id,
+                space: row.space_id,
+                parent: row.parent_id,
+                value: space_doc::read(&assemble(&row.snapshot, &row.edits)?),
+                updated_at: row.updated_at,
+                updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+            })
+        })
+        .collect()
 }
 
 pub use models::space_doc::Version;
@@ -1052,9 +1052,17 @@ pub async fn at_version(
     )
     .fetch_all(db)
     .await?;
-    let row = sqlx::query!("SELECT snapshot, folded FROM space_docs WHERE id = $1", id).fetch_one(db).await?;
-    let mut conn = db.acquire().await?;
-    let doc = load(&mut conn, id, &row.snapshot, row.folded).await?;
+    // One statement, so the snapshot and its edits are of one moment.
+    let row = sqlx::query!(
+        r#"SELECT d.snapshot,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!"
+           FROM space_docs d WHERE d.id = $1"#,
+        id,
+    )
+    .fetch_one(db)
+    .await?;
+    let doc = assemble(&row.snapshot, &row.edits)?;
     let read_at = |mark: &str| -> sqlx::Result<Value> {
         let frontiers = space_doc::parse_version(mark).map_err(decode)?;
         let then = doc.fork_at(&frontiers).map_err(decode)?;

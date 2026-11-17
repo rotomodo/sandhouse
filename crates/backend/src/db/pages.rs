@@ -177,7 +177,8 @@ struct Copied {
 
 /// Page `id` on `board` and every page under it, out of the trash (and
 /// its space too), parents before their children and siblings in their
-/// order. Empty if there's no such page, or it's in the trash.
+/// order. Empty if there's no such page, or it's in the trash. One
+/// statement, each page's snapshot with its edits.
 async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx::Result<Vec<Copied>> {
     // `UNION ALL` with a depth cap, in case of a loop.
     let rows = sqlx::query!(
@@ -191,7 +192,9 @@ async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx
                FROM space_docs d JOIN sub ON d.parent_id = sub.id
                WHERE d.kind = 'page' AND d.trashed_at IS NULL AND sub.depth < 100
            )
-           SELECT sub.id AS "id!", sub.space_id AS "space_id!", sub.parent_id, d.snapshot, d.folded
+           SELECT sub.id AS "id!", sub.space_id AS "space_id!", sub.parent_id, d.snapshot,
+                  ARRAY(SELECT e.edit FROM space_doc_edits e WHERE e.doc_id = d.id AND e.seq > d.folded
+                        ORDER BY e.seq) AS "edits!"
            FROM sub JOIN space_docs d ON d.id = sub.id
            ORDER BY sub.depth, sub.position, sub.created_at, sub.id"#,
         board,
@@ -199,17 +202,12 @@ async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx
     )
     .fetch_all(&mut **tx)
     .await?;
-    let mut pages = Vec::with_capacity(rows.len());
-    for row in rows {
-        let doc = space_docs::load(&mut *tx, row.id, &row.snapshot, row.folded).await?;
-        pages.push(Copied {
-            id: row.id,
-            space: row.space_id,
-            parent: row.parent_id,
-            file: file(space_doc::read(&doc))?,
-        });
-    }
-    Ok(pages)
+    rows.into_iter()
+        .map(|row| {
+            let doc = space_docs::assemble(&row.snapshot, &row.edits)?;
+            Ok(Copied { id: row.id, space: row.space_id, parent: row.parent_id, file: file(space_doc::read(&doc))? })
+        })
+        .collect()
 }
 
 /// Makes a copy of each of `pages` (`tree`'s), by `by`, the first in
