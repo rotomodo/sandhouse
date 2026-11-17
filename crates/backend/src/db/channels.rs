@@ -846,9 +846,9 @@ async fn delete_where(
         )
         .execute(&mut *tx)
         .await?;
-        for table in [Gone::Files, Gone::Reactions, Gone::Mentions] {
-            table.clear(&mut tx, id).await?;
-        }
+        sqlx::query!("DELETE FROM channel_files WHERE message_id = $1", id).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM channel_reactions WHERE message_id = $1", id).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM channel_mentions WHERE message_id = $1", id).execute(&mut *tx).await?;
     } else {
         sqlx::query!("DELETE FROM channel_messages WHERE id = $1", id).execute(&mut *tx).await?;
         if let Some(root) = found.thread_id {
@@ -931,25 +931,6 @@ pub async fn pin(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, on: bool
     .await?;
     tx.commit().await?;
     Ok(Pinned::Done)
-}
-
-/// What goes from a message deleted while it has replies.
-enum Gone {
-    Files,
-    Reactions,
-    Mentions,
-}
-
-impl Gone {
-    async fn clear(self, tx: &mut sqlx::PgConnection, message: Uuid) -> sqlx::Result<()> {
-        let query = match self {
-            Gone::Files => sqlx::query!("DELETE FROM channel_files WHERE message_id = $1", message),
-            Gone::Reactions => sqlx::query!("DELETE FROM channel_reactions WHERE message_id = $1", message),
-            Gone::Mentions => sqlx::query!("DELETE FROM channel_mentions WHERE message_id = $1", message),
-        };
-        query.execute(&mut *tx).await?;
-        Ok(())
-    }
 }
 
 /// The reactions on each of `messages`, each message's in the order its
