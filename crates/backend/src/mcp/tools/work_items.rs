@@ -430,19 +430,14 @@ async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
     if item.trashed_at.is_some() {
         return refused("that work item is in the trash; a member can restore it first");
     }
-    let state_before = item.state;
     let input = apply(ctx, args.board_id, &args, WorkItemInput::from_item(&item)).await?;
     if let Some(names) = &args.labels {
         labels_named(ctx, args.board_id, item.space_id, names).await?;
     }
     let item = actions::work_items::update(&ctx.actor, args.board_id, number, input).await?;
-    let item = set_labels(ctx, args.board_id, item.space_id, item, &args.labels).await?;
     // A new state puts it on top of its new column, as dragging it there
-    // would. (`update` has already; this only renumbers the column, which
-    // changes nothing the item says.)
-    if item.state != state_before {
-        db::work_items::set_state(&ctx.state.db, args.board_id, number, item.state).await?;
-    }
+    // would: `update` does that.
+    let item = set_labels(ctx, args.board_id, item.space_id, item, &args.labels).await?;
     item_json(ctx, &item).await
 }
 
