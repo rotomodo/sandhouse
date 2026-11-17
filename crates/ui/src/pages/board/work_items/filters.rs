@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{fields::PriorityIcon, labels::LabelChip, use_items};
 use crate::components::{
-    Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownSeparator, DropdownToggle,
+    Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownSeparator, DropdownToggle, IconButton,
     icon::{self, Icon},
 };
 use models::{
@@ -98,22 +98,16 @@ pub(super) fn FilterMenu(me: Option<Uuid>) -> Element {
             },
             DropdownLabel { "Assignee" }
             if let Some(me) = me {
-                DropdownToggle { on: shown.assignees.contains(&Some(me)), onclick: move |_| flip(&mut filters.write().assignees, Some(me)),
-                    Icon { paths: icon::PERSON, size: 16 }
-                    span { class: "dropdown-item-text", "Me" }
-                }
+                DropdownToggle { icon: icon::PERSON, label: "Me", on: shown.assignees.contains(&Some(me)), onclick: move |_| flip(&mut filters.write().assignees, Some(me)) }
             }
-            DropdownToggle { on: shown.assignees.contains(&None), onclick: move |_| flip(&mut filters.write().assignees, None),
-                Icon { paths: icon::PERSON, size: 16 }
-                span { class: "dropdown-item-text", "No one" }
-            }
+            DropdownToggle { icon: icon::PERSON, label: "No one", on: shown.assignees.contains(&None), onclick: move |_| flip(&mut filters.write().assignees, None) }
             for user in others {
                 DropdownToggle {
                     key: "{user.id}",
                     on: shown.assignees.contains(&Some(user.id)),
+                    label: "{user.display_name()}",
                     onclick: move |_| flip(&mut filters.write().assignees, Some(user.id)),
                     Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 20 }
-                    span { class: "dropdown-item-text", "{user.display_name()}" }
                 }
             }
             DropdownSeparator {}
@@ -122,9 +116,9 @@ pub(super) fn FilterMenu(me: Option<Uuid>) -> Element {
                 DropdownToggle {
                     key: "{priority.slug()}",
                     on: shown.priorities.contains(&priority),
+                    label: "{priority.label()}",
                     onclick: move |_| flip(&mut filters.write().priorities, priority),
                     PriorityIcon { priority }
-                    span { class: "dropdown-item-text", "{priority.label()}" }
                 }
             }
             if !labels.is_empty() {
@@ -134,23 +128,23 @@ pub(super) fn FilterMenu(me: Option<Uuid>) -> Element {
                     DropdownToggle {
                         key: "{label.id}",
                         on: shown.labels.contains(&label.id),
+                        label: "{label.name}",
                         onclick: move |_| flip(&mut filters.write().labels, label.id),
                         span { class: "wi-label-dot wi-label-{label.color.slug()}", "aria-hidden": "true" }
-                        span { class: "dropdown-item-text", "{label.name}" }
                     }
                 }
             }
             if on > 0 {
                 DropdownSeparator {}
                 DropdownAction {
+                    icon: icon::CLOSE,
+                    label: "Clear filters",
                     onclick: move |_| {
                         let mut filters = filters.write();
                         filters.assignees.clear();
                         filters.priorities.clear();
                         filters.labels.clear();
                     },
-                    Icon { paths: icon::CLOSE, size: 16 }
-                    span { class: "dropdown-item-text", "Clear filters" }
                 }
             }
         }
@@ -242,14 +236,7 @@ fn FilterChip(on_remove: EventHandler<()>, children: Element) -> Element {
     rsx! {
         span { class: "wi-filter-chip",
             {children}
-            button {
-                class: "wi-filter-chip-x",
-                r#type: "button",
-                title: "Remove filter",
-                "aria-label": "Remove filter",
-                onclick: move |_| on_remove.call(()),
-                Icon { paths: icon::CLOSE, size: 12 }
-            }
+            IconButton { class: "wi-filter-chip-x", label: "Remove filter", icon: icon::CLOSE, size: 12, onclick: move |_| on_remove.call(()) }
         }
     }
 }

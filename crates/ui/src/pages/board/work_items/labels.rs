@@ -178,20 +178,20 @@ pub(in crate::pages::board) fn LabelSelect(
                 DropdownToggle {
                     key: "{found_label.id}",
                     on: value.contains(&found_label.id),
+                    label: "{found_label.name}",
                     onclick: {
                         let id = found_label.id;
                         move |_| toggle(id)
                     },
                     span { class: "wi-label-dot wi-label-{found_label.color.slug()}", "aria-hidden": "true" }
-                    span { class: "dropdown-item-text", "{found_label.name}" }
                 }
             }
             if !typed.is_empty() && !exact {
-                DropdownToggle { on: false, onclick: move |_| create(()),
-                    Icon { paths: icon::PLUS, size: 16 }
-                    span { class: "dropdown-item-text",
-                        if adding.busy() { "Adding…" } else { "Add “{typed}”" }
-                    }
+                DropdownToggle {
+                    on: false,
+                    icon: icon::PLUS,
+                    label: if adding.busy() { "Adding…".to_owned() } else { format!("Add “{typed}”") },
+                    onclick: move |_| create(()),
                 }
             }
             ErrorLine { error: adding.error(), class: "wi-quick-error wi-labels-error" }

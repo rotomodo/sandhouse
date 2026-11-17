@@ -257,19 +257,13 @@ fn ItemMenu(number: i32, can_edit: bool, can_delete: bool, on_rename: EventHandl
                 align_end: true,
                 trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
                 if can_edit {
-                    DropdownAction { onclick: move |_| on_rename.call(()),
-                        Icon { paths: icon::PENCIL, size: 16 }
-                        span { class: "dropdown-item-text", "Rename" }
-                    }
+                    DropdownAction { icon: icon::PENCIL, label: "Rename", onclick: move |_| on_rename.call(()) }
                 }
                 if can_edit && can_delete {
                     DropdownSeparator {}
                 }
                 if can_delete {
-                    DropdownAction { danger: true, onclick: move |_| ctx.trash(number),
-                        Icon { paths: icon::TRASH, size: 16 }
-                        span { class: "dropdown-item-text", "Move to trash" }
-                    }
+                    DropdownAction { icon: icon::TRASH, label: "Move to trash", danger: true, onclick: move |_| ctx.trash(number) }
                 }
             }
         }

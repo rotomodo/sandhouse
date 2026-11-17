@@ -35,7 +35,7 @@ use crate::components::editor::{
 use crate::{
     Route,
     components::{
-        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, Loading, SaveStatusBadge, download,
+        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, IconButton, Loading, SaveStatusBadge, download,
         icon::{self, Icon},
         take_picked_files, use_mutation,
     },
@@ -883,10 +883,7 @@ fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> 
             div { class: "lx-files-head",
                 span { "Files" }
                 if can_edit {
-                    button { class: "lx-icon-button", r#type: "button", title: "New file", "aria-label": "New file",
-                        onclick: move |_| adding.set(true),
-                        Icon { paths: icon::PLUS, size: 16 }
-                    }
+                    IconButton { class: "lx-icon-button", label: "New file", icon: icon::PLUS, onclick: move |_| adding.set(true) }
                     label { class: "lx-icon-button", title: "Upload files", "aria-label": "Upload files",
                         Icon { paths: icon::UPLOAD, size: 16 }
                         input { r#type: "file", multiple: true, hidden: true, onchange: upload }
@@ -1092,27 +1089,15 @@ fn FileRow(
                     align_end: true,
                     trigger: rsx! { Icon { paths: icon::DOTS, size: 14 } },
                     if can_edit {
-                        DropdownAction { onclick: move |_| renaming.set(true),
-                            Icon { paths: icon::PENCIL, size: 16 }
-                            span { class: "dropdown-item-text", "Rename or move" }
-                        }
+                        DropdownAction { icon: icon::PENCIL, label: "Rename or move", onclick: move |_| renaming.set(true) }
                         if is_tex && !main {
-                            DropdownAction { onclick: make_main,
-                                Icon { paths: icon::PLAY, size: 16 }
-                                span { class: "dropdown-item-text", "Compile this one" }
-                            }
+                            DropdownAction { icon: icon::PLAY, label: "Compile this one", onclick: make_main }
                         }
                     }
-                    DropdownAction { onclick: download_file,
-                        Icon { paths: icon::DOWNLOAD, size: 16 }
-                        span { class: "dropdown-item-text", "Download" }
-                    }
+                    DropdownAction { icon: icon::DOWNLOAD, label: "Download", onclick: download_file }
                     if can_edit && !main {
                         DropdownSeparator {}
-                        DropdownAction { danger: true, onclick: move |_| confirming.set(true),
-                            Icon { paths: icon::TRASH, size: 16 }
-                            span { class: "dropdown-item-text", "Delete" }
-                        }
+                        DropdownAction { danger: true, icon: icon::TRASH, label: "Delete", onclick: move |_| confirming.set(true) }
                     }
                 }
             }
@@ -1209,10 +1194,7 @@ fn PdfPane(work: Work, last: Option<Build>) -> Element {
                 button { class: "lx-icon-button", r#type: "button", title: "Zoom out", "aria-label": "Zoom out",
                     onclick: move |_| work.send(ToJs::Zoom { by: "out" }), "−"
                 }
-                button { class: "lx-icon-button", r#type: "button", title: "Fit width", "aria-label": "Fit width",
-                    onclick: move |_| work.send(ToJs::Zoom { by: "fit" }),
-                    Icon { paths: icon::FIT, size: 14 }
-                }
+                IconButton { class: "lx-icon-button", label: "Fit width", icon: icon::FIT, size: 14, onclick: move |_| work.send(ToJs::Zoom { by: "fit" }) }
                 button { class: "lx-icon-button", r#type: "button", title: "Zoom in", "aria-label": "Zoom in",
                     onclick: move |_| work.send(ToJs::Zoom { by: "in" }), "+"
                 }
@@ -1268,12 +1250,15 @@ fn PdfPane(work: Work, last: Option<Build>) -> Element {
                             if show_log() { "Hide the log" } else { "Show the log" }
                         }
                         span { class: "lx-spacer" }
-                        button { class: "lx-icon-button", r#type: "button", title: "Close", "aria-label": "Close",
+                        IconButton {
+                            class: "lx-icon-button",
+                            label: "Close",
+                            icon: icon::CLOSE,
+                            size: 14,
                             onclick: move |_| {
                                 closed_for.set(built_at);
                                 show_log.set(false);
                             },
-                            Icon { paths: icon::CLOSE, size: 14 }
                         }
                     }
                     if show_log() {

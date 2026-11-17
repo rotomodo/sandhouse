@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::{super::use_board, capitalized};
 use crate::{
     components::{
-        ErrorLine, Markdown,
+        ErrorLine, IconButton, Markdown,
         editor::LiveEditor,
         icon::{self, Icon},
         pictures::{PictureTarget, use_pictures},
@@ -285,10 +285,7 @@ pub(super) fn CardDialog(
                             }
                         }
                     }
-                    button { class: "wk-icon-button st-modal-close", r#type: "button", title: "Close", "aria-label": "Close",
-                        onclick: move |_| on_close.call(()),
-                        Icon { paths: icon::CLOSE, size: 16 }
-                    }
+                    IconButton { class: "wk-icon-button st-modal-close", label: "Close", icon: icon::CLOSE, onclick: move |_| on_close.call(()) }
                 }
 
                 div { class: if *side.drawn.read() { "st-modal-card st-modal-card-drawn" } else { "st-modal-card" },

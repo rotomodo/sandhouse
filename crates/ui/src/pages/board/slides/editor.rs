@@ -308,25 +308,15 @@ fn SlideMenu(ed: Ed, id: Uuid, first: bool, last: bool) -> Element {
             class: "sl-rail-menu",
             label: "Duplicate, move or delete this slide".to_owned(),
             trigger: rsx! { Icon { paths: icon::DOTS, size: 14 } },
-            DropdownAction { onclick: move |_| ed.duplicate(id),
-                Icon { paths: icon::COPY, size: 16 }
-                span { class: "dropdown-item-text", "Duplicate" }
-            }
+            DropdownAction { icon: icon::COPY, label: "Duplicate", onclick: move |_| ed.duplicate(id) }
             if !first {
-                DropdownAction { onclick: move |_| ed.shift(id, -1),
-                    span { class: "dropdown-item-text", "Move up" }
-                }
+                DropdownAction { label: "Move up", onclick: move |_| ed.shift(id, -1) }
             }
             if !last {
-                DropdownAction { onclick: move |_| ed.shift(id, 1),
-                    span { class: "dropdown-item-text", "Move down" }
-                }
+                DropdownAction { label: "Move down", onclick: move |_| ed.shift(id, 1) }
             }
             DropdownSeparator {}
-            DropdownAction { danger: true, onclick: move |_| ed.remove(id),
-                Icon { paths: icon::TRASH, size: 16 }
-                span { class: "dropdown-item-text", "Delete slide" }
-            }
+            DropdownAction { icon: icon::TRASH, label: "Delete slide", danger: true, onclick: move |_| ed.remove(id) }
         }
     }
 }

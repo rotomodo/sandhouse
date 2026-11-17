@@ -108,9 +108,7 @@ pub(super) fn CycleMenu() -> Element {
                 span { class: "wi-cycle-filter-text", "{name}" }
                 span { class: "wi-cycle-arrow", Icon { paths: icon::CHEVRON_DOWN, size: 12 } }
             },
-            DropdownItem { selected: shown == CycleFilter::All, onclick: move |_| filter.set(CycleFilter::All),
-                span { class: "dropdown-item-text", "All items" }
-            }
+            DropdownItem { label: "All items", selected: shown == CycleFilter::All, onclick: move |_| filter.set(CycleFilter::All) }
             if !cycles.is_empty() {
                 DropdownLabel { "Cycles" }
             }
@@ -130,14 +128,13 @@ pub(super) fn CycleMenu() -> Element {
                 }
             }
             DropdownSeparator {}
-            DropdownItem { selected: shown == CycleFilter::NoCycle, onclick: move |_| filter.set(CycleFilter::NoCycle),
-                span { class: "dropdown-item-text", "Not in a cycle" }
-            }
+            DropdownItem { label: "Not in a cycle", selected: shown == CycleFilter::NoCycle, onclick: move |_| filter.set(CycleFilter::NoCycle) }
             if ctx.can_edit {
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| popover::show(DIALOG),
-                    Icon { paths: icon::GEAR, size: 16 }
-                    span { class: "dropdown-item-text", if cycles.is_empty() { "Add a cycle…" } else { "Manage cycles…" } }
+                DropdownAction {
+                    icon: icon::GEAR,
+                    label: if cycles.is_empty() { "Add a cycle…" } else { "Manage cycles…" },
+                    onclick: move |_| popover::show(DIALOG),
                 }
             }
         }

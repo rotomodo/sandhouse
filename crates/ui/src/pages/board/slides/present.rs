@@ -26,7 +26,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        Loading, Markdown,
+        IconButton, Loading, Markdown,
         icon::{self, Icon},
         item_links::use_slides_links,
     },
@@ -403,20 +403,18 @@ fn Controls(
         slide: (show.current)().map(|id| id.to_string()).unwrap_or_default(),
     };
     rsx! {
-        button { class: "sl-control", r#type: "button", title: "Previous slide", "aria-label": "Previous slide", disabled: at <= 1,
-            onclick: move |event| {
+        IconButton { class: "sl-control", label: "Previous slide", icon: icon::CHEVRON_LEFT, size: 18, disabled: at <= 1,
+            onclick: move |event: MouseEvent| {
                 event.stop_propagation();
                 show.step(-1);
             },
-            Icon { paths: icon::CHEVRON_LEFT, size: 18 }
         }
         span { class: "sl-control-count", "{at} / {count}" }
-        button { class: "sl-control", r#type: "button", title: "Next slide", "aria-label": "Next slide", disabled: at >= count,
-            onclick: move |event| {
+        IconButton { class: "sl-control", label: "Next slide", icon: icon::CHEVRON_RIGHT, size: 18, disabled: at >= count,
+            onclick: move |event: MouseEvent| {
                 event.stop_propagation();
                 show.step(1);
             },
-            Icon { paths: icon::CHEVRON_RIGHT, size: 18 }
         }
         span { class: "sl-control-gap" }
         if mode == Mode::Audience {
@@ -436,10 +434,12 @@ fn Controls(
                 }
             }
         }
-        button { class: "sl-control", r#type: "button",
-            title: if fullscreen() { "Leave full screen" } else { "Full screen" },
-            "aria-label": if fullscreen() { "Leave full screen" } else { "Full screen" },
-            onclick: move |event| {
+        IconButton {
+            class: "sl-control",
+            label: if fullscreen() { "Leave full screen" } else { "Full screen" },
+            icon: if fullscreen() { icon::SHRINK } else { icon::EXPAND },
+            size: 18,
+            onclick: move |event: MouseEvent| {
                 event.stop_propagation();
                 // Decided in the page, so asking for it stays in the click.
                 document::eval(
@@ -447,7 +447,6 @@ fn Controls(
                      else document.documentElement.requestFullscreen?.().catch(() => {});",
                 );
             },
-            Icon { paths: if fullscreen() { icon::SHRINK } else { icon::EXPAND }, size: 18 }
         }
         Link { class: "sl-control", to: back, title: "Stop presenting (Esc)", "aria-label": "Stop presenting",
             onclick: move |event: MouseEvent| event.stop_propagation(),
@@ -609,11 +608,11 @@ fn PresenterView(
                 span { class: "sl-presenter-title", "{title}" }
                 span { class: "sl-presenter-count", "Slide {at + 1} of {count}" }
                 span { class: "sl-presenter-clock", "{clock}" }
-                button { class: "sl-control", r#type: "button",
-                    title: if running() { "Pause the timer" } else { "Start the timer" },
-                    "aria-label": if running() { "Pause the timer" } else { "Start the timer" },
+                IconButton {
+                    class: "sl-control",
+                    label: if running() { "Pause the timer" } else { "Start the timer" },
+                    icon: if running() { icon::PAUSE } else { icon::PLAY },
                     onclick: move |_| running.toggle(),
-                    Icon { paths: if running() { icon::PAUSE } else { icon::PLAY }, size: 16 }
                 }
                 button { class: "sl-control", r#type: "button", onclick: move |_| elapsed.set(0), "Reset" }
                 span { class: "sl-control-gap" }
