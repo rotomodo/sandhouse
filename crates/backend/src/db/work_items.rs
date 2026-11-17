@@ -651,7 +651,7 @@ pub async fn search(
     text: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
-    let pattern = format!("%{}%", super::pages::like_escape(text));
+    let pattern = format!("%{}%", super::like_escape(text));
     let rows = sqlx::query!(
         r#"SELECT w.number, w.title, w.state AS "state: WorkItemState"
            FROM work_items w JOIN spaces s ON s.id = w.space_id

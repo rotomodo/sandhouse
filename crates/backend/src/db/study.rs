@@ -334,7 +334,7 @@ pub async fn card_images_last_hour(db: &PgPool, by: Uuid) -> sqlx::Result<i64> {
 /// and one they can't see alike.
 pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Result<Option<(String, String)>> {
     // As the Markdown has it (`models::study::card_image_url`).
-    let shown = format!("%{}%", super::pages::like_escape(&models::study::card_image_url(id)));
+    let shown = format!("%{}%", super::like_escape(&models::study::card_image_url(id)));
     let row = sqlx::query!(
         r#"SELECT i.content_type, i.object_key FROM card_images i
            WHERE i.id = $1

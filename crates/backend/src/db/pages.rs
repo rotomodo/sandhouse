@@ -23,7 +23,7 @@ use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::{
     boards::lock_board,
-    decode,
+    decode, like_escape,
     space_docs::{self, Place},
 };
 use models::{
@@ -422,9 +422,4 @@ pub async fn search_wiki(
             emoji: row.emoji,
         })
         .collect())
-}
-
-/// `text` with LIKE's wildcards taken literally.
-pub fn like_escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }

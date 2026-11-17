@@ -28,7 +28,7 @@ use models::{
     work_item::{Priority, WorkItemState},
 };
 
-use super::pages::like_escape;
+use super::like_escape;
 
 /// An item, with who can see it and whether it's out of the trash.
 #[derive(Clone, Debug, PartialEq)]

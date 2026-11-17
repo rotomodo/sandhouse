@@ -73,6 +73,11 @@ pub(crate) fn decode(err: impl Into<sqlx::error::BoxDynError>) -> sqlx::Error {
     sqlx::Error::Decode(err.into())
 }
 
+/// `text` with LIKE's wildcards taken literally.
+pub(crate) fn like_escape(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
 /// Runs a write and says whether it touched rows, for the many queries whose
 /// answer is "did that exist / was it allowed": `query!(...).one(db).await?`
 /// in place of `.execute(db).await?.rows_affected() == 1`. Works with a pool
