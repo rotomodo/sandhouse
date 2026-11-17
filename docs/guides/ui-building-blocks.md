@@ -161,6 +161,17 @@ closes `dialog`. `busy_label` ("Saving…") while busy, `disabled` when
 there's nothing to save yet; `onclick` makes it a plain button that does
 that instead of submitting, `danger` a red one.
 
+## Spaces of documents
+
+Spaces whose things are documents (diagrams, presentations, LaTeX, study)
+draw their list and pages from `pages/board/doc_space.rs`: `use_space_docs`
+(what's listed, by folder), `SpaceHead` and `NewButton`, `DocCard`,
+`DocMenu` (New tab, Rename, Duplicate, Move to, Trash, plus `extra`),
+`DocTitle`, `ErrorBanner`, `DocPageMissing` and `DocTrashed`. A new kind of
+document space starts from these, not from a copy of another kind's
+`mod.rs`. Whether someone may change a document is
+`BoardCtx::can_change(&meta)`.
+
 ## Keeping a page up to date
 
 A page that shows what others change (messages, work items, the board's
