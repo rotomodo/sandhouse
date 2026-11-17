@@ -12,7 +12,9 @@ use models::{
 };
 
 #[cfg(feature = "server")]
-use models::{auth, user::link_domain};
+use axum::Extension;
+#[cfg(feature = "server")]
+use axum_extra::extract::CookieJar;
 #[cfg(feature = "server")]
 use backend::{
     auth::{
@@ -25,9 +27,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
-#[cfg(feature = "server")]
-use axum_extra::extract::CookieJar;
+use models::auth;
 
 /// Everything the account page shows. `None` when signed out.
 #[get("/api/account", user: MaybeUser, state: Extension<AppState>)]
@@ -88,10 +88,8 @@ pub async fn set_work_items_layout(layout: WorkItemsLayout) -> Result<(), HttpEr
 /// Pick or change your username. Returns the updated user.
 #[post("/api/account/username", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_username(username: String) -> Result<User, HttpError> {
-    let username = username.trim();
-    User::validate_username(username).map_err(bad_request)?;
-
-    let updated = db::users::set_username(&state.db, user.0.id, username).await.or_internal()?;
+    let username = User::clean_username(&username).map_err(bad_request)?;
+    let updated = db::users::set_username(&state.db, user.0.id, &username).await.or_internal()?;
     updated.ok_or_else(|| HttpError::new(StatusCode::CONFLICT, "that username is taken"))
 }
 
@@ -100,11 +98,30 @@ pub async fn set_username(username: String) -> Result<User, HttpError> {
 pub async fn set_profile(mut input: ProfileInput) -> Result<User, HttpError> {
     input.normalize();
     input.validate().map_err(bad_request)?;
-    // validate checked every link has one.
-    let domains: Vec<String> = input.social_links.iter().filter_map(|link| link_domain(link)).collect();
-    db::users::set_profile(&state.db, user.0.id, input.bio(), &input.social_links, &domains)
-        .await
-        .or_internal()
+    let domains = input.link_domains();
+    db::users::set_profile(&state.db, user.0.id, input.bio(), &input.social_links, &domains).await.or_internal()
+}
+
+/// The profile form's Save: your username, and your bio and links, either
+/// left out (`None`), all or nothing. Returns the updated user.
+#[post("/api/account/profile/save", user: CurrentUser, state: Extension<AppState>)]
+pub async fn save_profile(username: Option<String>, profile: Option<ProfileInput>) -> Result<User, HttpError> {
+    let username = username.as_deref().map(User::clean_username).transpose().map_err(bad_request)?;
+    let profile = profile.map(|mut input| {
+        input.normalize();
+        input
+    });
+    if let Some(input) = &profile {
+        input.validate().map_err(bad_request)?;
+    }
+    let domains = profile.as_ref().map(ProfileInput::link_domains).unwrap_or_default();
+    let about = profile.as_ref().map(|input| db::users::About {
+        bio: input.bio(),
+        links: &input.social_links,
+        domains: &domains,
+    });
+    let saved = db::users::save_profile(&state.db, user.0.id, username.as_deref(), about).await.or_internal()?;
+    saved.ok_or_else(|| HttpError::new(StatusCode::CONFLICT, "that username is taken"))
 }
 
 /// Change your email. Accounts with a password confirm it first, since the
@@ -112,14 +129,12 @@ pub async fn set_profile(mut input: ProfileInput) -> Result<User, HttpError> {
 /// gets a verification link.
 #[post("/api/auth/email", user: CurrentUser, state: Extension<AppState>)]
 pub async fn change_email(email: String, current_password: Option<String>) -> Result<User, HttpError> {
-    let email = email.trim();
-    auth::check_email(email).map_err(|err| bad_request(err.message().into()))?;
+    let email = auth::clean_email(&email).map_err(|err| bad_request(err.message().into()))?;
     confirm_password(&state, user.0.id, current_password).await?;
 
     let updated = db::users::set_email(&state.db, user.0.id, email).await.or_internal()?;
-    let updated = updated.ok_or_else(|| {
-        HttpError::new(StatusCode::CONFLICT, "another account already uses that email")
-    })?;
+    let updated =
+        updated.ok_or_else(|| HttpError::new(StatusCode::CONFLICT, "another account already uses that email"))?;
     tracing::info!(user_id = %updated.id, "changed email");
     // Only the case changed: still verified, nothing to send.
     if !updated.email_verified {
@@ -136,9 +151,8 @@ pub async fn resend_verification() -> Result<(), HttpError> {
     if user.email_verified {
         return Err(bad_request("your email is already confirmed".into()));
     }
-    let recent = db::email_verifications::sent_within(&state.db, user.id, verification::RESEND_SECONDS)
-        .await
-        .or_internal()?;
+    let recent =
+        db::email_verifications::sent_within(&state.db, user.id, verification::RESEND_SECONDS).await.or_internal()?;
     if recent {
         return Err(HttpError::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -188,7 +202,7 @@ pub const DELETE_SIGN_IN_MINUTES: i32 = 10;
 #[post("/api/auth/account/delete", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
 pub async fn delete_account(confirm_email: String, current_password: Option<String>) -> Result<(), HttpError> {
     let user = user.0;
-    if !confirm_email.trim().eq_ignore_ascii_case(&user.email) {
+    if !user.is_email(&confirm_email) {
         return Err(bad_request("type your account's email to confirm".into()));
     }
 
@@ -266,7 +280,5 @@ async fn confirm_password(state: &AppState, user_id: uuid::Uuid, current: Option
 async fn sign_out_others(state: &AppState, user_id: uuid::Uuid, jar: &CookieJar) -> Result<u64, HttpError> {
     // CurrentUser already found this cookie's session, so it's there.
     let token = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned()).unwrap_or_default();
-    db::sessions::delete_others(&state.db, user_id, &session::hash_token(&token))
-        .await
-        .or_internal()
+    db::sessions::delete_others(&state.db, user_id, &session::hash_token(&token)).await.or_internal()
 }

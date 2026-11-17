@@ -1,12 +1,12 @@
 use chrono::{DateTime, Utc};
 use models::user::{Profile, PublicUser, User};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
 
 // Every users column is safe to expose, so rows are read straight into the
 // shared User. `SELECT *` keeps the check two-way: a column without a field,
 // or a field without a column, fails to compile.
 
-pub async fn find_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<User>> {
+pub async fn find_by_id(db: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<Option<User>> {
     sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id).fetch_optional(db).await
 }
 
@@ -185,7 +185,7 @@ async fn link_identity(
 }
 
 /// Sets the user's username. `None` if someone else has it, in any case.
-pub async fn set_username(db: &PgPool, id: Uuid, username: &str) -> sqlx::Result<Option<User>> {
+pub async fn set_username(db: impl PgExecutor<'_>, id: Uuid, username: &str) -> sqlx::Result<Option<User>> {
     let result = sqlx::query_as!(User, "UPDATE users SET username = $2 WHERE id = $1 RETURNING *", id, username,)
         .fetch_one(db)
         .await;
@@ -199,7 +199,7 @@ pub async fn set_username(db: &PgPool, id: Uuid, username: &str) -> sqlx::Result
 /// Replaces the bio and links, and lists the links' sites in `link_sites`
 /// so their icons can be fetched. `domains` are the links' `link_domain`s.
 pub async fn set_profile(
-    db: &PgPool,
+    db: impl Acquire<'_, Database = Postgres>,
     id: Uuid,
     bio: Option<&str>,
     links: &[String],
@@ -218,6 +218,42 @@ pub async fn set_profile(
     super::link_sites::add(&mut *tx, domains).await?;
     tx.commit().await?;
     Ok(user)
+}
+
+/// A new bio and links, as `set_profile` takes them.
+pub struct About<'a> {
+    pub bio: Option<&'a str>,
+    pub links: &'a [String],
+    /// The links' `link_domain`s.
+    pub domains: &'a [String],
+}
+
+/// `set_username` and `set_profile` in one transaction, either left out
+/// (`None`): the user as saved, or `None` if the username is taken, and
+/// then nothing's changed.
+pub async fn save_profile(
+    db: &PgPool,
+    id: Uuid,
+    username: Option<&str>,
+    about: Option<About<'_>>,
+) -> sqlx::Result<Option<User>> {
+    let mut tx = db.begin().await?;
+    let mut saved = None;
+    if let Some(username) = username {
+        let Some(user) = set_username(&mut *tx, id, username).await? else {
+            return Ok(None);
+        };
+        saved = Some(user);
+    }
+    if let Some(about) = about {
+        saved = Some(set_profile(&mut *tx, id, about.bio, about.links, about.domains).await?);
+    }
+    let saved = match saved {
+        Some(user) => user,
+        None => find_by_id(&mut *tx, id).await?.ok_or(sqlx::Error::RowNotFound)?,
+    };
+    tx.commit().await?;
+    Ok(Some(saved))
 }
 
 /// Makes a verified account an admin, for `auth::admin_domain`.

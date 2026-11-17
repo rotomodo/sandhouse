@@ -40,7 +40,9 @@ impl AuthError {
             Self::EmailTaken => "There's already an account with that email. Sign in instead.",
             Self::BadEmail => "That doesn't look like an email address.",
             Self::BadPassword => "Passwords need 8 to 128 characters.",
-            Self::Suspended => "This account has been suspended. If you think that's a mistake, contact support@rotomodo.com.",
+            Self::Suspended => {
+                "This account has been suspended. If you think that's a mistake, contact support@rotomodo.com."
+            }
             Self::GoogleFailed => "Signing in with Google didn't finish. Try again.",
             Self::Apple => "Sign in with Apple didn't work. Please try again.",
             Self::AppleNoEmail => "Apple sign in failed. Try signing in with your email instead.",
@@ -78,19 +80,20 @@ impl ResetError {
 pub fn check_email(email: &str) -> Result<(), AuthError> {
     let plausible = email.chars().count() <= EMAIL_MAX_CHARS
         && !email.chars().any(char::is_whitespace)
-        && email
-            .rsplit_once('@')
-            .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty());
+        && email.rsplit_once('@').is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty());
     if plausible { Ok(()) } else { Err(AuthError::BadEmail) }
+}
+
+/// An email as typed, trimmed, if `check_email` takes it.
+pub fn clean_email(email: &str) -> Result<&str, AuthError> {
+    let email = email.trim();
+    check_email(email)?;
+    Ok(email)
 }
 
 pub fn check_password(password: &str) -> Result<(), AuthError> {
     let chars = password.chars().count();
-    if (PASSWORD_MIN_CHARS..=PASSWORD_MAX_CHARS).contains(&chars) {
-        Ok(())
-    } else {
-        Err(AuthError::BadPassword)
-    }
+    if (PASSWORD_MIN_CHARS..=PASSWORD_MAX_CHARS).contains(&chars) { Ok(()) } else { Err(AuthError::BadPassword) }
 }
 
 #[cfg(test)]

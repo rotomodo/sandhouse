@@ -46,6 +46,19 @@ impl User {
         self.username.as_deref().unwrap_or(&self.email)
     }
 
+    /// Whether `typed` is this account's email, as typed to confirm
+    /// something: spaces around it and case aside.
+    pub fn is_email(&self, typed: &str) -> bool {
+        typed.trim().eq_ignore_ascii_case(&self.email)
+    }
+
+    /// A username as typed, trimmed, if `validate_username` takes it.
+    pub fn clean_username(name: &str) -> Result<String, String> {
+        let name = name.trim();
+        Self::validate_username(name)?;
+        Ok(name.to_owned())
+    }
+
     /// ASCII letters, digits, `_` and `-`, so names are easy to type, can go
     /// in a URL as-is, and can't impersonate each other with lookalike
     /// characters. Case is kept for display; uniqueness ignores it (see the
@@ -53,11 +66,7 @@ impl User {
     pub fn validate_username(name: &str) -> Result<(), String> {
         let len = name.chars().count();
         if !(Self::MIN_USERNAME..=Self::MAX_USERNAME).contains(&len) {
-            return Err(format!(
-                "usernames are {} to {} characters",
-                Self::MIN_USERNAME,
-                Self::MAX_USERNAME,
-            ));
+            return Err(format!("usernames are {} to {} characters", Self::MIN_USERNAME, Self::MAX_USERNAME,));
         }
         if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
             return Err("usernames can only use letters, numbers, _ and -".into());
@@ -124,6 +133,12 @@ impl ProfileInput {
     pub fn bio(&self) -> Option<&str> {
         Some(self.bio.as_str()).filter(|bio| !bio.is_empty())
     }
+
+    /// The links' sites (`link_domain`), for their icons: after `validate`,
+    /// one a link.
+    pub fn link_domains(&self) -> Vec<String> {
+        self.social_links.iter().filter_map(|link| link_domain(link)).collect()
+    }
 }
 
 /// The site a profile link points at, for its label and icon: the host,
@@ -167,8 +182,24 @@ pub fn link_icon_url(domain: &str) -> String {
 /// Names that would pass for the site or a staff account, or clash with our
 /// own paths if profiles get `/<username>` URLs. Compared lowercased.
 const RESERVED_USERNAMES: &[&str] = &[
-    "account", "admin", "administrator", "api", "help", "me", "mod", "moderator", "post", "root",
-    "sandhouse", "settings", "signin", "signout", "someone", "staff", "support", "system",
+    "account",
+    "admin",
+    "administrator",
+    "api",
+    "help",
+    "me",
+    "mod",
+    "moderator",
+    "post",
+    "root",
+    "sandhouse",
+    "settings",
+    "signin",
+    "signout",
+    "someone",
+    "staff",
+    "support",
+    "system",
 ];
 
 /// What anyone can see about a user: authors of posts and comments, the other
@@ -226,6 +257,14 @@ pub struct Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_names_are_trimmed_before_checking() {
+        assert_eq!(User::clean_username("  maya ").as_deref(), Ok("maya"));
+        assert!(User::clean_username("  ").is_err());
+        assert_eq!(crate::auth::clean_email(" maya@test.invalid "), Ok("maya@test.invalid"));
+        assert!(crate::auth::clean_email("maya at test").is_err());
+    }
 
     #[test]
     fn usernames() {
