@@ -429,11 +429,6 @@ pub fn read_bibtex(text: &str) -> Result<Vec<FoundRef>, String> {
     Ok(out)
 }
 
-/// The citation keys in a .bib file's text, for `\cite{` to offer.
-pub fn keys_in(bib: &str) -> Vec<String> {
-    Bibliography::parse(bib).map(|bibliography| bibliography.keys().map(str::to_owned).collect()).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,7 +482,6 @@ mod tests {
         let read = read_bibtex(pasted).unwrap();
         assert_eq!(read.iter().map(|it| it.key.as_str()).collect::<Vec<_>>(), ["knuth1984", "x"]);
         assert_eq!(read[1].year, "2021");
-        assert_eq!(keys_in(pasted), ["knuth1984", "x"]);
         assert!(read_bibtex("not bibtex at all").is_err());
     }
 
