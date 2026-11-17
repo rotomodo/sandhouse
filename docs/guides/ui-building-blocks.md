@@ -35,7 +35,13 @@ ErrorLine { error: restore.error() }
 - Rows of a list that report to one error line atop it (the trash) each
   make theirs from that signal: `Mutation { busy: use_signal(|| false), error }`.
 - Forms that also say "Saved" (the account pages) use `FormStatus`,
-  `StatusLine` and `SubmitButton`.
+  `StatusLine` and `SubmitButton`, and send with `FormStatus::run(status,
+  call, |answer| "Saved.")`: `Saving` meanwhile, then `Saved` with what
+  `on_ok` returns, or `Failed` with why not.
+- A password box is a `PasswordField { id, label }`: `new` for one being
+  chosen (minimum length, `new-password`), `hint` under it, `name` in a
+  form that posts, `value` (a `Signal<String>`) in one that sends from
+  here.
 
 ## Icon buttons
 

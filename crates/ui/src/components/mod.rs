@@ -65,11 +65,13 @@ pub use dropdown::{
 pub use dropped_files::{take_dropped_files, take_picked_files};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};
 pub use footer::Footer;
-pub use form::{ErrorLine, FormStatus, Mutation, MutationError, StatusLine, SubmitButton, fit_to_text, use_mutation};
+pub use form::{
+    ErrorLine, FormStatus, Mutation, MutationError, PasswordField, StatusLine, SubmitButton, fit_to_text, use_mutation,
+};
 pub use friend_button::FriendButton;
 pub use guest_note::GuestNote;
-pub use icon_button::IconButton;
 pub use hydrated::use_hydrated;
+pub use icon_button::IconButton;
 pub use invite_menu::InviteItems;
 pub use join_button::JoinButton;
 pub use link_icon::LinkIcon;
