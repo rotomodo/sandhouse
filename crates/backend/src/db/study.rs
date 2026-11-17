@@ -20,6 +20,9 @@ use sqlx::{PgPool, types::Uuid};
 
 use super::{Affects, space_docs};
 use models::{
+    page::PAGE,
+    slides::PRESENTATION,
+    space_doc::Kind,
     study::{
         CardProgress, DECK, DeckFile, DeckRecords, DeckStanding, MemberProgress, QUIZ, QuizInput, QuizScore,
         SpaceRecords, TOP_BOX, due_after, next_box,
@@ -47,11 +50,12 @@ pub async fn space_records(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) 
                    WHERE p.deck_id = d.id AND p.user_id = $3 AND p.card_id = ANY(d.item_ids)
                      AND p.box >= $4) AS "learned!"
            FROM space_docs d
-           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL"#,
+           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = $5 AND d.trashed_at IS NULL"#,
         board,
         space,
         viewer,
         TOP_BOX,
+        DECK.name(),
     )
     .fetch_all(db)
     .await?;
@@ -103,13 +107,14 @@ async fn scores(
                    ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS "last_score?: Vec<i16>"
            FROM space_docs q
            JOIN space_docs d ON d.id = q.parent_id
-           WHERE q.board_id = $1 AND q.kind = 'quiz' AND q.trashed_at IS NULL
+           WHERE q.board_id = $1 AND q.kind = $5 AND q.trashed_at IS NULL
              AND ($2::uuid IS NULL OR d.id = $2)
              AND ($4::uuid IS NULL OR (d.space_id = $4 AND d.trashed_at IS NULL))"#,
         board,
         deck,
         viewer,
         space,
+        QUIZ.name(),
     )
     .fetch_all(db)
     .await?;
@@ -186,11 +191,12 @@ pub async fn record_answer(
     let mut tx = db.begin().await?;
     let live = sqlx::query_scalar!(
         "SELECT d.id FROM space_docs d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'deck' AND $3 = ANY(d.item_ids)
+         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = $4 AND $3 = ANY(d.item_ids)
            AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
         board,
         deck,
         card,
+        DECK.name(),
     )
     .fetch_optional(&mut *tx)
     .await?;
@@ -245,10 +251,10 @@ pub async fn record_quiz(
     sqlx::query!(
         "INSERT INTO quiz_attempts (deck_id, user_id, quiz_id, correct, total)
          SELECT d.id, $3, $6, $4, $5 FROM space_docs d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = $7 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
            AND ($6::uuid IS NULL
                 OR EXISTS (SELECT 1 FROM space_docs q
-                           WHERE q.id = $6 AND q.kind = 'quiz' AND q.parent_id = d.id AND q.trashed_at IS NULL
+                           WHERE q.id = $6 AND q.kind = $8 AND q.parent_id = d.id AND q.trashed_at IS NULL
                              AND q.size >= $5::smallint))",
         board,
         deck,
@@ -256,6 +262,8 @@ pub async fn record_quiz(
         correct,
         total,
         quiz,
+        DECK.name(),
+        QUIZ.name(),
     )
     .one(db)
     .await
@@ -272,10 +280,14 @@ pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Uu
 /// new to them again. Their quiz scores stay. False if there's no such
 /// deck on the board.
 pub async fn reset_progress(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let found =
-        sqlx::query_scalar!("SELECT id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'deck'", board, deck)
-            .fetch_optional(db)
-            .await?;
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3",
+        board,
+        deck,
+        DECK.name(),
+    )
+    .fetch_optional(db)
+    .await?;
     if found.is_none() {
         return Ok(false);
     }
@@ -317,6 +329,12 @@ pub async fn card_images_last_hour(db: &PgPool, by: Uuid) -> sqlx::Result<i64> {
     .await
 }
 
+/// The kinds of document whose pictures are in `card_images`, by name:
+/// decks', presentations' and pages'.
+fn pictured() -> [&'static str; 3] {
+    [DECK.name(), PRESENTATION.name(), PAGE.name()]
+}
+
 /// A card picture (or a page's: they share the store): its type and the
 /// object its bytes are, for `viewer` if they're on its board, or for anyone if it's shown in
 /// something public on its board (a card of a public deck, a page or
@@ -325,16 +343,18 @@ pub async fn card_images_last_hour(db: &PgPool, by: Uuid) -> sqlx::Result<i64> {
 pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Result<Option<(String, String)>> {
     // As the Markdown has it (`models::study::card_image_url`).
     let shown = format!("%{}%", super::like_escape(&models::study::card_image_url(id)));
+    let pictured = pictured();
     let row = sqlx::query!(
         r#"SELECT i.content_type, i.object_key FROM card_images i
            WHERE i.id = $1
              AND (EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)
                   OR EXISTS (SELECT 1 FROM space_docs d JOIN spaces s ON s.id = d.space_id
-                             WHERE d.board_id = i.board_id AND d.kind IN ('deck', 'slides', 'page') AND s.is_public
+                             WHERE d.board_id = i.board_id AND d.kind = ANY($4) AND s.is_public
                                AND s.trashed_at IS NULL AND d.trashed_at IS NULL AND d.plain_text LIKE $3))"#,
         id,
         viewer,
         shown,
+        &pictured as &[&str],
     )
     .fetch_optional(db)
     .await?;
@@ -346,17 +366,19 @@ pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Re
 pub async fn card_image_objects(db: &PgPool, ids: &[Uuid], viewer: Option<Uuid>) -> sqlx::Result<Vec<(Uuid, String)>> {
     let shown: Vec<String> =
         ids.iter().map(|id| format!("%{}%", super::pages::like_escape(&models::study::card_image_url(*id)))).collect();
+    let pictured = pictured();
     let rows = sqlx::query!(
         r#"SELECT i.id AS "id!", i.object_key AS "object_key!"
            FROM unnest($1::uuid[], $3::text[]) AS w (id, shown)
            JOIN card_images i ON i.id = w.id
            WHERE EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)
               OR EXISTS (SELECT 1 FROM space_docs d JOIN spaces s ON s.id = d.space_id
-                         WHERE d.board_id = i.board_id AND d.kind IN ('deck', 'slides', 'page') AND s.is_public
+                         WHERE d.board_id = i.board_id AND d.kind = ANY($4) AND s.is_public
                            AND s.trashed_at IS NULL AND d.trashed_at IS NULL AND d.plain_text LIKE w.shown)"#,
         ids,
         viewer,
         &shown,
+        &pictured as &[&str],
     )
     .fetch_all(db)
     .await?;

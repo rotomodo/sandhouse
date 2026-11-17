@@ -725,16 +725,23 @@ pub struct Listed {
     pub updated_at: DateTime<Utc>,
 }
 
+/// The names of the kinds of document that are records' bodies
+/// (`Kind::record`): listed with their rows, not as files.
+fn records() -> Vec<String> {
+    space_doc::kinds().iter().filter(|kind| kind.record()).map(|kind| kind.name().to_owned()).collect()
+}
+
 /// The documents out of the trash (and whose parent is) in `spaces`, all
 /// on `board`, oldest first in each.
 pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<Listed>> {
     let rows = sqlx::query!(
         "SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.updated_at FROM space_docs d
-         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL AND d.kind <> 'work-item'
+         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL AND d.kind <> ALL($3)
            AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)
          ORDER BY d.space_id, d.position, d.created_at, d.id",
         board,
         spaces,
+        &records(),
     )
     .fetch_all(db)
     .await?;
@@ -851,8 +858,6 @@ pub struct Trashed {
 /// or parent is in the trash: they're in it with them. Nor those in a
 /// space `viewer` can't see.
 pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Trashed>> {
-    let records: Vec<String> =
-        space_doc::kinds().iter().filter(|kind| kind.record()).map(|kind| kind.name().to_owned()).collect();
     let rows = sqlx::query!(
         r#"SELECT d.id, d.kind, d.space_id, s.title AS space_title, d.title, d.trashed_at AS "trashed_at!",
                   p.id AS "parent_id?", p.title AS "parent_title?",
@@ -870,7 +875,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
              AND p.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $3)
            ORDER BY d.trashed_at DESC, d.id"#,
         board,
-        &records,
+        &records(),
         viewer,
     )
     .fetch_all(db)

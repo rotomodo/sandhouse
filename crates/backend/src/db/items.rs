@@ -23,6 +23,7 @@ use models::{
     },
     slides::PresentationFile,
     space::{Space, SpaceKind},
+    space_doc::Kind,
     study::DeckFile,
     wiki,
     work_item::{Priority, WorkItemState},
@@ -143,10 +144,13 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
 
     let pages = of(ItemKind::Page);
     if !pages.is_empty() {
-        let rows =
-            sqlx::query!("SELECT id, title, plain_text FROM space_docs WHERE id = ANY($1) AND kind = 'page'", &pages)
-                .fetch_all(db)
-                .await?;
+        let rows = sqlx::query!(
+            "SELECT id, title, plain_text FROM space_docs WHERE id = ANY($1) AND kind = $2",
+            &pages,
+            models::page::PAGE.name(),
+        )
+        .fetch_all(db)
+        .await?;
         for row in rows {
             let excerpt = wiki::excerpt(super::pages::body_in(&row.title, &row.plain_text), EXCERPT_CHARS);
             out.push((ItemRef::new(ItemKind::Page, row.id), Preview::Page { excerpt }));
@@ -202,8 +206,9 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
         let rows = sqlx::query!(
             r#"SELECT d.id, d.size + (SELECT count(*) FROM latex_uploads u WHERE u.doc_id = d.id) AS "files!",
                       EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf_key IS NOT NULL) AS "compiled!"
-               FROM space_docs d WHERE d.id = ANY($1) AND d.kind = 'latex'"#,
+               FROM space_docs d WHERE d.id = ANY($1) AND d.kind = $2"#,
             &latex,
+            models::latex::LATEX.name(),
         )
         .fetch_all(db)
         .await?;
