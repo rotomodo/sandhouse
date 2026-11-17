@@ -14,7 +14,7 @@
 //! before reaching into it (`sight`, through `actions::Actor::within`).
 
 use chrono::{DateTime, Utc};
-use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
+use sqlx::{Acquire, PgConnection, PgExecutor, PgPool, Postgres, types::Uuid};
 
 use super::{Affects, boards::lock_board};
 use models::{
@@ -64,6 +64,39 @@ fn counted(kind: SpaceKind) -> Option<&'static dyn Kind> {
         SpaceKind::Latex => Some(&LATEX),
         SpaceKind::Todo | SpaceKind::App => None,
     }
+}
+
+/// What a todo board has, of what it may only have so many of.
+pub(super) struct TodoHas {
+    pub labels: i64,
+    pub cycles: i64,
+}
+
+/// Locks todo board `space` on `board` (out of the trash) in `tx`, so
+/// two adding to it at once take turns and can't both take its last
+/// place, and counts what it has once it's held. `None` if there's no
+/// such todo board.
+pub(super) async fn lock_todo(tx: &mut PgConnection, board: Uuid, space: Uuid) -> sqlx::Result<Option<TodoHas>> {
+    let todo = sqlx::query_scalar!(
+        "SELECT id FROM spaces WHERE id = $2 AND board_id = $1 AND kind = 'todo' AND trashed_at IS NULL FOR UPDATE",
+        board,
+        space,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if todo.is_none() {
+        return Ok(None);
+    }
+    // A statement of its own, so it sees what whoever held it before added.
+    let has = sqlx::query_as!(
+        TodoHas,
+        r#"SELECT (SELECT count(*) FROM work_item_labels WHERE space_id = $1) AS "labels!",
+                  (SELECT count(*) FROM work_item_cycles WHERE space_id = $1) AS "cycles!""#,
+        space,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Some(has))
 }
 
 /// The ids of the spaces `list` gives, and nothing else of them: what a

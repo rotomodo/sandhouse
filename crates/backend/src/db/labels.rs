@@ -6,7 +6,7 @@
 
 use sqlx::{PgConnection, PgPool, types::Uuid};
 
-use super::Affects;
+use super::{Affects, spaces::lock_todo};
 use models::work_item::{Label, LabelColor, LabelInput};
 
 /// What a label row reads as. Its color is only ever written from
@@ -50,29 +50,16 @@ pub enum Saved {
     Full,
 }
 
-/// Whether `err` is the name already being taken.
-fn taken(err: &sqlx::Error) -> bool {
-    err.as_database_error().and_then(|err| err.constraint()) == Some("work_item_labels_name_idx")
-}
+/// The unique index a label's name, taken already, breaks.
+const NAME_TAKEN: &str = "work_item_labels_name_idx";
 
 /// Adds a label to todo board `space`; `input` is already checked.
 pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &LabelInput) -> sqlx::Result<Saved> {
     let mut tx = db.begin().await?;
-    // Locks the space's row, so two at once can't both take the last place.
-    let todo = sqlx::query_scalar!(
-        "SELECT id FROM spaces WHERE id = $2 AND board_id = $1 AND kind = 'todo' AND trashed_at IS NULL FOR UPDATE",
-        board,
-        space,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if todo.is_none() {
+    let Some(has) = lock_todo(&mut tx, board, space).await? else {
         return Ok(Saved::Gone);
-    }
-    let n = sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM work_item_labels WHERE space_id = $1"#, space)
-        .fetch_one(&mut *tx)
-        .await?;
-    if n as usize >= LabelInput::MAX_PER_SPACE {
+    };
+    if has.labels as usize >= LabelInput::MAX_PER_SPACE {
         return Ok(Saved::Full);
     }
     let added = sqlx::query_scalar!(
@@ -86,10 +73,8 @@ pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &Lab
     )
     .fetch_one(&mut *tx)
     .await;
-    let id = match added {
-        Ok(id) => id,
-        Err(err) if taken(&err) => return Ok(Saved::Taken),
-        Err(err) => return Err(err),
+    let Some(id) = super::unless_taken(added, NAME_TAKEN)? else {
+        return Ok(Saved::Taken);
     };
     tx.commit().await?;
     Ok(Saved::Saved(Label { id, space_id: space, name: input.name.clone(), color: input.color }))
@@ -111,7 +96,7 @@ pub async fn update(db: &PgPool, board: Uuid, id: Uuid, input: &LabelInput) -> s
             Ok(Saved::Saved(Label { id, space_id: row.space_id, name: input.name.clone(), color: input.color }))
         }
         Ok(None) => Ok(Saved::Gone),
-        Err(err) if taken(&err) => Ok(Saved::Taken),
+        Err(err) if super::taken(&err, NAME_TAKEN) => Ok(Saved::Taken),
         Err(err) => Err(err),
     }
 }
