@@ -33,8 +33,10 @@ use tokio::sync::Semaphore;
 
 struct Service {
     pictures: pictures::Fetcher,
-    /// One permit per page being laid out.
-    jobs: Semaphore,
+    /// One permit per page being laid out, held by the Typst job itself:
+    /// if the app gives up and the handler is dropped, the render goes on
+    /// and keeps its permit until it ends.
+    jobs: Arc<Semaphore>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -46,7 +48,7 @@ fn main() -> anyhow::Result<()> {
 
     let addr = env::var("PDF_ADDR").unwrap_or_else(|_| "0.0.0.0:8090".into());
     let jobs = env::var("PDF_JOBS").ok().and_then(|jobs| jobs.parse().ok()).filter(|&jobs| jobs > 0).unwrap_or(2);
-    let service = Arc::new(Service { pictures: pictures::Fetcher::new()?, jobs: Semaphore::new(jobs) });
+    let service = Arc::new(Service { pictures: pictures::Fetcher::new()?, jobs: Arc::new(Semaphore::new(jobs)) });
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     runtime.block_on(async move {
@@ -77,14 +79,18 @@ async fn pdf(State(service): State<Arc<Service>>, Json(request): Json<PdfRequest
     if request.body.len() > Page::MAX_BODY || request.title.len() > Page::MAX_TITLE {
         return (StatusCode::PAYLOAD_TOO_LARGE, "page too long").into_response();
     }
-    let Ok(_permit) = service.jobs.acquire().await else {
+    let Ok(permit) = service.jobs.clone().acquire_owned().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let started = std::time::Instant::now();
     let mut pictures = service.pictures.fetch(markup::picture_urls(&request.body)).await;
     pictures.extend(pictures::uploaded(&request.uploads));
     let fetched = started.elapsed();
-    let rendered = tokio::task::spawn_blocking(move || render::render(&request, pictures)).await;
+    let rendered = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        render::render(&request, pictures)
+    })
+    .await;
     match rendered {
         Ok(Ok(pdf)) => {
             tracing::info!(bytes = pdf.len(), ?fetched, took = ?started.elapsed(), "made a PDF");
