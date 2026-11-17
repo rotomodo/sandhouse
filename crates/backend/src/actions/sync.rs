@@ -81,6 +81,12 @@ pub async fn push(actor: &Actor<'_>, board: Uuid, docs: &[PushDoc]) -> ActionRes
     if docs.len() > MAX_PUSH {
         return Err(invalid(format!("at most {MAX_PUSH} documents at once")));
     }
+    // How they see every document already there, in one lookup, for the
+    // checks below.
+    let there: Vec<Uuid> = docs.iter().filter(|doc| doc.new.is_none()).map(|doc| doc.id).collect();
+    if !there.is_empty() {
+        actor.see_docs(board, &there).await?;
+    }
     let mut refused: Vec<Result<Option<String>, Pushed>> = Vec::with_capacity(docs.len());
     let mut incoming = Vec::with_capacity(docs.len());
     for doc in docs {

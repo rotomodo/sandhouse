@@ -62,6 +62,49 @@ pub async fn member_access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result
     Ok(access(db, board, user).await?.and_then(|(_, access)| access))
 }
 
+/// A board someone has joined, with what `Actor` decides their reach
+/// from (`Actor::reach_from`), as `reached` reads it.
+#[derive(Clone, Debug)]
+pub struct Reached {
+    pub id: Uuid,
+    pub name: String,
+    /// What they may do there (`member_access`).
+    pub access: Access,
+    /// Whether MCP clients may work in it (`mcp_enabled`).
+    pub mcp_enabled: bool,
+}
+
+/// The boards `user` has joined (only those in `only`, if given), each with
+/// their access there and its MCP switch, in the order they joined them:
+/// one query however many, where `member_access` and `mcp_enabled` would
+/// be two a board.
+pub async fn reached(db: &PgPool, user: Uuid, only: Option<&[Uuid]>) -> sqlx::Result<Vec<Reached>> {
+    let rows = sqlx::query!(
+        r#"SELECT b.id, b.name, b.mcp_enabled,
+                  CASE WHEN m.user_id = b.owner_id THEN 'owner'::board_role ELSE m.role END AS "role!: Role",
+                  c.id AS "custom_id?", c.name AS "custom_name?",
+                  board_member_permissions(b.id, $1) AS "permissions!"
+           FROM board_members m
+           JOIN boards b ON b.id = m.board_id
+           LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id
+           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL
+             AND ($2::uuid[] IS NULL OR m.board_id = ANY($2))
+           ORDER BY m.joined_at, b.id"#,
+        user,
+        only,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let custom = row.custom_id.zip(row.custom_name);
+            let access = access_from(Some(row.role), custom, &row.permissions)?;
+            Some(Reached { id: row.id, name: row.name, access, mcp_enabled: row.mcp_enabled })
+        })
+        .collect())
+}
+
 /// A page of who's on the board in what role, for its overview: `None` if
 /// there's no such board, or `viewer` may not see who's on it (a private
 /// board they haven't joined). In `MemberOrder::Role`, the owner first,

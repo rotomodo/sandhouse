@@ -350,3 +350,25 @@ pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Re
     .await?;
     Ok(row.map(|row| (row.content_type, row.object_key)))
 }
+
+/// `card_image` for each of `ids` that `viewer` may see, as `(id, object)`,
+/// in one query (in no particular order): a page's pictures, for its PDF.
+pub async fn card_image_objects(db: &PgPool, ids: &[Uuid], viewer: Option<Uuid>) -> sqlx::Result<Vec<(Uuid, String)>> {
+    let shown: Vec<String> =
+        ids.iter().map(|id| format!("%{}%", super::pages::like_escape(&models::study::card_image_url(*id)))).collect();
+    let rows = sqlx::query!(
+        r#"SELECT i.id AS "id!", i.object_key AS "object_key!"
+           FROM unnest($1::uuid[], $3::text[]) AS w (id, shown)
+           JOIN card_images i ON i.id = w.id
+           WHERE EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)
+              OR EXISTS (SELECT 1 FROM space_docs d JOIN spaces s ON s.id = d.space_id
+                         WHERE d.board_id = i.board_id AND d.kind IN ('deck', 'slides', 'page') AND s.is_public
+                           AND s.trashed_at IS NULL AND d.trashed_at IS NULL AND d.plain_text LIKE w.shown)"#,
+        ids,
+        viewer,
+        &shown,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.object_key)).collect())
+}

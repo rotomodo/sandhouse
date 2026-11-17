@@ -20,6 +20,7 @@ use super::{
     work_items::{self, Opened, body, open_live, put},
 };
 use models::{
+    inbox::NoticeKind,
     order::insert_before,
     work_item::{
         Checklist, ChecklistBody, SubItem, SubItemBody, SubItemChange, WorkItemBody, WorkItemInput, WorkItemState,
@@ -154,6 +155,53 @@ pub async fn add(
     .await
 }
 
+/// Adds sub-items titled `titles`, in order and unticked, to the end of the
+/// item's checklist titled `checklist` (case doesn't matter; made, last,
+/// if it has none by that title), or of its last one (made if it has none)
+/// if that's `None`: all in one change. `titles` and `checklist` are
+/// already trimmed and checked. `Full` if they don't all fit beside its
+/// own; `Refused` if a new checklist doesn't.
+pub async fn add_many(
+    db: &PgPool,
+    board: Uuid,
+    number: i32,
+    checklist: Option<&str>,
+    by: Uuid,
+    titles: &[String],
+) -> sqlx::Result<Outcome<Vec<SubItem>>> {
+    edit(db, board, number, by, |body| {
+        if count(body) + titles.len() > SubItem::MAX_PER_ITEM {
+            return Outcome::Full;
+        }
+        let at = match checklist {
+            None => last_or_new(body),
+            Some(title) => {
+                let title_lower = title.to_lowercase();
+                match body.checklists.iter().position(|list| list.title.to_lowercase() == title_lower) {
+                    Some(at) => at,
+                    None if body.checklists.len() >= Checklist::MAX_PER_ITEM => {
+                        return Outcome::Refused(format!(
+                            "this work item has {} checklists already, the most it can have",
+                            Checklist::MAX_PER_ITEM
+                        ));
+                    }
+                    None => {
+                        let id = id_of(Uuid::new_v4());
+                        body.checklists.push(ChecklistBody { id, title: title.to_owned(), items: Vec::new() });
+                        body.checklists.len() - 1
+                    }
+                }
+            }
+        };
+        let added: Vec<SubItem> =
+            titles.iter().map(|title| SubItem { id: Uuid::new_v4(), title: title.clone(), done: false }).collect();
+        let items = &mut body.checklists[at].items;
+        items.extend(added.iter().map(|sub| SubItemBody { id: id_of(sub.id), title: sub.title.clone(), done: false }));
+        Outcome::Done(added)
+    })
+    .await
+}
+
 /// Changes a sub-item's title or ticks it, by `by`; `change` is already
 /// checked. `Gone` if there's no such sub-item on the item, or it's in
 /// the trash.
@@ -264,7 +312,8 @@ async fn open_both(
 /// Makes a sub-item a work item of its own, by `by`: added to the same
 /// todo board with its title, in Todo (or Done, if it was ticked), in the
 /// same cycle as the item it was on, and gone from that item's checklist,
-/// in one transaction. Returns the new item's number.
+/// with the board's members told of it (`inbox::notify_members`), in one
+/// transaction. Returns the new item's number.
 pub async fn promote(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) -> sqlx::Result<Outcome<i32>> {
     let mut tx = db.begin().await?;
     let Some(mut item) = open_live(&mut tx, board, number).await? else {
@@ -284,6 +333,8 @@ pub async fn promote(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) 
     if let Err(why) = put(&mut tx, &mut item.doc, by, &body).await? {
         return Ok(Outcome::Refused(why));
     }
+    let made = work_items::id_of(&mut *tx, board, created).await?.ok_or(sqlx::Error::RowNotFound)?;
+    super::inbox::notify_members(&mut *tx, board, NoticeKind::WorkItem, by, Some(made)).await?;
     tx.commit().await?;
     Ok(Outcome::Done(created))
 }

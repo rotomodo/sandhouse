@@ -181,7 +181,8 @@ pub async fn export(conn: &mut PgConnection, shapes: &HashMap<String, Shape>, bo
 }
 
 /// The board's documents (`DOCS`), each its row but what's derived, with
-/// what it reads as (`value`).
+/// what it reads as (`value`). One statement, each snapshot with its edits
+/// (as `db::space_docs::values_of` reads them), however many there are.
 async fn export_docs(conn: &mut PgConnection, shape: &Shape, board: Uuid) -> sqlx::Result<Vec<Row>> {
     let derived = DOC_DERIVED.iter().map(|column| format!(" - '{column}'")).collect::<String>();
     let sql = format!(

@@ -436,7 +436,7 @@ async fn consent(
     // The session cookie is SameSite=Lax, so other sites can't post this
     // signed in anyway; this says no to any that try.
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok())
-        && origin.trim_end_matches('/') != state.public_url.as_str()
+        && !crate::mcp::same_origin(origin, &state.public_url)
     {
         return error_page("That form came from another site.");
     }
@@ -472,14 +472,13 @@ async fn consent(
         if picked.is_empty() || picked.len() > NewToken::MAX_BOARDS {
             return error_page("Pick at least one board (at most 50), or all of them. Go back and try again.");
         }
-        for &board in &picked {
-            match db::boards::member_access(&state.db, board, user.id).await {
-                Ok(Some(_)) => {}
-                Ok(None) => return error_page("You can only pick boards you're on."),
-                Err(err) => {
-                    tracing::error!("checking boards for an OAuth grant: {err}");
-                    return error_page("Something went wrong on our side. Try again in a moment.");
-                }
+        // All of them at once: the ones of those they're on.
+        match db::boards::reached(&state.db, user.id, Some(&picked)).await {
+            Ok(theirs) if theirs.len() == picked.len() => {}
+            Ok(_) => return error_page("You can only pick boards you're on."),
+            Err(err) => {
+                tracing::error!("checking boards for an OAuth grant: {err}");
+                return error_page("Something went wrong on our side. Try again in a moment.");
             }
         }
         Some(picked)

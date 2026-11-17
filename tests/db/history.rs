@@ -67,6 +67,35 @@ async fn take(pool: &PgPool, board: Uuid, kind: SnapshotKind) -> Option<Uuid> {
 }
 
 #[sqlx::test]
+async fn reading_a_boards_rows_is_a_few_queries_however_many_documents(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let pages = notes(&pool, board).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let shapes = scope::shapes(&mut conn).await.unwrap();
+    let mut made = Vec::new();
+    let mut counts = Vec::new();
+    for round in 0..2 {
+        for n in 0..[2, 10][round] {
+            let id = page(&pool, board, pages, None, &format!("Page {round}.{n}"), maya.id).await;
+            // An edit past its snapshot, which the export must take in.
+            assert!(
+                crate::save_page(&pool, board, id, maya.id, "Edited", &format!("edited {round}.{n}")).await.unwrap()
+            );
+            made.push(id);
+        }
+        let (rows, statements) = crate::statements(scope::export(&mut conn, &shapes, board)).await;
+        let rows = rows.unwrap();
+        let docs = &rows["space_docs"];
+        assert!(docs.len() >= made.len());
+        let json = docs.iter().map(|row| row.json.as_str()).collect::<String>();
+        assert!(json.contains(&format!("edited {round}.0")), "with its edits");
+        counts.push(statements);
+    }
+    assert_eq!(counts[0], counts[1], "not a query per document");
+}
+
+#[sqlx::test]
 async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
     let state = state(&pool);
     let maya = user(&pool, "maya").await;

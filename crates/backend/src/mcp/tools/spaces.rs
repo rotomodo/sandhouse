@@ -174,42 +174,29 @@ A file also says its space, what it's in (`parent_id`, `parent_title`: a quiz's 
 ];
 
 async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
-    let db = &ctx.state.db;
-    let mine = db::boards::mine(db, ctx.user()).await?;
+    // Every board's access and MCP switch in one query; `Actor` answers
+    // for each from those, as it would on a call there, so this never
+    // promises what a call then refuses.
     let mut boards = Vec::new();
-    for board in mine.boards.iter().filter(|board| ctx.bearer.allows_board(board.id)) {
-        let Some(access) = db::boards::member_access(db, board.id, ctx.user()).await? else {
-            continue;
-        };
-        let enabled = db::boards::mcp_enabled(db, board.id).await?.unwrap_or(false);
-        let can_read = enabled && access.can(Permission::McpRead);
-        // The same checks `Actor::allow` makes on each write, so this never
-        // promises a change the write then refuses.
-        let can_write = can_read
-            && access.can(Permission::McpWrite)
-            && ctx.bearer.access == TokenAccess::Write
-            && ctx.bearer.verified;
-        // Why not, since each needs a different fix.
-        let cant_write_because = if !enabled {
-            Some("MCP is off for this board (its owner or an admin turns it on in the board's Settings, under MCP)")
-        } else if !access.can(Permission::McpRead) {
-            Some("your role on this board doesn't include MCP access")
-        } else if ctx.bearer.access != TokenAccess::Write {
-            Some("this connection is read only (reconnect with write access)")
-        } else if !access.can(Permission::McpWrite) {
-            Some("your role on this board can read through MCP but not make changes")
-        } else if !ctx.bearer.verified {
-            Some("verify your email address on SandHouse before making changes")
-        } else {
-            None
+    for board in db::boards::reached(&ctx.state.db, ctx.user(), ctx.bearer.boards.as_deref()).await? {
+        let role = board.access.role_name.clone();
+        let reach = ctx.actor.reach_from(board.id, Some(board.access), board.mcp_enabled);
+        // Why not, since each needs a different fix. A read-only token is
+        // turned away before any tool that writes (`tools::call`).
+        let cant_write_because = match &reach {
+            Err(refusal) => Some(refusal.message().into_owned()),
+            Ok(_) if ctx.bearer.access != TokenAccess::Write => {
+                Some("this connection is read only (reconnect with write access)".to_owned())
+            }
+            Ok(access) => ctx.actor.may_change(access).err().map(|refusal| refusal.message().into_owned()),
         };
         boards.push(json!({
             "id": board.id,
             "name": board.name,
-            "your_role": access.role_name,
-            "mcp": if enabled { "on" } else { "off" },
-            "can_read": can_read,
-            "can_write": can_write,
+            "your_role": role,
+            "mcp": if board.mcp_enabled { "on" } else { "off" },
+            "can_read": reach.is_ok(),
+            "can_write": cant_write_because.is_none(),
             "cant_write_because": cant_write_because,
             "url": ctx.url(format!("/boards/{}", board.id)),
         }));

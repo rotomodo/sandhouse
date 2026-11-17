@@ -2,7 +2,7 @@
 //! and the `guests` migration for the whole story).
 
 use models::user::User;
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
 
 /// How long a guest's session lasts. Their boards live only on this one
 /// device, so it's long; the daily sweep (`sweep`) deletes guests whose
@@ -10,17 +10,20 @@ use sqlx::{PgPool, types::Uuid};
 pub const SESSION_DAYS: i32 = 365;
 
 /// A new guest.
-pub async fn create(db: &PgPool) -> sqlx::Result<User> {
+pub async fn create(db: impl PgExecutor<'_>) -> sqlx::Result<User> {
     sqlx::query_as!(User, "INSERT INTO users (email, is_guest) VALUES ('', true) RETURNING *").fetch_one(db).await
 }
 
 /// Starts a board for `guest` (`boards::create`), private and by invite
 /// only: nobody else can reach it until they sign in and say otherwise.
-pub async fn create_board(db: &PgPool, guest: Uuid, name: &str) -> sqlx::Result<Uuid> {
-    let id = super::boards::create(db, guest, name).await?;
+/// One transaction, so it's never public for a moment.
+pub async fn create_board(db: impl Acquire<'_, Database = Postgres>, guest: Uuid, name: &str) -> sqlx::Result<Uuid> {
+    let mut tx = db.begin().await?;
+    let id = super::boards::create(&mut *tx, guest, name).await?;
     sqlx::query!("UPDATE boards SET visibility = 'private', join_policy = 'invite' WHERE id = $1", id)
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(id)
 }
 

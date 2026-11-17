@@ -128,6 +128,27 @@ impl SubItem {
     pub fn validate_title(title: &str) -> Result<(), String> {
         check_len(title, Self::MAX_TITLE, "a sub-item")
     }
+
+    /// Titles of sub-items added at once, trimmed, if there's at least one,
+    /// no more than an item holds, and each is fine; or why not, naming the
+    /// one that isn't. Whether they fit beside the item's own, the server
+    /// checks.
+    pub fn checked_titles(titles: &[String]) -> Result<Vec<String>, String> {
+        if titles.is_empty() {
+            return Err("give at least one title".into());
+        }
+        if titles.len() > Self::MAX_PER_ITEM {
+            return Err(format!("a work item holds at most {} sub-items", Self::MAX_PER_ITEM));
+        }
+        titles
+            .iter()
+            .enumerate()
+            .map(|(i, title)| {
+                let title = title.trim().to_owned();
+                Self::validate_title(&title).map(|()| title).map_err(|err| format!("title {}: {err}", i + 1))
+            })
+            .collect()
+    }
 }
 
 /// One change to a sub-item, saved on its own.
@@ -234,6 +255,22 @@ impl Label {
     pub fn sorted(mut labels: Vec<Label>) -> Vec<Label> {
         labels.sort_by_key(|label| label.name.to_lowercase());
         labels
+    }
+
+    /// An item's labels (by id) as saved: sorted, without repeats.
+    pub fn trimmed_ids(mut ids: Vec<Uuid>) -> Vec<Uuid> {
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// Checks an item's labels, trimmed: no more than it can carry. That
+    /// they're its todo board's, the server checks.
+    pub fn validate_ids(ids: &[Uuid]) -> Result<(), String> {
+        if ids.len() > LabelInput::MAX_PER_ITEM {
+            return Err(format!("a work item can have at most {} labels", LabelInput::MAX_PER_ITEM));
+        }
+        Ok(())
     }
 }
 
@@ -515,11 +552,7 @@ impl WorkItemChange {
     pub fn trimmed(self) -> Self {
         match self {
             WorkItemChange::Title(title) => WorkItemChange::Title(title.trim().to_owned()),
-            WorkItemChange::Labels(mut labels) => {
-                labels.sort();
-                labels.dedup();
-                WorkItemChange::Labels(labels)
-            }
+            WorkItemChange::Labels(labels) => WorkItemChange::Labels(Label::trimmed_ids(labels)),
             other => other,
         }
     }
@@ -528,9 +561,7 @@ impl WorkItemChange {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             WorkItemChange::Title(title) => check_len(title, WorkItemInput::MAX_TITLE, "the title"),
-            WorkItemChange::Labels(labels) if labels.len() > LabelInput::MAX_PER_ITEM => {
-                Err(format!("a work item can have at most {} labels", LabelInput::MAX_PER_ITEM))
-            }
+            WorkItemChange::Labels(labels) => Label::validate_ids(labels),
             _ => Ok(()),
         }
     }
@@ -584,6 +615,18 @@ mod tests {
         let mut subitem = SubItem { id: Uuid::nil(), title: "a".into(), done: false };
         SubItemChange::Done(true).apply_to(&mut subitem);
         assert!(subitem.done);
+    }
+
+    #[test]
+    fn subitems_added_at_once_are_trimmed_and_checked_all_together() {
+        let titles = |list: &[&str]| list.iter().map(|title| title.to_string()).collect::<Vec<_>>();
+        assert_eq!(SubItem::checked_titles(&titles(&[" Sketch ", "Ink"])).unwrap(), ["Sketch", "Ink"]);
+        assert!(SubItem::checked_titles(&[]).is_err());
+        let err = SubItem::checked_titles(&titles(&["Sketch", "  "])).unwrap_err();
+        assert!(err.starts_with("title 2:"), "{err}");
+        let many = vec!["One".to_string(); SubItem::MAX_PER_ITEM + 1];
+        assert!(SubItem::checked_titles(&many).is_err());
+        assert!(SubItem::checked_titles(&many[1..]).is_ok());
     }
 
     #[test]

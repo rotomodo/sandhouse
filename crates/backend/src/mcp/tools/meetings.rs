@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BoardArgs, Ctx, Tool, ToolError, ToolResult, board_id, enum_schema, object, one_of, refused, uuid};
+use super::{BoardArgs, Ctx, Tool, ToolError, ToolResult, board_id, by, enum_schema, object, one_of, refused, uuid};
 use crate::{
     actions::{self, Need},
     db,
@@ -248,7 +248,7 @@ async fn meeting_json(ctx: &Ctx<'_>, meeting: &Meeting) -> ToolResult {
         "repeats": meeting.repeat.slug(),
         "repeat_until": meeting.repeat_until,
         "voice_channel": channel,
-        "scheduled_by": meeting.created_by.as_ref().and_then(|by| by.username.clone()),
+        "scheduled_by": by(&meeting.created_by),
         "url": ctx.url(format!("/boards/{}/meetings", meeting.board_id)),
     }))
 }

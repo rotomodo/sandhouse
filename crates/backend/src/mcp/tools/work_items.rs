@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Ctx, Tool, ToolError, ToolResult, board_id, enum_schema, members_named, number_schema, object, one_of, refused,
+    Ctx, Tool, ToolError, ToolResult, board_id, by, enum_schema, members_named, number_schema, object, one_of, refused,
     space_id, spaces_of, subitems,
 };
 use crate::{
@@ -19,9 +19,7 @@ use crate::{
 use models::{
     board::Permission,
     space::SpaceKind,
-    work_item::{
-        Comment, Label, LabelColor, LabelInput, Priority, WorkItem, WorkItemChange, WorkItemInput, WorkItemState,
-    },
+    work_item::{Comment, Label, LabelColor, LabelInput, Priority, WorkItem, WorkItemInput, WorkItemState},
 };
 
 pub(super) const TOOLS: &[Tool] = &[
@@ -208,7 +206,12 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
     let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?;
     let mut items = Vec::new();
     for space in spaces {
-        for item in db::work_items::list(db, args.board_id, space).await? {
+        // Its labels once, for all its items.
+        let (listed, labels) = tokio::try_join!(
+            db::work_items::list(db, args.board_id, space),
+            db::labels::list(db, args.board_id, space)
+        )?;
+        for item in listed {
             let wanted = match state {
                 Some(state) => item.state == state,
                 None => args.include_closed || !item.state.is_closed(),
@@ -219,11 +222,11 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
                     "title": item.title,
                     "state": item.state.slug(),
                     "priority": item.priority.slug(),
-                    "assignee": item.assignee.as_ref().and_then(|user| user.username.clone()),
+                    "assignee": by(&item.assignee),
                     "due_on": item.due_on,
                     "space_id": item.space_id,
                     "subitems": { "done": item.subitems.done, "total": item.subitems.total },
-                    "labels": label_names(db, &item).await?,
+                    "labels": names_of(&labels, &item.labels),
                     "comments": item.comments,
                 }));
             }
@@ -254,7 +257,7 @@ async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
 fn comment_json(comment: &Comment) -> Value {
     json!({
         "id": comment.id,
-        "author": comment.author.as_ref().and_then(|user| user.username.clone()),
+        "author": by(&comment.author),
         "body": comment.body,
         "created_at": comment.created_at,
         "edited_at": comment.edited_at,
@@ -266,8 +269,13 @@ async fn label_names(db: &sqlx::PgPool, item: &WorkItem) -> Result<Vec<String>, 
     if item.labels.is_empty() {
         return Ok(Vec::new());
     }
-    let labels = db::labels::list(db, item.board_id, item.space_id).await?;
-    Ok(labels.into_iter().filter(|label| item.labels.contains(&label.id)).map(|label| label.name).collect())
+    Ok(names_of(&db::labels::list(db, item.board_id, item.space_id).await?, &item.labels))
+}
+
+/// The names of labels `ids`, of their todo board's `labels` (in name
+/// order, as `db::labels::list` gives them).
+fn names_of(labels: &[Label], ids: &[Uuid]) -> Vec<String> {
+    labels.iter().filter(|label| ids.contains(&label.id)).map(|label| label.name.clone()).collect()
 }
 
 /// The work item numbered `number` on `board`.
@@ -289,10 +297,10 @@ pub(super) async fn item_json(ctx: &Ctx<'_>, item: &WorkItem) -> ToolResult {
         "description": item.description,
         "state": item.state.slug(),
         "priority": item.priority.slug(),
-        "assignee": item.assignee.as_ref().and_then(|user| user.username.clone()),
+        "assignee": by(&item.assignee),
         "due_on": item.due_on,
         "space_id": item.space_id,
-        "created_by": item.created_by.as_ref().and_then(|user| user.username.clone()),
+        "created_by": by(&item.created_by),
         "updated_at": item.updated_at,
         "in_trash": item.trashed_at.is_some(),
         "labels": label_names(&ctx.state.db, item).await?,
@@ -340,22 +348,6 @@ async fn labels_named(ctx: &Ctx<'_>, board: Uuid, space: Uuid, names: &[String])
                 })
         })
         .collect()
-}
-
-/// Gives item `number` (on todo board `space`) the labels named, if any
-/// were given, and returns it as it is now.
-async fn set_labels(
-    ctx: &Ctx<'_>,
-    board: Uuid,
-    space: Uuid,
-    item: WorkItem,
-    names: &Option<Vec<String>>,
-) -> Result<WorkItem, ToolError> {
-    let Some(names) = names else {
-        return Ok(item);
-    };
-    let labels = labels_named(ctx, board, space, names).await?;
-    Ok(actions::work_items::change(&ctx.actor, board, item.number, WorkItemChange::Labels(labels)).await?)
 }
 
 /// `fields` applied to `input` (which the action then trims and checks).
@@ -409,13 +401,11 @@ async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
         return refused("give the work item a title");
     }
     let input = apply(ctx, args.board_id, &args, WorkItemInput::new(String::new(), WorkItemState::Todo)).await?;
-    // Checked before it's added, so a wrong name doesn't leave an item
-    // without its labels.
-    if let Some(names) = &args.labels {
-        labels_named(ctx, args.board_id, space, names).await?;
-    }
-    let item = actions::work_items::create(&ctx.actor, args.board_id, space, input).await?;
-    let item = set_labels(ctx, args.board_id, space, item, &args.labels).await?;
+    let labels = match &args.labels {
+        Some(names) => labels_named(ctx, args.board_id, space, names).await?,
+        None => Vec::new(),
+    };
+    let item = actions::work_items::create_labelled(&ctx.actor, args.board_id, space, input, labels).await?;
     item_json(ctx, &item).await
 }
 
@@ -430,19 +420,14 @@ async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
     if item.trashed_at.is_some() {
         return refused("that work item is in the trash; a member can restore it first");
     }
-    let state_before = item.state;
     let input = apply(ctx, args.board_id, &args, WorkItemInput::from_item(&item)).await?;
-    if let Some(names) = &args.labels {
-        labels_named(ctx, args.board_id, item.space_id, names).await?;
-    }
-    let item = actions::work_items::update(&ctx.actor, args.board_id, number, input).await?;
-    let item = set_labels(ctx, args.board_id, item.space_id, item, &args.labels).await?;
+    let labels = match &args.labels {
+        Some(names) => Some(labels_named(ctx, args.board_id, item.space_id, names).await?),
+        None => None,
+    };
     // A new state puts it on top of its new column, as dragging it there
-    // would. (`update` has already; this only renumbers the column, which
-    // changes nothing the item says.)
-    if item.state != state_before {
-        db::work_items::set_state(&ctx.state.db, args.board_id, number, item.state).await?;
-    }
+    // would.
+    let item = actions::work_items::update_labelled(&ctx.actor, args.board_id, number, input, labels).await?;
     item_json(ctx, &item).await
 }
 

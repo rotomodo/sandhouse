@@ -362,13 +362,15 @@ pub async fn add_refs(
     if db::latex::ref_count(db, space).await? + found.len() as i64 > MAX_REFS as i64 {
         return Err(invalid(format!("a library can hold at most {MAX_REFS} references")));
     }
-    let mut added = Vec::new();
+    // The library's keys once, not a lookup per key tried.
+    let had: BTreeSet<String> = db::latex::ref_keys(db, space).await?.into_iter().collect();
+    let mut refs = Vec::with_capacity(found.len());
     let mut taken: BTreeSet<String> = BTreeSet::new();
     for found in found {
         let mut key = found.key.clone();
         if !replace {
             let mut n = 0u8;
-            while taken.contains(&key) || db::latex::has_key(db, space, &key).await? {
+            while taken.contains(&key) || had.contains(&key) {
                 n += 1;
                 if n > 26 {
                     break;
@@ -387,8 +389,15 @@ pub async fn add_refs(
             year: found.year,
             doi: found.doi,
         };
-        added.push(db::latex::put_ref(db, board, space, actor.user, &reference).await?);
+        refs.push(reference);
     }
+    // All of them, or none.
+    let mut tx = db.begin().await?;
+    let mut added = Vec::with_capacity(refs.len());
+    for reference in &refs {
+        added.push(db::latex::put_ref(&mut *tx, board, space, actor.user, reference).await?);
+    }
+    tx.commit().await?;
     Ok(added)
 }
 

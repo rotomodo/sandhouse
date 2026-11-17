@@ -31,7 +31,9 @@ Write one action and two thin adapters.
    - Trim, validate with the model's own `validate` (`.map_err(invalid)`).
    - The `db` calls, `?` on each; a row that should have been there is
      `.found(message)`.
-   - Side effects both ways in want: notices (`notify_members`), logs.
+   - Side effects both ways in want: notices (`notify_members`, written in
+     the transaction that makes the thing, so a failed one doesn't answer
+     an error for something that exists), logs.
 2. **The server function** builds the actor and calls the action:
 
    ```rust
@@ -68,7 +70,8 @@ Write one action and two thin adapters.
   is still a change both ways make; a server function that writes the
   `db` itself drifts from the tool that doesn't (they once validated
   cards differently). Whether someone may is `Actor`'s answer too, even
-  in a summary like MCP's `list_boards`.
+  in a summary like MCP's `list_boards`, which reads every board at once
+  (`db::boards::reached`) and asks `Actor::reach_from` of each.
 - **One change, one transaction.** An action that writes more than once
   opens one (`actor.state.db.begin()`) and passes `&mut *tx` to each `db`
   function, which takes `impl PgExecutor` or `impl Acquire` for that (see

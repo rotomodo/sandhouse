@@ -76,6 +76,44 @@ async fn subitems_go_in_order_tick_off_and_count(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn many_subitems_go_in_together_or_not_at_all(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = todo(&pool, board).await;
+    let number = item(&pool, board, space, maya.id, "Title screen").await;
+    let strings = |list: &[&str]| list.iter().map(|title| title.to_string()).collect::<Vec<_>>();
+
+    // Into its last checklist, made if it has none.
+    let added = subitems::add_many(&pool, board, number, None, maya.id, &strings(&["Sketch", "Ink"])).await.unwrap();
+    let Outcome::Done(added) = added else { panic!("not added") };
+    assert_eq!(added.iter().map(|sub| sub.title.as_str()).collect::<Vec<_>>(), ["Sketch", "Ink"]);
+
+    // Into the one by that title, whatever its case; made, last, if there's none.
+    let art = strings(&["Colour"]);
+    assert!(matches!(subitems::add_many(&pool, board, number, Some("art"), maya.id, &art).await, Ok(Outcome::Done(_))));
+    let more = strings(&["Shade"]);
+    assert!(matches!(
+        subitems::add_many(&pool, board, number, Some("ART"), maya.id, &more).await,
+        Ok(Outcome::Done(_))
+    ));
+    let lists = subitems::checklists(&pool, board, number).await.unwrap();
+    let shape: Vec<(&str, Vec<&str>)> = lists
+        .iter()
+        .map(|list| (list.title.as_str(), list.items.iter().map(|sub| sub.title.as_str()).collect()))
+        .collect();
+    assert_eq!(shape, [(Checklist::DEFAULT_TITLE, vec!["Sketch", "Ink"]), ("art", vec!["Colour", "Shade"])]);
+
+    // One too many: none go in.
+    let many = vec!["More".to_string(); SubItem::MAX_PER_ITEM - 3];
+    assert_eq!(subitems::add_many(&pool, board, number, None, maya.id, &many).await.unwrap(), Outcome::Full);
+    assert_eq!(titles(&pool, board, number).await.len(), 4);
+
+    // Not while it's in the trash.
+    assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
+    assert_eq!(subitems::add_many(&pool, board, number, None, maya.id, &art).await.unwrap(), Outcome::Gone);
+}
+
+#[sqlx::test]
 async fn subitems_move_between_items_on_the_same_board_only(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
@@ -169,6 +207,24 @@ async fn a_subitem_becomes_an_item_in_the_same_cycle(pool: PgPool) {
     );
     assert!(titles(&pool, board, number).await.is_empty());
     assert_eq!(subitems::promote(&pool, board, number, ticked.id, maya.id).await.unwrap(), Outcome::Gone);
+}
+
+#[sqlx::test]
+async fn a_promoted_subitem_tells_the_other_members_as_it_is_made(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = crate::actions::board_with(&pool, maya.id, &[priya.id]).await;
+    let space = todo(&pool, board).await;
+    let number = item(&pool, board, space, maya.id, "Title screen").await;
+    let logo = add(&pool, board, number, maya.id, "Logo").await;
+
+    let Outcome::Done(made) = subitems::promote(&pool, board, number, logo.id, maya.id).await.unwrap() else {
+        panic!("not made");
+    };
+    let theirs = backend::db::inbox::notices(&pool, priya.id, 10).await.unwrap();
+    assert_eq!(theirs.len(), 1);
+    assert_eq!(theirs[0].work_item, Some((made, "Logo".into())));
+    assert!(backend::db::inbox::notices(&pool, maya.id, 10).await.unwrap().is_empty(), "not the one who made it");
 }
 
 async fn cycle(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, name: &str) -> Uuid {

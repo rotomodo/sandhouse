@@ -34,6 +34,28 @@ async fn a_guests_boards_start_private_and_by_invite(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_new_guest_its_session_and_board_are_made_together_or_not_at_all(pool: PgPool) {
+    let (_, token_hash) = session::new_token();
+    let mut tx = pool.begin().await.unwrap();
+    let guest = db::guests::create(&mut *tx).await.unwrap();
+    db::sessions::create(&mut *tx, &token_hash, guest.id, db::guests::SESSION_DAYS).await.unwrap();
+    let board = db::guests::create_board(&mut *tx, guest.id, "Level ideas").await.unwrap();
+    drop(tx);
+    assert!(db::users::find_by_id(&pool, guest.id).await.unwrap().is_none());
+    assert!(db::sessions::find_user(&pool, &token_hash).await.unwrap().is_none());
+    assert!(db::boards::owner(&pool, board).await.unwrap().is_none());
+
+    let mut tx = pool.begin().await.unwrap();
+    let guest = db::guests::create(&mut *tx).await.unwrap();
+    db::sessions::create(&mut *tx, &token_hash, guest.id, db::guests::SESSION_DAYS).await.unwrap();
+    let board = db::guests::create_board(&mut *tx, guest.id, "Level ideas").await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(db::sessions::find_user(&pool, &token_hash).await.unwrap().map(|user| user.id), Some(guest.id));
+    let seen = db::boards::find(&pool, Some(guest.id), board).await.unwrap().unwrap();
+    assert_eq!((seen.visibility, seen.membership), (Visibility::Private, Membership::Owner));
+}
+
+#[sqlx::test]
 async fn signing_in_moves_the_guests_boards_to_the_account(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let guest = db::guests::create(&pool).await.unwrap();

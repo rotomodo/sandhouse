@@ -10,15 +10,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Ctx, Need, Tool, ToolResult, board_id, number_schema, object, refused, uuid, work_items::item_json};
-use crate::{
-    actions,
-    db::{self, spaces::Holder},
-};
-use models::{
-    board::Permission,
-    work_item::{Checklist, SubItem},
-};
+use super::{Ctx, Tool, ToolResult, board_id, number_schema, object, refused, uuid, work_items::item_json};
+use crate::{actions, db};
+use models::work_item::{Checklist, SubItem};
 
 pub(super) const TOOLS: &[Tool] = &[
     Tool {
@@ -154,54 +148,9 @@ struct AddSubItems {
     checklist: Option<String>,
 }
 
-/// The titles trimmed, if they're all fine and fit beside the `existing`
-/// ones; or why not, naming the one that isn't.
-fn checked_titles(titles: &[String], existing: usize) -> Result<Vec<String>, String> {
-    if titles.is_empty() {
-        return Err("give at least one title".into());
-    }
-    if existing + titles.len() > SubItem::MAX_PER_ITEM {
-        return Err(format!(
-            "that would make {} sub-items, and a work item holds at most {}",
-            existing + titles.len(),
-            SubItem::MAX_PER_ITEM
-        ));
-    }
-    titles
-        .iter()
-        .enumerate()
-        .map(|(i, title)| {
-            let title = title.trim().to_owned();
-            SubItem::validate_title(&title).map(|()| title).map_err(|err| format!("title {}: {err}", i + 1))
-        })
-        .collect()
-}
-
+/// All in one change: a bad title or one too many adds none.
 async fn add_subitems(ctx: &Ctx<'_>, args: AddSubItems) -> ToolResult {
-    ctx.within(args.board_id, Holder::WorkItem(args.number), Need::Write(Permission::Edit)).await?;
-    // All checked before any goes in, so a bad one doesn't leave half.
-    let existing = db::subitems::list(&ctx.state.db, args.board_id, args.number).await?.len();
-    let titles = match checked_titles(&args.titles, existing) {
-        Ok(titles) => titles,
-        Err(why) => return refused(why),
-    };
-    let checklist = match args.checklist.as_deref().map(str::trim) {
-        None => None,
-        Some(name) => {
-            let lists = db::subitems::checklists(&ctx.state.db, args.board_id, args.number).await?;
-            match lists.iter().find(|list| list.title.to_lowercase() == name.to_lowercase()) {
-                Some(list) => Some(list.id),
-                None => Some(
-                    actions::work_items::add_checklist(&ctx.actor, args.board_id, args.number, name.to_owned())
-                        .await?
-                        .id,
-                ),
-            }
-        }
-    };
-    for title in titles {
-        actions::work_items::add_subitem(&ctx.actor, args.board_id, args.number, checklist, title).await?;
-    }
+    actions::work_items::add_subitems(&ctx.actor, args.board_id, args.number, args.checklist, args.titles).await?;
     now(ctx, args.board_id, args.number).await
 }
 
@@ -270,20 +219,4 @@ async fn promote_subitem(ctx: &Ctx<'_>, args: SubItemArgs) -> ToolResult {
 async fn delete_subitem(ctx: &Ctx<'_>, args: SubItemArgs) -> ToolResult {
     actions::work_items::delete_subitem(&ctx.actor, args.board_id, args.number, args.subitem_id).await?;
     now(ctx, args.board_id, args.number).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn titles_are_trimmed_and_checked_all_at_once() {
-        let titles = |list: &[&str]| list.iter().map(|title| title.to_string()).collect::<Vec<_>>();
-        assert_eq!(checked_titles(&titles(&[" Sketch ", "Ink"]), 0).unwrap(), ["Sketch", "Ink"]);
-        assert!(checked_titles(&[], 0).is_err());
-        let err = checked_titles(&titles(&["Sketch", "  "]), 0).unwrap_err();
-        assert!(err.starts_with("title 2:"), "{err}");
-        assert!(checked_titles(&titles(&["One", "Two"]), SubItem::MAX_PER_ITEM - 1).is_err());
-        assert!(checked_titles(&titles(&["One"]), SubItem::MAX_PER_ITEM - 1).is_ok());
-    }
 }

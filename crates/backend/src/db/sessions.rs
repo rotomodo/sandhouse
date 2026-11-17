@@ -1,9 +1,15 @@
 use models::user::User;
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{Acquire, PgPool, Postgres, types::Uuid};
 
 /// Stores a new session, and prunes expired ones while we're here.
-pub async fn create(db: &PgPool, token_hash: &[u8], user_id: Uuid, days: i32) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM sessions WHERE expires_at < now()").execute(db).await?;
+pub async fn create(
+    db: impl Acquire<'_, Database = Postgres>,
+    token_hash: &[u8],
+    user_id: Uuid,
+    days: i32,
+) -> sqlx::Result<()> {
+    let mut conn = db.acquire().await?;
+    sqlx::query!("DELETE FROM sessions WHERE expires_at < now()").execute(&mut *conn).await?;
     sqlx::query!(
         "INSERT INTO sessions (token_hash, user_id, expires_at)
          VALUES ($1, $2, now() + make_interval(days => $3))",
@@ -11,7 +17,7 @@ pub async fn create(db: &PgPool, token_hash: &[u8], user_id: Uuid, days: i32) ->
         user_id,
         days,
     )
-    .execute(db)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
