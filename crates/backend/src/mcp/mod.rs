@@ -223,7 +223,7 @@ fn json_response(body: Value) -> Response {
 }
 
 /// Whether `origin` (an Origin header) is the site at `public_url`.
-fn same_origin(origin: &str, public_url: &str) -> bool {
+pub(crate) fn same_origin(origin: &str, public_url: &str) -> bool {
     let site = |url: &str| url::Url::parse(url).ok().map(|url| url.origin().ascii_serialization());
     site(origin).is_some_and(|origin| Some(origin) == site(public_url))
 }
