@@ -1,7 +1,7 @@
 //! Wikis, and what wiki pages have that other pages share: page history
 //! (`db::space_docs::{versions, at_version}`), links between
-//! pages (`db::pages::linked_from`), and public wikis
-//! (`db::spaces::public_wiki`).
+//! pages (`db::pages::linked_from`, kept as `space_docs.wiki_links`), and
+//! public wikis (`db::spaces::public_wiki`, `db::pages::public_wiki_view`).
 
 use backend::db::{boards, pages, space_docs, spaces};
 use models::{
@@ -333,4 +333,74 @@ async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: P
     assert!(found(&pool, wiki, None, "dragon").await.is_empty());
     assert!(set_public(&pool, board, wiki, true).await);
     assert_eq!(found(&pool, wiki, None, "dragon").await, ["Secret dragon", "Dragons", "Setup"]);
+}
+
+#[sqlx::test]
+async fn a_public_wiki_and_its_open_page_come_in_one_answer(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
+    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
+    let setup = pages::create(&pool, board, wiki, None, maya.id, "Setup", "").await.unwrap().unwrap();
+    assert!(crate::save_page(&pool, board, rules, maya.id, "Rules", "First, [[Setup]].").await.unwrap());
+    let elsewhere =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Plans", "").await.unwrap().unwrap();
+
+    assert!(pages::public_wiki_view(&pool, wiki, None).await.unwrap().is_none(), "not public yet");
+    assert!(set_public(&pool, board, wiki, true).await);
+
+    // No page asked for: the home page (the first, with none set).
+    let home = pages::public_wiki_view(&pool, wiki, None).await.unwrap().unwrap();
+    let open = home.page.as_ref().expect("a home page");
+    assert_eq!(open.page.id, rules);
+    assert_eq!(open.page.created_by, None, "who wrote it stays with the board");
+    assert_eq!(home.wiki.pages.len(), 2);
+
+    // A page asked for, with what links to it.
+    let view = pages::public_wiki_view(&pool, wiki, Some(setup)).await.unwrap().unwrap().view().unwrap();
+    assert_eq!(view.page.id, setup);
+    assert_eq!(view.linked_from.iter().map(|p| p.id).collect::<Vec<_>>(), [rules]);
+    assert_eq!(view.pages.len(), 2);
+
+    // Not one of its pages, or in the trash: nothing.
+    assert!(pages::public_wiki_view(&pool, wiki, Some(elsewhere)).await.unwrap().is_none());
+    assert!(space_docs::trash(&pool, board, setup, &PAGE, maya.id).await.unwrap());
+    assert!(pages::public_wiki_view(&pool, wiki, Some(setup)).await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn pages_from_before_wiki_links_were_kept_get_theirs_from_the_data_migration(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
+    let setup = pages::create(&pool, board, wiki, None, maya.id, "Setup", "").await.unwrap().unwrap();
+    let intro = pages::create(&pool, board, wiki, None, maya.id, "Intro", "").await.unwrap().unwrap();
+    assert!(
+        crate::save_page(&pool, board, intro, maya.id, "Intro", "Start with [[ setup |it]], not `[[Code]]`.")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        pages::linked_from(&pool, board, setup).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(),
+        [intro]
+    );
+
+    // As the pages already there were when the column came.
+    sqlx::query("UPDATE space_docs SET wiki_links = NULL").execute(&pool).await.unwrap();
+    assert!(pages::linked_from(&pool, board, setup).await.unwrap().is_empty());
+    assert_eq!(backend::migrate::pending(&pool).await.unwrap().len(), 1);
+
+    let pools = backend::Pools { db: pool.clone(), direct: pool.clone() };
+    backend::migrate::run(&pools).await.unwrap();
+    assert!(backend::migrate::pending(&pool).await.unwrap().is_empty());
+    let links: Vec<String> = sqlx::query_scalar("SELECT unnest(wiki_links) FROM space_docs WHERE id = $1")
+        .bind(intro)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(links, ["setup"]);
+    assert_eq!(
+        pages::linked_from(&pool, board, setup).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(),
+        [intro]
+    );
 }

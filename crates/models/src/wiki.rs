@@ -34,13 +34,43 @@ pub struct WikiPageView {
     pub linked_from: Vec<PageSummary>,
 }
 
+/// A public wiki (or diagram, slides or study space) and the page open in
+/// it, in one answer: the page asked for, or a wiki's home page when none
+/// was. Its pages come once, in `wiki` (`view` puts them back together).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PublicWikiView {
+    pub wiki: super::space::PublicWiki,
+    pub page: Option<PublicWikiPage>,
+}
+
+/// The page open in a `PublicWikiView`, without who wrote it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PublicWikiPage {
+    pub page: super::page::Page,
+    pub linked_from: Vec<PageSummary>,
+}
+
+impl PublicWikiView {
+    /// The open page as the reader takes it (`WikiPageView`).
+    pub fn view(&self) -> Option<WikiPageView> {
+        self.page.as_ref().map(|open| WikiPageView {
+            page: open.page.clone(),
+            pages: self.wiki.pages.clone(),
+            linked_from: open.linked_from.clone(),
+        })
+    }
+}
+
 /// A piece of text with its `[[links]]` picked out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Piece<'a> {
     Text(&'a str),
     /// `[[target]]` or `[[target|label]]`; `label` is the target when
     /// there's none.
-    Link { target: &'a str, label: &'a str },
+    Link {
+        target: &'a str,
+        label: &'a str,
+    },
 }
 
 /// Splits `text` around its `[[links]]`. Empty or unclosed brackets stay
@@ -486,7 +516,13 @@ mod tests {
         use Piece::*;
         assert_eq!(
             split_links("See [[Setup]] and [[Rules|the rules]]."),
-            [Text("See "), Link { target: "Setup", label: "Setup" }, Text(" and "), Link { target: "Rules", label: "the rules" }, Text(".")]
+            [
+                Text("See "),
+                Link { target: "Setup", label: "Setup" },
+                Text(" and "),
+                Link { target: "Rules", label: "the rules" },
+                Text(".")
+            ]
         );
         assert_eq!(split_links("[[ ]] and [[open"), [Text("[["), Text(" ]] and [[open")]);
         assert_eq!(split_links("plain"), [Text("plain")]);
@@ -530,7 +566,10 @@ mod tests {
 
     #[test]
     fn excerpts_are_plain_and_cut_at_a_word() {
-        assert_eq!(excerpt("# Rules\n\nOne **sees** the [[Room|room]].\n\n- `two`", 100), "Rules One sees the room. two");
+        assert_eq!(
+            excerpt("# Rules\n\nOne **sees** the [[Room|room]].\n\n- `two`", 100),
+            "Rules One sees the room. two"
+        );
         assert_eq!(excerpt("alpha beta gamma delta", 12), "alpha beta…");
         assert_eq!(excerpt("", 10), "");
         // A picture is its file's name, not where it's kept.
@@ -545,7 +584,13 @@ mod tests {
 
     #[test]
     fn outline_and_links_follow_reading_order() {
-        let pages = [page(1, None, "Intro"), page(2, None, "Rules"), page(3, Some(1), "Setup"), page(4, Some(3), "rules"), page(5, None, "")];
+        let pages = [
+            page(1, None, "Intro"),
+            page(2, None, "Rules"),
+            page(3, Some(1), "Setup"),
+            page(4, Some(3), "rules"),
+            page(5, None, ""),
+        ];
         let depths: Vec<(u128, usize)> = outline(&pages).iter().map(|(p, d)| (p.id.as_u128(), *d)).collect();
         assert_eq!(depths, [(1, 0), (3, 1), (4, 2), (2, 0), (5, 0)]);
         let table = link_table(&pages, |p| format!("/p/{}", p.id.as_u128()));

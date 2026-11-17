@@ -503,6 +503,10 @@ impl crate::space_doc::Kind for PageKind {
     fn plain_text(&self, value: &serde_json::Value) -> String {
         crate::space_doc::join_texts([value["title"].as_str(), value["body"].as_str()].into_iter().flatten())
     }
+
+    fn wiki_links(&self, value: &serde_json::Value) -> Vec<String> {
+        crate::wiki::link_targets(value["body"].as_str().unwrap_or_default())
+    }
 }
 
 #[cfg(test)]
@@ -534,5 +538,12 @@ mod file_tests {
         assert!(PAGE.parse(long).is_err());
         assert!(PAGE.parse(serde_json::json!({ "title": "x", "emoji": "not one" })).is_err());
         assert_eq!(PAGE.plain_text(&serde_json::json!({ "title": "T", "body": "B" })), "T\n\nB");
+    }
+
+    #[test]
+    fn a_pages_wiki_links_are_its_bodys() {
+        let value = serde_json::json!({ "title": "[[Not this]]", "body": "See [[ Setup |the setup]] and `[[Code]]`." });
+        assert_eq!(PAGE.wiki_links(&value), ["setup"]);
+        assert!(PAGE.wiki_links(&serde_json::json!({ "title": "T" })).is_empty());
     }
 }

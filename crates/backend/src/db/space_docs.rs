@@ -4,8 +4,10 @@
 //! (`space_doc_edits`), folded in now and then (`fold`).
 //!
 //! The row also keeps what SQL reads (`title`, `plain_text`, `item_ids`,
-//! `size`), taken from the document by its kind with every edit, in the
-//! same transaction. Nothing writes them any other way.
+//! `size`, `summary`, `wiki_links`), taken from the document by its kind
+//! with every edit, in the same transaction. Nothing writes them any other
+//! way, but a data migration filling in a new one for the rows already
+//! there (`migrate`).
 //!
 //! Every change goes through `open`, which locks the row, so edits, the
 //! snapshot and what's kept for SQL move together. Apps send raw Loro
@@ -192,8 +194,8 @@ pub async fn create_from(
     // Last among what's beside it, of any kind.
     sqlx::query!(
         "INSERT INTO space_docs (id, board_id, space_id, parent_id, kind, snapshot, title, plain_text, item_ids, size,
-                                 summary, position, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                                 summary, wiki_links, position, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13,
                  (SELECT COALESCE(MAX(position) + 1, 0) FROM space_docs
                   WHERE space_id = $3 AND parent_id IS NOT DISTINCT FROM $4),
                  $12, $12)",
@@ -209,6 +211,7 @@ pub async fn create_from(
         kind.size(&value),
         kind.summary(&value),
         by,
+        &kind.wiki_links(&value),
     )
     .execute(&mut **tx)
     .await?;
@@ -319,7 +322,7 @@ pub(crate) async fn save_as(
                INSERT INTO space_doc_edits (doc_id, seq, edit, by_user) VALUES ($1, $2, $3, $7)
            ), doc AS (
                UPDATE space_docs SET head = $2, title = $4, plain_text = $5, item_ids = $6, size = $8,
-                                     summary = $9, updated_by = $7, updated_at = now()
+                                     summary = $9, wiki_links = $13, updated_by = $7, updated_at = now()
                WHERE id = $1
            )
            UPDATE space_doc_versions v SET version = $10, title = $4, updated_at = clock_timestamp()
@@ -338,6 +341,7 @@ pub(crate) async fn save_as(
         version,
         apart,
         VERSION_WINDOW_MINUTES,
+        &kind.wiki_links(&value),
     )
     .one(&mut **tx)
     .await?;

@@ -6,7 +6,8 @@
      dialogs and buttons, everywhere;
    - on the web and the other apps, only the ways in (Discover, your boards,
      signing in, welcome, download): a page opts in with the look-glass
-     class on its main, and gets glass cards as well.
+     class on its main, and gets glass cards as well. Not their bars: those
+     stay solid, the same as inside a board.
    Inside a board (pages, LaTeX, diagrams, ...) stays solid and quiet, for
    working in, but for its buttons: those are "frosted soft" everywhere,
    in the board's own accent (buttons.css), and only see-through here.
@@ -21,13 +22,17 @@
   --glass-blur: blur(18px) saturate(1.7);
 }
 
-/* The bars, menus, dialogs and buttons. */
-.app[data-platform="ios"],
-.app:has(.look-glass) {
-  --sheen: inset 0 1px 0 var(--glass-edge);
+/* The bars: the iOS app's only. */
+.app[data-platform="ios"] {
   --chrome-bg: var(--glass);
   --chrome-border: var(--glass-border);
   --chrome-filter: var(--glass-blur);
+}
+
+/* The menus, dialogs and buttons. */
+.app[data-platform="ios"],
+.app:has(.look-glass) {
+  --sheen: inset 0 1px 0 var(--glass-edge);
   /* Thicker than the bars: a menu's text sits over anything. */
   --popover-bg: color-mix(in srgb, var(--glass) 55%, var(--surface));
   --popover-border: var(--glass-border);

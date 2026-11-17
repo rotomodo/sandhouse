@@ -130,7 +130,9 @@ pub async fn delete_space(board: Uuid, space: Uuid) -> Result<(), HttpError> {
 /// A public space and what's in it (a wiki's pages; a diagram, slides or
 /// study space's diagrams, presentations or decks, and notes), for anyone,
 /// signed in or not. 404 for one that isn't public, just as for one that
-/// doesn't exist.
+/// doesn't exist. Only apps from before `pages::public_wiki_view` (which
+/// answers with this and the open page at once) call it; remove it with
+/// `pages::public_wiki_page`.
 #[get("/api/wikis/{space}", state: Extension<AppState>)]
 pub async fn public_wiki(space: Uuid) -> Result<PublicWiki, HttpError> {
     db::spaces::public_wiki(&state.db, space).await.found_or("no such wiki")

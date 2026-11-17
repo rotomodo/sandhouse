@@ -70,6 +70,12 @@ pub trait Kind: Sync {
     fn item_ids(&self, _value: &Value) -> Vec<String> {
         Vec::new()
     }
+    /// The wiki titles it links to (`[[Title]]`, as `wiki::title_key`s),
+    /// for "Linked from" to look up rather than read every page of the
+    /// wiki.
+    fn wiki_links(&self, _value: &Value) -> Vec<String> {
+        Vec::new()
+    }
     /// How many things it holds (cards, questions), for lists to show.
     fn size(&self, _value: &Value) -> i32 {
         0

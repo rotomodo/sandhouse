@@ -65,18 +65,12 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
 
 #[component]
 fn ReaderLoader(space: Uuid, page: Option<Uuid>) -> Element {
+    // One request: the space and its open page (a wiki's home page when
+    // the address names none).
     let Some(loaded) = use_reloaded(use_reactive!(|(space, page)| async move {
-        let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
-        // A wiki opens at its home page; other spaces at their own.
-        let first = (wiki.space.kind == SpaceKind::Wiki)
-            .then(|| wiki::home(&wiki.pages, wiki.space.home_page).map(|home| home.id))
-            .flatten();
-        let page = page.or(first);
-        let view = match page {
-            Some(page) => Some(api::pages::public_wiki_page(space, page).await.map_err(not_found)?),
-            None => None,
-        };
-        Ok::<_, (bool, String)>((wiki, view))
+        let found = api::pages::public_wiki_view(space, page).await.map_err(not_found)?;
+        let view = found.view();
+        Ok::<_, (bool, String)>((found.wiki, view))
     }))?
     else {
         return rsx! { Loading {} };
