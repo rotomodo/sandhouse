@@ -23,6 +23,7 @@ use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::{
     boards::lock_board,
+    decode,
     space_docs::{self, Place},
 };
 use models::{
@@ -33,12 +34,12 @@ use models::{
 
 /// A page's file, from its document's JSON.
 fn file(value: Value) -> sqlx::Result<PageFile> {
-    serde_json::from_value(value).map_err(|err| sqlx::Error::Decode(err.into()))
+    serde_json::from_value(value).map_err(decode)
 }
 
 /// A page's JSON, from its file.
 fn value(file: &PageFile) -> sqlx::Result<Value> {
-    serde_json::to_value(file).map_err(|err| sqlx::Error::Decode(err.into()))
+    serde_json::to_value(file).map_err(decode)
 }
 
 /// A `PageSummary` from a row with its columns. Each `query!` has its own
@@ -159,7 +160,7 @@ pub async fn create(
         return Ok(None);
     }
     let file = PageFile { title: title.to_owned(), emoji: None, template: false, body: body.to_owned() };
-    let page = PAGE.parse(value(&file)?).map_err(|err| sqlx::Error::Decode(err.0.into()))?;
+    let page = PAGE.parse(value(&file)?).map_err(decode)?;
     let id = Uuid::new_v4();
     space_docs::create(&mut tx, Place { board, space, parent }, id, &PAGE, &page, by).await?;
     tx.commit().await?;
@@ -229,7 +230,7 @@ async fn copy(
             false => copies.iter().find(|(old, _)| Some(*old) == page.parent).map(|(_, new)| *new),
         };
         let copy = Uuid::new_v4();
-        let file = PAGE.parse(value(&page.file)?).map_err(|err| sqlx::Error::Decode(err.0.into()))?;
+        let file = PAGE.parse(value(&page.file)?).map_err(decode)?;
         space_docs::create(tx, Place { board, space, parent: under }, copy, &PAGE, &file, by).await?;
         copies.push((page.id, copy));
     }

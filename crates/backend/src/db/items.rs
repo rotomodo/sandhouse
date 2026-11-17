@@ -434,10 +434,12 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
 /// (worked out already); `None` if there's none.
 async fn file_of<T: serde::de::DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
     let value = super::space_docs::value_of(db, id).await?;
-    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+    value.map(|value| serde_json::from_value(value).map_err(super::decode)).transpose()
 }
 
-/// `file_of`, from documents' contents read already (`values_of`).
+/// `file_of`, from documents' contents read already (`values_of`). One
+/// that doesn't read as `T` is skipped, not an error: it only loses its
+/// embed's preview, not the whole page it's embedded in.
 fn file_in<T: serde::de::DeserializeOwned>(values: &HashMap<Uuid, serde_json::Value>, id: Uuid) -> Option<T> {
     values.get(&id).and_then(|value| T::deserialize(value).ok())
 }

@@ -22,7 +22,7 @@ use sqlx::{
 };
 
 use super::{
-    Affects,
+    Affects, decode,
     space_docs::{self, Changed, Open},
 };
 use models::{
@@ -30,10 +30,6 @@ use models::{
     space_doc::{self, Kind, object_uuid},
     user::PublicUser,
 };
-
-fn decode(err: serde_json::Error) -> sqlx::Error {
-    sqlx::Error::Decode(err.into())
-}
 
 fn project(value: Value) -> sqlx::Result<LatexProject> {
     serde_json::from_value(value).map_err(decode)

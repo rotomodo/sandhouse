@@ -64,6 +64,15 @@ use sqlx::Postgres;
 use sqlx::postgres::{PgArguments, PgExecutor};
 use sqlx::query::Query;
 
+/// What a stored value that doesn't read back as what it should be becomes
+/// (a document that won't parse or doesn't fit its kind, JSON of the wrong
+/// shape), or one that won't go in: sqlx's own error for a value it can't
+/// decode, so callers treat it like any other failed query. That shouldn't
+/// happen; a document that's simply not there is `None`, never this.
+pub(crate) fn decode(err: impl Into<sqlx::error::BoxDynError>) -> sqlx::Error {
+    sqlx::Error::Decode(err.into())
+}
+
 /// Runs a write and says whether it touched rows, for the many queries whose
 /// answer is "did that exist / was it allowed": `query!(...).one(db).await?`
 /// in place of `.execute(db).await?.rows_affected() == 1`. Works with a pool

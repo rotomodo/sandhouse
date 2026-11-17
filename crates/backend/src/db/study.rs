@@ -16,10 +16,9 @@
 //! "your last score".
 
 use chrono::Utc;
-use serde_json::Value;
 use sqlx::{PgPool, types::Uuid};
 
-use super::{Affects, space_docs};
+use super::{Affects, decode, space_docs};
 use models::{
     space_doc::Kind,
     study::{
@@ -29,17 +28,14 @@ use models::{
     user::PublicUser,
 };
 
-/// A deck's document as its file type, `None` if it isn't one (it can't
-/// not be, as its kind's rules checked it).
-fn deck_file(value: Value) -> Option<DeckFile> {
-    serde_json::from_value(value).ok()
-}
-
 /// Deck `id`'s document, in the trash or not; `None` if there's no such
-/// deck on the board.
+/// deck on the board. A deck whose document doesn't read as a `DeckFile`
+/// (which its kind's rules rule out) is an error, not "no such deck".
 pub async fn deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<DeckFile>> {
     let read = space_docs::read(db, board, id).await?;
-    Ok(read.filter(|read| read.kind.name() == DECK.name()).and_then(|read| deck_file(read.value)))
+    read.filter(|read| read.kind.name() == DECK.name())
+        .map(|read| serde_json::from_value::<DeckFile>(read.value).map_err(decode))
+        .transpose()
 }
 
 /// `viewer`'s standing on each deck in a study space but those in the
@@ -278,7 +274,8 @@ pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Uu
     let (Some(deck), true) = (read.parent, read.kind.name() == QUIZ.name()) else {
         return Ok(None);
     };
-    Ok(serde_json::from_value::<QuizInput>(read.value).ok().map(|file| (deck, file)))
+    let file = serde_json::from_value::<QuizInput>(read.value).map_err(decode)?;
+    Ok(Some((deck, file)))
 }
 
 /// Forgets `user`'s progress through the deck's cards, so every card is

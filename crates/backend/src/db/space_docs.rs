@@ -27,7 +27,7 @@ use models::{
 use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
-use super::Affects;
+use super::{Affects, decode};
 
 /// How many edits a document's log runs to past its snapshot before `fold`
 /// puts them in it.
@@ -40,13 +40,8 @@ const VERSION_WINDOW_MINUTES: i32 = 10;
 /// How many versions a document's history keeps.
 const MAX_VERSIONS: i64 = 200;
 
-/// A stored document that doesn't read back, which shouldn't happen.
-fn corrupt(err: impl ToString) -> sqlx::Error {
-    sqlx::Error::Decode(err.to_string().into())
-}
-
 fn kind_named(name: &str) -> sqlx::Result<&'static dyn Kind> {
-    space_doc::kind(name).ok_or_else(|| corrupt(format!("no kind of space document called {name}")))
+    space_doc::kind(name).ok_or_else(|| decode(format!("no kind of space document called {name}")))
 }
 
 /// The board document `id` is on, if there's one.
@@ -87,9 +82,9 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, snapshot: &[u8], folded: i6
 
 /// A snapshot with `edits` (those after it, in order) taken in.
 fn assemble(snapshot: &[u8], edits: &[Vec<u8>]) -> sqlx::Result<LoroDoc> {
-    let doc = space_doc::load(snapshot).map_err(corrupt)?;
+    let doc = space_doc::load(snapshot).map_err(decode)?;
     if !edits.is_empty() {
-        doc.import_batch(edits).map_err(corrupt)?;
+        doc.import_batch(edits).map_err(decode)?;
     }
     Ok(doc)
 }
@@ -157,8 +152,8 @@ pub async fn create(
     by: Uuid,
 ) -> sqlx::Result<()> {
     let doc = space_doc::new_doc();
-    space_doc::check_value(kind.shape(), value).map_err(corrupt)?;
-    space_doc::write(&doc, kind.shape(), value).map_err(corrupt)?;
+    space_doc::check_value(kind.shape(), value).map_err(decode)?;
+    space_doc::write(&doc, kind.shape(), value).map_err(decode)?;
     create_from(tx, place, id, kind, &doc, by).await
 }
 
@@ -172,7 +167,7 @@ pub async fn create_from(
     doc: &LoroDoc,
     by: Uuid,
 ) -> sqlx::Result<()> {
-    let snapshot = doc.export(ExportMode::Snapshot).map_err(corrupt)?;
+    let snapshot = doc.export(ExportMode::Snapshot).map_err(decode)?;
     let value = space_doc::read(doc);
     // Last among what's beside it, of any kind.
     sqlx::query!(
@@ -293,7 +288,7 @@ pub(crate) async fn save_as(
     if open.doc.oplog_vv() == open.opened_at {
         return Ok(());
     }
-    let edit = open.doc.export(ExportMode::updates(&open.opened_at)).map_err(corrupt)?;
+    let edit = open.doc.export(ExportMode::updates(&open.opened_at)).map_err(decode)?;
     open.head += 1;
     let value = space_doc::read(&open.doc);
     let kind = open.kind;
@@ -658,7 +653,7 @@ pub async fn fold(db: &PgPool) -> sqlx::Result<usize> {
             continue;
         };
         if open.head > open.folded {
-            let snapshot = open.doc.export(ExportMode::Snapshot).map_err(corrupt)?;
+            let snapshot = open.doc.export(ExportMode::Snapshot).map_err(decode)?;
             sqlx::query!("UPDATE space_docs SET snapshot = $2, folded = $3 WHERE id = $1", row.id, snapshot, open.head)
                 .execute(&mut *tx)
                 .await?;
@@ -912,7 +907,7 @@ pub async fn bring_back(tx: &mut Transaction<'_, Postgres>, kept: &Kept, by: Uui
         Some(mut open) => {
             match value {
                 Ok(value) if open.kind.name() == kind.name() => {
-                    space_doc::write(&open.doc, kind.shape(), &value).map_err(corrupt)?;
+                    space_doc::write(&open.doc, kind.shape(), &value).map_err(decode)?;
                     save(tx, &mut open, by).await?;
                 }
                 Ok(_) => tracing::warn!(doc = %kept.id, "a snapshot's document is of another kind now; content left"),
@@ -1061,8 +1056,8 @@ pub async fn at_version(
     let mut conn = db.acquire().await?;
     let doc = load(&mut conn, id, &row.snapshot, row.folded).await?;
     let read_at = |mark: &str| -> sqlx::Result<Value> {
-        let frontiers = space_doc::parse_version(mark).map_err(corrupt)?;
-        let then = doc.fork_at(&frontiers).map_err(corrupt)?;
+        let frontiers = space_doc::parse_version(mark).map_err(decode)?;
+        let then = doc.fork_at(&frontiers).map_err(decode)?;
         Ok(space_doc::read(&then))
     };
     let value = read_at(&marks[0])?;
