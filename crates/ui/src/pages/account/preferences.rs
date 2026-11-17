@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-use crate::{error_text, use_appearance};
+use crate::{error_text, latest::use_latest, use_appearance};
 use models::theme::{Appearance, ColorScheme, TextSize, Theme};
 
 #[component]
@@ -76,12 +76,20 @@ fn DeviceSection() -> Element {
 fn AppearanceSection() -> Element {
     let mut appearance = use_appearance();
     let mut error = use_signal(|| None::<String>);
-    // Restyle now; saving can catch up, and puts it back if it fails.
+    let saves = use_latest();
+    // Restyle now; saving can catch up, and puts it back if it fails. Only
+    // the last choice's answer counts: an older one failing late would put
+    // back what was before it, over what's been picked since.
     let mut choose = move |next: Appearance| {
         let before = appearance();
         appearance.set(next);
+        let this = saves.start();
         spawn(async move {
-            match api::account::set_appearance(next).await {
+            let saved = api::account::set_appearance(next).await;
+            if !saves.is_latest(this) {
+                return;
+            }
+            match saved {
                 Ok(()) => error.set(None),
                 Err(err) => {
                     appearance.set(before);

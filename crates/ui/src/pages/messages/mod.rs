@@ -41,6 +41,7 @@ use crate::{
     components::{Avatar, LoadError, Loading, LoadingBoundary, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
     error_text,
     gateway::use_topic,
+    latest::{Latest, use_latest},
     shell::{use_me, use_my_boards},
 };
 
@@ -55,14 +56,19 @@ const LIST_POLL_MS: u32 = 10_000;
 pub(crate) struct InboxState {
     pub me: Uuid,
     pub list: Signal<Vec<ConversationSummary>>,
+    /// The refetches out, so only the newest one's answer is kept.
+    fetches: Latest,
 }
 
 impl InboxState {
     /// Refetches the list.
     pub fn refresh(self) {
         let mut list = self.list;
+        let this = self.fetches.start();
         spawn(async move {
-            if let Ok(fresh) = api::conversations::list_conversations().await {
+            if let Ok(fresh) = api::conversations::list_conversations().await
+                && self.fetches.is_latest(this)
+            {
                 list.set(fresh);
             }
         });
@@ -157,7 +163,8 @@ fn MessagesShell(
     stale: bool,
 ) -> Element {
     let list = use_signal(|| initial);
-    let inbox = use_context_provider(|| InboxState { me, list });
+    let fetches = use_latest();
+    let inbox = use_context_provider(|| InboxState { me, list, fetches });
     let news = use_topic(Topic::Inbox(me));
     use_future(move || async move {
         if stale {
