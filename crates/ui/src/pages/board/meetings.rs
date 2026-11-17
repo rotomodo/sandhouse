@@ -28,10 +28,10 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, DialogSlot, Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading,
-        Mutation, PopoverDialog, capitalized,
+        Avatar, ConfirmAction, DialogActions, DialogSlot, Dropdown, DropdownAction, DropdownSeparator, EmptyState,
+        ErrorLine, LoadError, Loading, Mutation, PopoverDialog, capitalized,
         icon::{self, Icon},
-        popover, use_dialog_slot,
+        popover, use_dialog_slot, use_mutation,
     },
     error_text,
     local_time::{self, clock, day_heading, day_of, when},
@@ -264,17 +264,7 @@ fn OccurrenceCard(
                 Action::Cancel => api::meetings::cancel_meeting(board, id).await,
             }
         };
-        action.run_with(
-            call,
-            move |()| {
-                confirming.set(false);
-                loaded.reload();
-            },
-            move |err| {
-                confirming.set(false);
-                Some(format!("Couldn't change the meeting: {}", error_text(&err)))
-            },
-        );
+        action.run_as("change the meeting", call, move |()| loaded.reload());
     };
     let edit = meeting.clone();
     let answers = Answer::ALL.map(|option| {
@@ -319,27 +309,15 @@ fn OccurrenceCard(
                             align_end: true,
                             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
                             if can_edit {
-                                DropdownAction { onclick: move |_| dialog.open(Some(edit.clone())),
-                                    Icon { paths: icon::PENCIL, size: 16 }
-                                    span { class: "dropdown-item-text", if series { "Change the series" } else { "Change it" } }
-                                }
+                                DropdownAction { onclick: move |_| dialog.open(Some(edit.clone())), icon: icon::PENCIL, label: if series { "Change the series" } else { "Change it" } }
                             }
                             if can_edit && series {
-                                DropdownAction { onclick: move |_| run(Action::Skip),
-                                    Icon { paths: icon::CLOSE, size: 16 }
-                                    span { class: "dropdown-item-text", "Skip this one" }
-                                }
-                                DropdownAction { onclick: move |_| run(Action::Stop),
-                                    Icon { paths: icon::CHECK, size: 16 }
-                                    span { class: "dropdown-item-text", "Make this the last one" }
-                                }
+                                DropdownAction { onclick: move |_| run(Action::Skip), icon: icon::CLOSE, label: "Skip this one" }
+                                DropdownAction { onclick: move |_| run(Action::Stop), icon: icon::CHECK, label: "Make this the last one" }
                             }
                             if can_cancel {
                                 DropdownSeparator {}
-                                DropdownAction { danger: true, onclick: move |_| confirming.set(true),
-                                    Icon { paths: icon::TRASH, size: 16 }
-                                    span { class: "dropdown-item-text", if series { "Cancel the series" } else { "Cancel the meeting" } }
-                                }
+                                DropdownAction { danger: true, onclick: move |_| confirming.set(true), icon: icon::TRASH, label: if series { "Cancel the series" } else { "Cancel the meeting" } }
                             }
                         }
                     }
@@ -362,10 +340,13 @@ fn OccurrenceCard(
                         p {
                             if series { "Cancel every time this meets, for everyone?" } else { "Cancel this meeting for everyone?" }
                         }
-                        button { class: "button button-danger button-small", r#type: "button", disabled: action.busy(), onclick: move |_| run(Action::Cancel),
-                            if series { "Cancel the series" } else { "Cancel it" }
+                        ConfirmAction {
+                            mutation: action,
+                            open: confirming,
+                            label: if series { "Cancel the series" } else { "Cancel it" },
+                            cancel: "Keep it",
+                            on_confirm: move |_| run(Action::Cancel),
                         }
-                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep it" }
                     }
                 }
                 div { class: "mt-foot",
@@ -499,8 +480,7 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
     let mut until = use_signal(|| meeting.as_ref().and_then(|m| m.repeat_until).map(local_time::to_date_input).unwrap_or_default());
     let mut channel = use_signal(|| meeting.as_ref().and_then(|m| m.channel_id));
     let mut notes = use_signal(|| meeting.as_ref().map(|m| m.notes.clone()).unwrap_or_default());
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
 
     let voice: Vec<(Uuid, String)> = ctx
         .nav
@@ -519,7 +499,7 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
     let submit = move |event: FormEvent| {
         event.prevent_default();
         let Some(starts_at) = local_time::from_input(&starts.peek()) else {
-            error.set(Some("Pick a day and time for it.".into()));
+            saving.fail("Pick a day and time for it.");
             return;
         };
         let repeat_until = match until.peek().trim() {
@@ -527,14 +507,12 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
             day => match local_time::end_of_date_input(day) {
                 Some(end) => Some(end),
                 None => {
-                    error.set(Some("Pick the day it stops repeating, or leave it empty.".into()));
+                    saving.fail("Pick the day it stops repeating, or leave it empty.");
                     return;
                 }
             },
         };
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
+        let call = async move {
             let input = MeetingInput {
                 title: title.peek().clone(),
                 notes: notes.peek().clone(),
@@ -550,22 +528,19 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
                 None => input.validate_new(Utc::now()),
                 Some(_) => input.validate(),
             };
-            let result = match checked {
+            match checked {
                 Err(err) => Err(err),
                 Ok(()) => match editing {
                     None => api::meetings::create_meeting(board, input).await.map(|_| ()),
                     Some(meeting) => api::meetings::update_meeting(board, meeting, input).await,
                 }
                 .map_err(|err| error_text(&err)),
-            };
-            match result {
-                Ok(()) => {
-                    popover::hide(DIALOG);
-                    loaded.reload();
-                }
-                Err(err) => error.set(Some(capitalized(&err))),
             }
-            busy.set(false);
+            .map_err(|err| capitalized(&err))
+        };
+        saving.run(call, move |()| {
+            popover::hide(DIALOG);
+            loaded.reload();
         });
     };
 
@@ -656,19 +631,8 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
             if editing.is_some() {
                 p { class: "form-hint", "Moving it clears answers for times it no longer meets." }
             }
-            ErrorLine { error: error() }
-            div { class: "contact-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                    if editing.is_none() { "Schedule" } else { "Save" }
-                }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
+            ErrorLine { error: saving.error() }
+            DialogActions { dialog: DIALOG, label: if editing.is_none() { "Schedule" } else { "Save" }, busy: saving.busy() }
         }
     }
 }
