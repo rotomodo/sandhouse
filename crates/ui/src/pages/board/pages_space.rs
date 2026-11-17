@@ -43,10 +43,7 @@ pub(super) fn PagesSpace(space: Space) -> Element {
         tree_rows(&mine).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
     };
     let mut add = move || {
-        error.set(None);
-        if let Err(err) = new_page(ctx, space_id, None) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
-        }
+        error.set(new_page(ctx, space_id, None).err());
     };
     let count = rows.iter().filter(|(page, _)| !page.folder).count();
 

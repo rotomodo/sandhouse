@@ -94,7 +94,7 @@ pub(super) fn PageTreeItem(
     let space = page.space_id;
     let add_inside = move |_| {
         if let Err(err) = new_page(ctx, space, Some(id)) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
+            error.set(Some(err));
         }
     };
 

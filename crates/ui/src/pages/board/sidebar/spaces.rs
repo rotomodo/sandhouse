@@ -111,7 +111,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
 
     let add = move |_| {
         if let Err(err) = new_page(ctx, id, None) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
+            error.set(Some(err));
         }
     };
 

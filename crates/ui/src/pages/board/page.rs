@@ -212,10 +212,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     };
 
     let mut add_subpage = move |parent: Uuid| {
-        error.set(None);
-        if let Err(err) = new_page(ctx, space_id, Some(parent)) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
-        }
+        error.set(new_page(ctx, space_id, Some(parent)).err());
     };
 
     // From the side panel's tree: where this page sits, and what's in it.

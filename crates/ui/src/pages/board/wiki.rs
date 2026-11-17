@@ -71,10 +71,7 @@ fn EmptyWiki(space: Space) -> Element {
     let can_edit = ctx.can_in(space.id, Permission::Edit);
     let space_id = space.id;
     let start = move |_| {
-        error.set(None);
-        if let Err(err) = new_page(ctx, space_id, None) {
-            error.set(Some(format!("Couldn't add a page: {err}")));
-        }
+        error.set(new_page(ctx, space_id, None).err());
     };
     rsx! {
         document::Title { "{space.title} · {board_name} · SandHouse" }

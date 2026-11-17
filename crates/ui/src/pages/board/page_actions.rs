@@ -61,7 +61,7 @@ pub(super) fn PageActions(
 
     let add = move |_| {
         if let Err(err) = new_page(ctx, space, Some(id)) {
-            onerror.call(format!("Couldn't add a page: {err}"));
+            onerror.call(err);
         }
     };
     let on_duplicate = move |_| {
