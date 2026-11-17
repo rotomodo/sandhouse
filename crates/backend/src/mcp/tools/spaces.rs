@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    BoardArgs, Ctx, Tool, ToolResult, board_id, by, enum_schema, live_space, members_named, object, one_of, refused,
-    space_id,
+    BoardArgs, Ctx, Effect, Tool, ToolResult, board_id, by, enum_schema, live_space, members_named, object, one_of,
+    refused, space_id,
 };
 use crate::{
     actions::{self, Need},
@@ -26,8 +26,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(list_boards, no_args),
         title: "List boards",
         description: "The boards this token can reach, with your role on each, whether MCP is on there, and what you may do through it (and if not, why).",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({}), &[]),
     },
     Tool {
@@ -35,8 +34,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(get_board),
         title: "Get a board",
         description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, slides, custom apps, LaTeX) with their ids, and its members.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
     },
     Tool {
@@ -44,8 +42,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(search),
         title: "Search a board",
         description: "Finds pages (in pages spaces, wikis and study notes) and work items whose title or text contains the words given, ignoring case.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "query": { "type": "string", "minLength": 1, "description": "Text to look for." } }),
@@ -58,8 +55,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(create_space),
         title: "Add a space",
         description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" (documentation with a Home page), \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). A private one is only seen by you.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -78,8 +74,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(update_space),
         title: "Rename a space",
         description: "Changes a space's title, its emoji (\"\" for the kind's own icon), or both. What's left out stays as it is.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -99,8 +94,7 @@ pub(super) const TOOLS: &[Tool] = &[
         description: "Changes who sees a space: `private` (only whoever added it; only they can make it so), `members` (only the board members named in `members`, by username, and you), `board` (everyone on the board) or `public` (anyone with the link: wiki, diagram, slides and study spaces only). \
 Choosing members takes the Manage spaces permission unless you added the space; the whole board takes Manage spaces; public, and leaving public, take Publish spaces. \
 Links to what's in it from texts that can then no longer see it say \"no longer visible\" to their readers.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -122,8 +116,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         run: handler!(move_space),
         title: "Reorder a space",
         description: "Moves a space in the board's list of spaces: just before another space, or last if `before` is left out.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -140,8 +133,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         run: handler!(trash_space),
         title: "Move a space to the trash",
         description: "Moves a space, with everything in it (pages, work items, decks, diagrams, presentations, its app), to the board's trash, where members can restore it.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(json!({ "board_id": board_id(), "space_id": space_id("The space.") }), &["board_id", "space_id"])
         },
@@ -151,8 +143,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         run: handler!(restore_space),
         title: "Restore a space from the trash",
         description: "Takes a space, with what went into the trash with it, out of the board's trash.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({ "board_id": board_id(), "space_id": space_id("The space, in the trash.") }),
@@ -167,8 +158,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations, LaTeX documents, folders and whole spaces, most recently trashed first. \
 Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back. \
 A file also says its space, what it's in (`parent_id`, `parent_title`: a quiz's deck, say) and how many files went in with it (`inside`).",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
     },
 ];

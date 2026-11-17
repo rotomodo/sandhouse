@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Ctx, Tool, ToolError, ToolResult, board_id, by, images::decode, latex::build_json, live_space, object, refused,
-    space_id, uuid,
+    Ctx, Effect, Tool, ToolError, ToolResult, board_id, by, images::decode, latex::build_json, live_space, object,
+    refused, space_id, uuid,
 };
 use crate::{
     actions::{self, Need},
@@ -74,8 +74,7 @@ pub(super) const TOOLS: &[Tool] = &[
         description: "The files in a board's spaces (or one space), as paths `<space>/<title>.<extension>`, with their ids. \
 Folders end in `/`; what's in one is under its path, with its parent_id, as is what's in another file: a page under a page at `<space>/<page>/<title>.smd`, a deck's quizzes at `<space>/<deck>/<quiz>.squiz`. \
 Pages are `.smd` (Markdown); decks `.sdek`, quizzes `.squiz`, diagrams `.sdiag`, presentations `.sslides` and LaTeX documents `.stex` (JSON).",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id(), "space_id": space_id("Only this space.") }), &["board_id"]),
     },
     Tool {
@@ -84,8 +83,7 @@ Pages are `.smd` (Markdown); decks `.sdek`, quizzes `.squiz`, diagrams `.sdiag`,
         title: "Read a file",
         description: "A file's text, and the version to pass back when writing it. A LaTeX document (.stex) also lists its uploaded files and how its last compile went. \
 With `path`, one file of a LaTeX document instead: a text file's text as it is, or an uploaded file's size and an address to fetch it from.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || {
             object(json!({ "board_id": board_id(), "file_id": file_id(), "path": path() }), &["board_id", "file_id"])
         },
@@ -97,8 +95,7 @@ With `path`, one file of a LaTeX document instead: a text file's text as it is, 
         description: "Replaces a file's text with `content`, as from `read_file`. Pass the `version` you read: changes others made since are kept. Items keep their `id`s; new ones may leave it out. \
 With `path`, writes one file of a LaTeX document (.stex) whole instead, making it (and its folders) if it isn't there: `content` for a text file, or `data` (base64) for a figure, PDF or font; no version needed. \
 A LaTeX text file is removed or renamed by writing the whole .stex without it, or with its new path.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -119,8 +116,7 @@ A LaTeX text file is removed or renamed by writing the whole .stex without it, o
         title: "Edit a file",
         description: "Replaces `old_string` with `new_string` in a file's text. `old_string` must appear exactly once. \
 With `path`, in that text file of a LaTeX document (.stex), as it is (no JSON escaping).",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -143,8 +139,7 @@ For a folder, `kind` is \"folder\" and `content` its name. Anything but a quiz m
 With `template_id` (any page, usually one marked `template: true`), a page is made from that page: a copy of it and the pages under it, {{date}}, {{time}} (UTC) and {{me}} in them filled in; `content`, if given, then replaces its text. \
 In Markdown (pages, cards, slides), link to anything on the board with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now (words in the brackets show instead). \
 To show it in place (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -164,8 +159,7 @@ To show it in place (a diagram's drawing, a presentation's first slide), embed i
         run: handler!(duplicate_file),
         title: "Copy a file",
         description: "Copies a file into its space, as \"Copy of …\", and returns the copy's id. A page's copy (\"… (copy)\") takes the pages under it along, and goes right after it; a LaTeX document's, its uploaded files.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(json!({ "board_id": board_id(), "file_id": file_id() }), &["board_id", "file_id"]),
     },
     Tool {
@@ -175,8 +169,7 @@ To show it in place (a diagram's drawing, a presentation's first slide), embed i
         description: "Moves a file or folder within its space, with what's in it: into the folder `parent_id` (or a page under another page; left out, the top level), just before `before_id` there, or last if that's left out. \
 To reorder among siblings, give its current parent_id (from list_files). Nothing goes under itself or something in it, nor into another space; a quiz stays in its deck. \
 With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) instead, uploads too; if it's the main file, the new path is.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || {
             object(
                 json!({
@@ -197,8 +190,7 @@ With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) inste
         title: "Move a file to the trash",
         description: "Moves a file or folder, with what's in it (a folder's files, a deck's quizzes, the pages under a page), to the board's trash, where members can restore it. \
 With `path`, deletes just that one file of a LaTeX document (.stex) instead: an uploaded file for good; a text file stays in the document's history. Not the main file.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || {
             object(json!({ "board_id": board_id(), "file_id": file_id(), "path": path() }), &["board_id", "file_id"])
         },
@@ -208,8 +200,7 @@ With `path`, deletes just that one file of a LaTeX document (.stex) instead: an 
         run: handler!(restore_file),
         title: "Restore a file from the trash",
         description: "Takes a file or folder out of the board's trash (see list_trash), with what went in with it. One whose folder (or parent page) is still in the trash comes back at the top level.",
-        writes: true,
-        destructive: false,
+        effect: Effect::Write,
         schema: || object(json!({ "board_id": board_id(), "file_id": file_id() }), &["board_id", "file_id"]),
     },
     Tool {
@@ -217,8 +208,7 @@ With `path`, deletes just that one file of a LaTeX document (.stex) instead: an 
         run: handler!(file_history),
         title: "A file's history",
         description: "A file's versions, newest first; the first is the file as it is now. Each stretch of someone's editing is one: its version_id (for read_file_version and restore_file_version), the title then, who and when.",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id(), "file_id": file_id() }), &["board_id", "file_id"]),
     },
     Tool {
@@ -226,8 +216,7 @@ With `path`, deletes just that one file of a LaTeX document (.stex) instead: an 
         run: handler!(read_file_version),
         title: "Read an old version of a file",
         description: "A file's text as it was at a version (from file_history), with what that version changed from the one before: lines removed (\"- \") and added (\"+ \").",
-        writes: false,
-        destructive: false,
+        effect: Effect::Read,
         schema: || object(version_fields(), &["board_id", "file_id", "version_id"]),
     },
     Tool {
@@ -236,8 +225,7 @@ With `path`, deletes just that one file of a LaTeX document (.stex) instead: an 
         title: "Put a file back to a version",
         description: "Sets a file back to how it was at a version (from file_history). It's saved as a new version, so the history after it is kept and this can be undone the same way. \
 It replaces what the file says now, including anyone's later edits.",
-        writes: true,
-        destructive: true,
+        effect: Effect::Destructive,
         schema: || object(version_fields(), &["board_id", "file_id", "version_id"]),
     },
 ];

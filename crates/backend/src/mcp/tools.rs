@@ -123,18 +123,34 @@ struct Tool {
     run: Handler,
     title: &'static str,
     description: &'static str,
-    /// Whether it changes anything (left out for read-only tokens).
-    writes: bool,
-    /// Whether what it changes is hard to take back (it trashes or deletes).
-    destructive: bool,
+    effect: Effect,
     schema: fn() -> Value,
+}
+
+/// What a tool does to the board.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    /// Only reads.
+    Read,
+    /// Changes something (left out for read-only tokens).
+    Write,
+    /// Changes something in a way that's hard to take back: it trashes or
+    /// deletes.
+    Destructive,
+}
+
+impl Effect {
+    /// Whether it changes anything.
+    fn writes(self) -> bool {
+        self != Effect::Read
+    }
 }
 
 /// The tools a token can use: all, or for a read-only one, those that only
 /// read.
 pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
     all_tools()
-        .filter(|tool| !tool.writes || bearer.access == TokenAccess::Write)
+        .filter(|tool| !tool.effect.writes() || bearer.access == TokenAccess::Write)
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -143,9 +159,9 @@ pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
                 "inputSchema": (tool.schema)(),
                 "annotations": {
                     "title": tool.title,
-                    "readOnlyHint": !tool.writes,
-                    "destructiveHint": tool.destructive,
-                    "idempotentHint": !tool.writes,
+                    "readOnlyHint": !tool.effect.writes(),
+                    "destructiveHint": tool.effect == Effect::Destructive,
+                    "idempotentHint": !tool.effect.writes(),
                     "openWorldHint": false,
                 },
             })
@@ -165,14 +181,14 @@ pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> R
         Some(args) => args.clone(),
     };
     let ctx = Ctx { state, bearer, actor: Actor::mcp(state, bearer) };
-    let result = if tool.writes && bearer.access != TokenAccess::Write {
+    let result = if tool.effect.writes() && bearer.access != TokenAccess::Write {
         refused("this token is read only; make one that can write on your SandHouse account page")
     } else {
         (tool.run)(&ctx, &args).await
     };
     match result {
         Ok(data) => {
-            if tool.writes {
+            if tool.effect.writes() {
                 let token = bearer.token_id.map_or_else(|| "browser session (WebMCP)".to_owned(), |id| id.to_string());
                 tracing::info!(tool = name, user = %bearer.user_id, %token, "MCP change");
             }
