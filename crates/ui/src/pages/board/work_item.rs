@@ -46,7 +46,7 @@ use crate::{
         item_links::{use_link_source, use_links_in},
         open_menu,
         pictures::{PictureTarget, use_pictures},
-        use_mutation, use_shortcuts,
+        use_mutation, use_settled, use_shortcuts,
     },
     device_docs::use_doc,
     error_text,
@@ -353,6 +353,8 @@ fn ItemView(page: ItemPage, stale: bool) -> Element {
         (SaveStatus::Saved, _) => "Saved",
         _ => "",
     };
+    // Typing flips it between "Saving…" and "Saved": it shows once it holds.
+    let note = use_settled(note, body_status == crate::device_docs::SaveStatus::NotSent).unwrap_or_default();
     let actions = match current.trashed_at {
         None => rsx! {
             span { class: "wi-saved", role: "status", "{note}" }

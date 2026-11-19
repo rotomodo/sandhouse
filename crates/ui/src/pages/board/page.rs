@@ -45,10 +45,12 @@ use crate::{
         editor::LiveEditor,
         fit_to_text,
         icon::{self, Icon},
+        is_urgent,
         item_links::{use_link_source, use_links_in},
         pictures::{PictureTarget, use_pictures},
+        use_settled,
     },
-    device_docs::use_doc,
+    device_docs::{SaveLine, use_doc},
     keyed,
     pages::public_wiki::{ReadAt, SearchPlace, WikiSearch},
     sleep,
@@ -130,7 +132,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let page_id = meta.id;
     let space_id = meta.space;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
-    let can_delete = ctx.can_in(space_id, Permission::Delete);
+    let can_delete = ctx.can_bin(&meta);
     let space = ctx.space(space_id);
     let is_wiki = space.as_ref().is_some_and(|space| space.kind.reads_as_wiki());
     let is_public_wiki = is_wiki && space.as_ref().is_some_and(|space| space.is_public);
@@ -241,9 +243,10 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let editor = meta.updated_by.and_then(|user| ctx.member_name(user));
     let byline = edited_byline(meta.updated_at, editor.as_deref());
     let problem = title_error().or_else(|| text.error.read().clone());
-    let status = docs.status(board, page_id);
-    let failed = problem.is_some() || status == crate::device_docs::SaveStatus::NotSent;
-    let status = status.line(problem.as_deref(), can_edit);
+    let line = SaveLine { status: docs.status(board, page_id), error: problem, can_edit };
+    let failed = is_urgent(&line);
+    // Typing flips it between "Saving…" and "Saved": it shows once it holds.
+    let status = use_settled(line, failed).map(|line| line.text()).unwrap_or_default();
     let source = text.shown.read().clone();
 
     // What's typed reaches the server before it's exported: the body's

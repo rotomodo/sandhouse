@@ -64,7 +64,7 @@ fn DeckView(deck: Deck) -> Element {
     let board_name = ctx.board.read().name.clone();
     let trashed = deck.trashed_at.is_some();
     let can_edit = ctx.can_in(deck.space_id, Permission::Edit) && !trashed;
-    let can_delete = ctx.can_in(deck.space_id, Permission::Delete);
+    let can_delete = ctx.can_bin_id(deck.space_id, id);
     let mut title = use_signal(|| deck.title.clone());
     let mut description = use_signal(|| deck.description.clone());
     let mut saved = use_signal(|| (deck.title.clone(), deck.description.clone()));

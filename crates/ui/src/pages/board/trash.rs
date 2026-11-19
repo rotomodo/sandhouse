@@ -266,7 +266,7 @@ impl TrashEntry {
             kind: None,
             meta: in_space,
             link: None,
-            can_delete: ctx.can_in(meta.space, Permission::Delete),
+            can_delete: ctx.can_bin(meta),
             prompt: "Delete it and everything in it for good?".into(),
         };
         let icon = |paths| rsx! { Icon { paths, size: 16 } };
@@ -439,7 +439,7 @@ pub(super) fn TrashedView(meta: DocMeta, file: PageFile) -> Element {
             TrashedBanner {
                 noun: "page",
                 when,
-                can_delete: ctx.can_in(meta.space, Permission::Delete),
+                can_delete: ctx.can_bin(&meta),
                 delete_prompt: "Delete it for good?",
                 mutation: action,
                 on_restore: move |_| action.run_as("put it back", target.restore(ctx), move |()| {}),

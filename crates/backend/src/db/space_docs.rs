@@ -60,6 +60,29 @@ pub async fn kind_of(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<
     kind.map(|kind| kind_named(&kind)).transpose()
 }
 
+/// Whether `user` made document `id` on `board`, and everything under it
+/// (a deck's quizzes, a folder's contents), and nobody else has changed
+/// any of them (`others_edited`): what lets someone who may add documents
+/// but not delete them put it in the trash. False if there's no such
+/// document.
+pub async fn only_by(db: &PgPool, board: Uuid, id: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let only = sqlx::query_scalar!(
+        r#"WITH RECURSIVE tree AS (
+               SELECT id, created_by, others_edited FROM space_docs WHERE board_id = $1 AND id = $2
+               UNION ALL
+               SELECT d.id, d.created_by, d.others_edited FROM space_docs d JOIN tree t ON d.parent_id = t.id
+           )
+           SELECT COALESCE(bool_and(created_by IS NOT DISTINCT FROM $3 AND NOT others_edited), false) AS "only!"
+           FROM tree"#,
+        board,
+        id,
+        user,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(only)
+}
+
 /// A document, open in a transaction that holds its row.
 pub struct Open {
     pub id: Uuid,

@@ -27,6 +27,8 @@ const PERSON_COLORS: [&str; 8] =
 #[derive(Clone, Copy)]
 pub(crate) struct BoardCtx {
     pub board: Signal<Board>,
+    /// Who's signed in (`shell::use_me`), for what's theirs alone.
+    pub me: Option<Uuid>,
     pub nav: Signal<BoardNav>,
     /// The board's documents on this device (`device_docs`).
     pub docs: DeviceDocs,
@@ -172,6 +174,22 @@ impl BoardCtx {
     /// it, rename it, move it. Not while it's in the trash, or its space is.
     pub fn can_change(self, doc: &DocMeta) -> bool {
         self.can_change_in(doc.space, doc.trashed_at.is_some())
+    }
+
+    /// Whether you may put document `doc` in the trash, take it out or
+    /// delete it for good: what your role allows, or, if you may add
+    /// documents, one that only you have worked on. The server also checks
+    /// what's under it (`Actor::may_bin`).
+    pub fn can_bin(self, doc: &DocMeta) -> bool {
+        // One made here and not sent yet has no maker on it.
+        let mine = doc.created_by.is_none_or(|by| Some(by) == self.me);
+        self.can_in(doc.space, Permission::Delete)
+            || (self.can_in(doc.space, Permission::Edit) && mine && !doc.others_edited)
+    }
+
+    /// `can_bin`, for document `id` in `space`, as this device has it.
+    pub fn can_bin_id(self, space: Uuid, id: Uuid) -> bool {
+        self.can_in(space, Permission::Delete) || self.docs.meta(self.id(), id).is_some_and(|doc| self.can_bin(&doc))
     }
 
     /// `can_change`, for a document in `space` that's `trashed` or not.

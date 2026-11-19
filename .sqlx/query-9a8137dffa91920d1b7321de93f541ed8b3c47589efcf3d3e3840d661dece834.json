@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE tree AS (\n               SELECT id, created_by, others_edited FROM space_docs WHERE board_id = $1 AND id = $2\n               UNION ALL\n               SELECT d.id, d.created_by, d.others_edited FROM space_docs d JOIN tree t ON d.parent_id = t.id\n           )\n           SELECT COALESCE(bool_and(created_by IS NOT DISTINCT FROM $3 AND NOT others_edited), false) AS \"only!\"\n           FROM tree",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "only!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9a8137dffa91920d1b7321de93f541ed8b3c47589efcf3d3e3840d661dece834"
+}

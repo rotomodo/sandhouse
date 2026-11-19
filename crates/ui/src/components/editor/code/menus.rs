@@ -260,19 +260,15 @@ pub fn template_menu(found: &[TemplateChoice]) -> Menu {
 }
 
 /// A template's text (`body`, filled in) in place of the `@` and what was
-/// typed after it: in blocks of their own after what else was in the
-/// paragraph, the cursor at their end.
+/// typed after it: in blocks of their own after the line it was typed on,
+/// the cursor at their end.
 pub fn template_edit(place: &Place, body: &str) -> Edit {
     let (at, caret) = place.bytes();
     let text = &place.text;
     let rest = format!("{}{}", &text[..at], &text[caret..]);
     let body = body.trim_end().to_owned();
     let end = body.len();
-    let applied = match rest.trim().is_empty() {
-        true => Applied { text: body, after: Vec::new(), focus: 0, select: (end, end), grid: false },
-        false => Applied { text: rest.trim_end().to_owned(), after: vec![body], focus: 1, select: (end, end), grid: false },
-    };
-    whole(&place.text, applied, None)
+    whole(&place.text, commands::blocks_after_line(&rest, at, vec![body], 0, (end, end)), None)
 }
 
 /// The `/` command `command` chosen, with `/` and what was typed after it
@@ -305,20 +301,15 @@ pub fn shortcode_edit(place: &Place) -> Option<Edit> {
 }
 
 /// A link to `target` in place of the `@` and what was typed after it; an
-/// embed in a paragraph of its own instead, after what else was there,
-/// with the cursor in a fresh one after it.
+/// embed in a paragraph of its own instead, after the line it was typed
+/// on, with the cursor in a fresh one after it.
 pub fn link_edit(place: &Place, target: &LinkTarget, embed: bool) -> Edit {
     let (at, caret) = place.bytes();
     let text = &place.text;
     if embed && !place.cell {
         let rest = format!("{}{}", &text[..at], &text[caret..]);
-        let embedded = target.item.embed_markdown();
-        let (text, after) = match rest.trim().is_empty() {
-            true => (embedded, vec![String::new()]),
-            false => (rest.trim_end().to_owned(), vec![embedded, String::new()]),
-        };
-        let focus = after.len();
-        return whole(&place.text, Applied { text, after, focus, select: (0, 0), grid: false }, None);
+        let blocks = vec![target.item.embed_markdown(), String::new()];
+        return whole(&place.text, commands::blocks_after_line(&rest, at, blocks, 1, (0, 0)), None);
     }
     let link = target.item.markdown();
     let end = at + link.len();

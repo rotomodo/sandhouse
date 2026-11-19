@@ -28,7 +28,7 @@ use crate::{
     },
     device_docs::{DeviceDocs, use_device_docs},
 };
-use models::{board::Permission, space::Space, space_doc::Kind, sync::DocMeta};
+use models::{space::Space, space_doc::Kind, sync::DocMeta};
 
 /// One kind of document in a space, as on this device: what its page
 /// lists.
@@ -221,7 +221,7 @@ pub(super) fn DocMenu(
     let board = ctx.id();
     let docs = ctx.docs;
     let can_edit = ctx.can_change_in(space, trashed);
-    let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
+    let can_delete = ctx.can_bin_id(space, doc) && !trashed;
     let head = place == "head";
     let has_extra = extra.is_some();
 

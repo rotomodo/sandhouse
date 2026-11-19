@@ -333,6 +333,13 @@ Each comes from their **role**: one of the built-in roles
 Everyone on a board can read it, chat, talk in voice, study and answer
 meetings; those need no permission.
 
+Without `Delete`, `Edit` still trashes, restores and deletes a document
+(a page, diagram, deck, folder…) that only you have worked on: you made
+it and everything under it, and nobody else has changed any of them
+(`space_docs.others_edited`, kept by a trigger from `updated_by`;
+`Actor::may_bin`). So a page made by mistake needs no admin to clear it.
+Work items and spaces still need `Delete`.
+
 The built-in roles' default sets (`Role::default_permissions`, and
 `builtin_role_permissions()` in the migration, which a database test keeps
 equal):

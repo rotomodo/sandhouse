@@ -284,29 +284,34 @@ fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
         Action::Checkbox => here("[ ]".to_owned(), (3, 3)),
         // The command goes; the picture comes once it's uploaded.
         Action::Image => here(text.to_owned(), (at, at)),
-        Action::Block { text: block, select } if text.trim().is_empty() => here(block.to_owned(), select),
-        Action::Block { text: block, select } => {
-            Applied { text: text.trim_end().to_owned(), after: vec![block.to_owned()], focus: 1, select, grid: false }
-        }
-        Action::Table if text.trim().is_empty() => Applied { grid: true, ..here(NEW.to_owned(), (0, 0)) },
-        Action::Table => Applied {
-            text: text.trim_end().to_owned(),
-            after: vec![NEW.to_owned()],
-            focus: 1,
-            select: (0, 0),
-            grid: true,
-        },
-        Action::Divider if text.trim().is_empty() => {
-            Applied { text: "---".to_owned(), after: vec![String::new()], focus: 1, select: (0, 0), grid: false }
-        }
-        Action::Divider => Applied {
-            text: text.trim_end().to_owned(),
-            after: vec!["---".to_owned(), String::new()],
-            focus: 2,
-            select: (0, 0),
-            grid: false,
-        },
+        Action::Block { text: block, select } => blocks_after_line(text, at, vec![block.to_owned()], 0, select),
+        Action::Table => Applied { grid: true, ..blocks_after_line(text, at, vec![NEW.to_owned()], 0, (0, 0)) },
+        // With a fresh paragraph after it to go on in.
+        Action::Divider => blocks_after_line(text, at, vec!["---".to_owned(), String::new()], 1, (0, 0)),
     }
+}
+
+/// `blocks` after the line of `text` holding `at` (in its place, if it's
+/// left empty), each a paragraph of its own, with the cursor in
+/// `blocks[focus]` at `select`. The lines after it stay after them: the
+/// editor hands a command every line up to a blank one, which can take in
+/// the next heading and its section, and the blocks belong where the
+/// command was typed.
+pub fn blocks_after_line(text: &str, at: usize, blocks: Vec<String>, focus: usize, select: (usize, usize)) -> Applied {
+    let (from, to) = line_span(text, at, at);
+    let kept = match text[from..to].trim().is_empty() {
+        true => &text[..from],
+        false => &text[..to],
+    };
+    let kept = kept.trim_end();
+    let rest = text[to..].trim_start_matches(['\n', '\r']);
+    let before = usize::from(!kept.is_empty());
+    let mut all = std::iter::once(kept.to_owned())
+        .filter(|kept| !kept.is_empty())
+        .chain(blocks)
+        .chain(std::iter::once(rest.to_owned()).filter(|rest| !rest.trim().is_empty()));
+    let first = all.next().unwrap_or_default();
+    Applied { text: first, after: all.collect(), focus: focus + before, select, grid: false }
 }
 
 /// The line holding `at` made plain (`None`) or this kind, whatever it
@@ -414,5 +419,29 @@ mod tests {
         assert_eq!((a.text.as_str(), a.after.as_slice(), a.focus), ("text", ["```\n\n```".to_owned()].as_slice(), 1));
         let a = apply_slash("/div", 0, 4, command("Divider"));
         assert_eq!((a.text.as_str(), a.after.len(), a.focus), ("---", 1, 1));
+    }
+
+    #[test]
+    fn blocks_go_after_the_line_typed_on_not_the_next_section() {
+        // No blank lines, so the editor hands over both sections.
+        let text = "## One\nnotes /table\n## Two\nmore";
+        let a = apply_slash(text, 6 + 1 + 6, 6 + 1 + 12, command("Table"));
+        assert_eq!(
+            (a.text.as_str(), a.after.as_slice(), a.focus, a.grid),
+            ("## One\nnotes", [NEW.to_owned(), "## Two\nmore".to_owned()].as_slice(), 1, true)
+        );
+        // On a line of its own, the table takes that line's place.
+        let text = "## One\n/table\n## Two";
+        let a = apply_slash(text, 7, 13, command("Table"));
+        assert_eq!(
+            (a.text.as_str(), a.after.as_slice(), a.focus),
+            ("## One", [NEW.to_owned(), "## Two".to_owned()].as_slice(), 1)
+        );
+        // A divider keeps its fresh paragraph to go on in, before the rest.
+        let a = apply_slash("a /div\nb", 2, 6, command("Divider"));
+        assert_eq!(
+            (a.text.as_str(), a.after.as_slice(), a.focus),
+            ("a", ["---".to_owned(), String::new(), "b".to_owned()].as_slice(), 2)
+        );
     }
 }

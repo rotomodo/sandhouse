@@ -3,7 +3,8 @@
 //! imports), a new one made, an old version put back, one moved. Reading
 //! (and its history) takes what reading its space does; anything else,
 //! `Permission::Edit`, and `Delete` to take things out (cards out of a
-//! deck) or for the trash.
+//! deck) or for the trash, unless only the actor has worked on it
+//! (`Actor::may_bin`).
 //!
 //! A record's document (`Kind::record`: a work item's body) is made,
 //! trashed, put back, deleted and moved only with its row, by its own
@@ -71,9 +72,9 @@ fn saved(actor: &Actor<'_>, saved: Saved) -> ActionResult<(i64, String)> {
 }
 
 /// Whether the actor may take things out of `doc` (cards out of a deck):
-/// what deleting them in the app needs.
+/// what deleting them in the app needs (`Actor::may_bin`).
 async fn may_remove(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> bool {
-    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await.is_ok()
+    actor.may_bin(board, doc).await.is_ok()
 }
 
 /// Document `doc` as JSON, with the version to write it back from.
@@ -275,7 +276,7 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
 /// Document `doc`'s kind, if the actor may put it in the trash, take it
 /// out or delete it (`trash`, `restore`, `delete`, and an app's push).
 pub(crate) async fn check_bin(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<&'static dyn Kind> {
-    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
+    actor.may_bin(board, doc).await?;
     let kind = db::space_docs::kind_of(&actor.state.db, board, doc)
         .await?
         .found(actor.say("no such document", "no such file"))?;

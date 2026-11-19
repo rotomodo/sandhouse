@@ -269,7 +269,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         }
     };
     let can_edit = ctx.can_change(&found);
-    let can_delete = ctx.can_in(found.space, Permission::Delete);
+    let can_delete = ctx.can_bin(&found);
     let title = found.title.clone();
     let presentation_id = presentation;
     let space_id = found.space;

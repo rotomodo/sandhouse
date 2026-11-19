@@ -236,7 +236,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
         }
     };
     let can_edit = ctx.can_change(&found);
-    let can_delete = ctx.can_in(found.space, Permission::Delete);
+    let can_delete = ctx.can_bin(&found);
     let title = found.title.clone();
     let space_id = found.space;
     // Downloads save what's drawn on the canvas, so only here.

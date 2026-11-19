@@ -46,7 +46,6 @@ use crate::{
 };
 use models::text_changes::Change;
 use models::{
-    board::Permission,
     collab::DocOf,
     gateway::{CARET_REFRESH_SECS, Topic},
     latex::{
@@ -636,7 +635,7 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         }
     };
     let can_edit = editable;
-    let can_delete = ctx.can_in(meta.space, Permission::Delete);
+    let can_delete = ctx.can_bin(&meta);
     let server = work.server.read().clone();
     let files = all_files(Some(&project), server.as_ref());
     let build = server.as_ref().and_then(|doc| doc.build.clone());

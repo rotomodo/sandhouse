@@ -265,8 +265,10 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     let template = use_dialog_slot(templates::DIALOG);
     let expanded = use_signal(HashMap::new);
     let renaming = use_signal(|| None);
+    let me = crate::shell::use_me().map(|me| me.id);
     let ctx = use_context_provider(|| BoardCtx {
         board,
+        me,
         nav,
         docs,
         pages,

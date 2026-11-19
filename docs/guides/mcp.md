@@ -337,7 +337,8 @@ There's no tool to rename: writing a new `title` does it.
 
 Each goes through `actions::space_docs`: reading (and the history)
 takes what reading the space does, writing and moving `Edit`, taking
-things out (cards) and the trash `Delete`.
+things out (cards) and the trash `Delete`, or `Edit` for a file only the
+caller has worked on (`Actor::may_bin`).
 Pictures on pages, cards and slides are uploaded with `upload_image`
 (`page_id`, `deck_id`, `presentation_id`) and written into the Markdown.
 

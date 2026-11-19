@@ -765,14 +765,50 @@ fn keyed(node: Element) -> Element {
     rsx! { {node} }
 }
 
-/// What a server function's error says, for showing under a form.
+/// What a server function's error says, for showing under a form. One
+/// that never got an answer (the server restarting, the device offline)
+/// says so, not what the HTTP client said.
 fn error_text(err: &HttpError) -> String {
-    err.message.clone().unwrap_or_else(|| err.status.to_string())
+    match err.message.as_deref() {
+        Some(message) if never_answered(message) => UNREACHABLE.to_owned(),
+        Some(message) => message.to_owned(),
+        None => err.status.to_string(),
+    }
 }
+
+/// `error_text` for a request that never got an answer, in the server's
+/// lower case, as it follows "Couldn't …: ".
+const UNREACHABLE: &str = "couldn't reach SandHouse; check that you're online and try again";
+
+/// Whether `message` is how Dioxus words a request that never got an
+/// answer. It hands the client those as a 500 whose message is the
+/// `RequestError` itself, so its wording is all there is to go on.
+fn never_answered(message: &str) -> bool {
+    ["error sending request", "error timing out", "error upgrading connection"]
+        .iter()
+        .any(|start| message.starts_with(start))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::board_place;
+    use super::{UNREACHABLE, board_place, error_text};
+    use dioxus::fullstack::{HttpError, RequestError, http::StatusCode};
     use uuid::Uuid;
+
+    #[test]
+    fn requests_that_never_got_an_answer_say_so() {
+        // As the client turns a `RequestError` into the `HttpError` a
+        // server function returns.
+        let lost = |err: RequestError| HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+        let sending = RequestError::Request("error sending request for url (https://sandhouse.app/api/x)".into());
+        assert_eq!(error_text(&lost(sending)), UNREACHABLE);
+        assert_eq!(error_text(&lost(RequestError::Timeout("deadline".into()))), UNREACHABLE);
+        assert_eq!(error_text(&lost(RequestError::Connect("refused".into()))), UNREACHABLE);
+
+        // The server's own answers come through as they are.
+        let refused = HttpError::new(StatusCode::FORBIDDEN, "the owner stays the owner");
+        assert_eq!(error_text(&refused), "the owner stays the owner");
+    }
 
     #[test]
     fn only_pages_inside_the_board_are_places() {

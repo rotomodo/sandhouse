@@ -245,6 +245,32 @@ impl<'a> Actor<'a> {
         Ok(())
     }
 
+    /// Their access to `board`, if they may put document `doc` in the
+    /// trash, take it out, delete it or take things out of it: what their
+    /// role allows (`Permission::Delete`), or, if it lets them add
+    /// documents (`Permission::Edit`), one that only they have worked on,
+    /// with everything under it (`db::space_docs::only_by`), so a page made
+    /// by mistake needs no admin to clear it away.
+    pub async fn may_bin(&self, board: Uuid, doc: Uuid) -> ActionResult<Access> {
+        let thing = Holder::SpaceDoc(doc);
+        let refused = match self.within(board, thing, Need::Write(Permission::Delete)).await {
+            Err(ActionError::Forbidden(why)) => why,
+            allowed_or_not => return allowed_or_not,
+        };
+        // Those who can't add documents are told what they can't do.
+        let access = match self.within(board, thing, Need::Write(Permission::Edit)).await {
+            Err(ActionError::Forbidden(_)) => return Err(ActionError::Forbidden(refused)),
+            access => access?,
+        };
+        match db::space_docs::only_by(&self.state.db, board, doc, self.user).await? {
+            true => Ok(access),
+            false => Err(ActionError::Forbidden(
+                "your role here can only delete what nobody else has changed, and someone else has changed this or what's in it"
+                    .into(),
+            )),
+        }
+    }
+
     /// Looks up how they see the spaces of space documents `docs` on
     /// `board` all at once (`db::spaces::doc_sights`), for checks that then
     /// ask of each (`within`, with `Holder::SpaceDoc`): one query, not one
