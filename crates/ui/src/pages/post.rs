@@ -8,25 +8,27 @@
 //! someone blocked either way, are "not here".
 
 use dioxus::prelude::*;
+use futures_util::future::join;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::{
+    Route, address,
+    cache::{Key, use_cached, use_refreshed},
+    components::{
+        Avatar, BackButton, BoardTile, CommentBox, CommentRow, DESCRIPTION_CHARS, ErrorLine, Footer, IconButton,
+        JoinButton, LoadError, Loading, LoadingBoundary, Missing, Mutation, PageMeta, ReportButton, TopBar, ago,
+        icon::{self, Icon},
+        not_found, use_mutation,
+    },
+    error_text,
+    shell::use_me,
+};
 use models::{
     board::Board,
     post::{Comment, Post, PostStatus},
     safety::ReportTarget,
     wiki,
-};
-use crate::{
-    Route,
-    cache::use_reloaded,
-    components::{
-        Avatar, BackButton, BoardTile, CommentBox, CommentRow, DESCRIPTION_CHARS, Footer, ErrorLine, IconButton, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
-        Mutation, not_found, use_mutation,
-        icon::{self, Icon},
-    },
-    address, error_text,
-    shell::use_me,
 };
 
 /// Members' faces shown with the board; the rest are a count.
@@ -55,22 +57,12 @@ pub fn PostPage(id: Uuid) -> Element {
 
 #[component]
 fn PostLoader(id: Uuid) -> Element {
-    // Rendered on the server, so a shared link arrives filled in.
-    let Some(loaded) = use_reloaded(use_reactive!(|id| async move {
-        let post = api::posts::get_post(id).await.map_err(not_found)?;
-        let comments = api::posts::list_comments(id).await.map_err(|err| (false, error_text(&err)))?;
-        // The post stands without it.
-        let board = match &post.board {
-            Some(board) => api::boards::board_preview(board.id).await.ok(),
-            None => None,
-        };
-        Ok::<_, (bool, String)>(Loaded { post, comments, board })
-    }))?
-    else {
-        return rsx! { Loading {} };
-    };
+    // Rendered on the server, so a shared link arrives filled in. Seen
+    // before, it shows at once, from the cache, while it's fetched again.
+    let loaded = use_cached(id, |id| Key::Post(*id), |_| true, load_post)?;
+    let shown = use_refreshed(&loaded, id, |(gone, _)| *gone, load_post);
 
-    match &*loaded.read() {
+    match shown.result {
         None => rsx! { Loading {} },
         Some(Err((true, _))) => rsx! {
             Missing { title: "Post not found · SandHouse" }
@@ -80,8 +72,22 @@ fn PostLoader(id: Uuid) -> Element {
         },
         Some(Err((_, err))) => rsx! { LoadError { what: "load this post", err } },
         // Keyed, so going from one post to another starts fresh.
-        Some(Ok(loaded)) => rsx! { PostDetail { key: "{loaded.post.id}", loaded: loaded.clone() } },
+        Some(Ok(loaded)) => rsx! { PostDetail { key: "{loaded.post.id}", loaded } },
     }
+}
+
+/// The post and its comments, side by side; then its board, which the post
+/// names. `true` with the error: it isn't there.
+async fn load_post(id: Uuid) -> Result<Loaded, (bool, String)> {
+    let (post, comments) = join(api::posts::get_post(id), api::posts::list_comments(id)).await;
+    let post = post.map_err(not_found)?;
+    let comments = comments.map_err(|err| (false, error_text(&err)))?;
+    // The post stands without it.
+    let board = match &post.board {
+        Some(board) => api::boards::board_preview(board.id).await.ok(),
+        None => None,
+    };
+    Ok(Loaded { post, comments, board })
 }
 
 #[component]
@@ -231,7 +237,9 @@ fn BoardSection(
 /// your own; `moderate` (it's your post) lets you delete anyone's.
 #[component]
 fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bool) -> Element {
-    let mut comments = use_signal(|| initial);
+    let mut comments = use_signal(|| initial.clone());
+    // Shown from the cache, the post's fetched again: its comments then.
+    use_effect(use_reactive!(|initial| comments.set(initial)));
     let mut draft = use_signal(String::new);
     let send = use_mutation();
     // The comment last tapped, whose bar a touch screen shows.

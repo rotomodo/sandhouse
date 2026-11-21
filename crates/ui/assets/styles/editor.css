@@ -6,6 +6,20 @@
 /* Loading (editor/code.rs): drawn but out of sight until its first look is
    in; over the text as it reads, when that shows meanwhile. */
 .le-code-waiting { visibility: hidden; pointer-events: none; }
+/* The text as the server drew it (markdown::editor_html), showing till
+   the editor's drawn the same: CodeMirror's own layout and the editor's
+   theme (editor.js), which their scripts put in the page, written out. The
+   editor meanwhile lays itself out over it, out of sight (cm_bridge.js). */
+.le-code-over { position: absolute; inset: 0 0 auto; visibility: hidden; pointer-events: none; }
+/* As little weight as CodeMirror's own (`:where`), so the rules below
+   (headings' padding, quotes', lists' hang) win here as they do there. */
+.le-code :where(.le-ssr) { position: relative; box-sizing: border-box; display: flex; flex-direction: column; color: var(--text); }
+.le-code :where(.le-ssr > .cm-scroller) { display: flex; align-items: flex-start; height: 100%; position: relative; z-index: 0; font-family: inherit; line-height: 1.6; overflow: visible; }
+.le-code :where(.le-ssr .cm-content) { margin: 0; flex-grow: 2; flex-shrink: 1; display: block; box-sizing: border-box; min-height: 160px; padding: 0; outline: none; white-space: pre-wrap; white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; }
+.le-code :where(.le-ssr .cm-line) { display: block; padding: 0; }
+/* Equations here are MathML, the editor's KaTeX: a block one's margins
+   brought near KaTeX's height (it varies with the equation). */
+.le-code :where(.le-ssr) math[display="block"] { margin-block: 3px; }
 /* Its text size: 15px, or what a place sets (a flash card's bigger). */
 .le-code .cm-editor { font-size: var(--le-size, 0.9375rem); }
 .le-code .cm-md-h { font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; }

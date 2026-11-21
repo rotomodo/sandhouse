@@ -295,7 +295,9 @@ jobs:
           dx --version
 
       - name: Build the app
-        run: dx bundle --web --release --out-dir dist
+        run: |
+          dx bundle --web --release --out-dir dist
+          build/includes/split-markdown.sh dist/public/assets
 
       - uses: actions/upload-artifact@v4
         with:

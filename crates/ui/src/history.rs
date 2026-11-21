@@ -113,9 +113,39 @@ pub(crate) fn can_go_back_js() -> String {
     }
 }
 
-/// If this page was reached with Back (or Forward), where it was scrolled to
-/// when you left it.
+thread_local! {
+    /// In the apps: whether the page showing was reached with Back. Kept by
+    /// the history every navigation there goes through
+    /// (`native::to_top`), which also notes where each page was scrolled
+    /// to when you left it (`window.__shScroll`, by path): the router's
+    /// history keeps no scroll positions.
+    static ON_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// In the apps: whether the page just arrived at came by Back.
+#[cfg(feature = "native")]
+pub(crate) fn arrived(by_back: bool) {
+    ON_BACK.set(by_back);
+}
+
+/// Whether this page surely wasn't reached with Back: known at once in the
+/// apps, while the browser has to be asked (`returned_to`).
+pub(crate) fn surely_not_back() -> bool {
+    cfg!(feature = "native") && !ON_BACK.get()
+}
+
+/// If this page was reached with Back (or Forward, in the browser), where
+/// it was scrolled to when you left it.
 pub(crate) async fn returned_to() -> Option<f64> {
+    if cfg!(feature = "native") {
+        if !ON_BACK.get() {
+            return None;
+        }
+        let here = dioxus::history::history().current_route();
+        let read = document::eval("const path = await dioxus.recv(); return window.__shScroll?.[path] ?? 0;");
+        let _ = read.send(here);
+        return read.join::<f64>().await.ok();
+    }
     document::eval(
         "if (!window.__shNav?.popped) return null;
          const state = history.state;

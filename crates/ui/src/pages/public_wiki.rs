@@ -20,7 +20,7 @@ use crate::{
     cache::use_reloaded,
     components::{
         DESCRIPTION_CHARS, EmptyState, ErrorLine, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, PageIcon,
-        PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        PageMeta, PagerLink, PdfButton, PreloadEditor, ReaderFrame, TopBar,
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
@@ -57,6 +57,7 @@ pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
 #[component]
 fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
     rsx! {
+        PreloadEditor {}
         TopBar {}
         main { class: "wr-public", LoadingBoundary { ReaderLoader { space, page } } }
         Footer {}

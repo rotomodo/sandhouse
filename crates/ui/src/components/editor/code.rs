@@ -39,7 +39,7 @@ use super::{
 use crate::{
     components::{
         item_links::LinkSource,
-        markdown::{ItemLinks, to_html, to_wiki_html, use_item_links},
+        markdown::{ItemLinks, editor_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
         take_picked_files,
     },
@@ -55,8 +55,9 @@ const BRIDGE: &str = include_str!("cm_bridge.js");
 // `dx serve` copies this folder when it builds the app, not when what's in
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
 // bundle from its next rebuild (a change to Rust code, or a restart). It
-// also bundles each script's chunks back into it, so a path relative to a
-// chunk can't be counted on (see `math.js`'s fonts). The app loads its
+// also bundles each script's chunks back into it (release builds undo that:
+// `build/includes/split-markdown.sh`), so a path relative to a chunk can't
+// be counted on (see `math.js`'s fonts). The app loads its
 // `reader.js` and `editor.js` as it starts (`markdown::start_markdown`).
 pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
 /// How long typing in the link picker pauses before it searches, in
@@ -482,13 +483,14 @@ pub(super) fn CodeEditor(
             // sight until its first look is in (or that's slow and it's
             // in its box: then as it is), but laid out, so it can draw
             // itself and the page keeps its height. Rendered on the
-            // server, it holds the text as HTML for whatever reads pages
-            // without running them (search engines), never shown: the
-            // bridge empties it.
+            // server, it holds the text as the editor draws it
+            // (`markdown::editor_html`), showing from the start: the
+            // editor takes its place once it's drawn the same (the
+            // bridge), and hydrating keeps the server's class.
             div {
                 id: "{mount}",
-                class: if ready() || (slow() && mounted()) { "le-code-mount markdown" } else { "le-code-mount le-code-waiting markdown" },
-                dangerous_inner_html: server_html(&source, wiki_links.as_deref()),
+                class: if cfg!(feature = "server") || ready() || (slow() && mounted()) { "le-code-mount markdown" } else { "le-code-mount le-code-waiting markdown" },
+                dangerous_inner_html: server_html(&source, wiki_links.as_deref(), items.as_ref(), read_only),
             }
             if pictures.is_some() {
                 // `/image`'s file box, opened by the editor.
@@ -522,15 +524,11 @@ pub(super) fn CodeEditor(
     }
 }
 
-/// The text as HTML in the editor's box, rendered on the server, for what
-/// reads pages without running them; in the browser and the apps, nothing
-/// (the editor draws it).
-fn server_html(source: &str, wiki: Option<&[(String, String)]>) -> String {
+/// The text in the editor's box, rendered on the server, as the editor
+/// draws it; in the browser and the apps, nothing (the editor draws it).
+fn server_html(source: &str, wiki: Option<&[(String, String)]>, items: Option<&ItemLinks>, read_only: bool) -> String {
     if !cfg!(feature = "server") {
         return String::new();
     }
-    match wiki {
-        Some(links) => to_wiki_html(source, links, None),
-        None => to_html(source, None),
-    }
+    editor_html(source, wiki, items, read_only)
 }

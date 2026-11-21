@@ -37,13 +37,19 @@
 //! A picture in a message is a link to it: chat never loads one from
 //! another site.
 //!
+//! Pages shown through the editor are sent by the server as the editor
+//! draws them (`editor_html`), so nothing moves when it takes over.
+//!
 //! Code blocks come out as `<pre><code class="language-…">`; in the
 //! browser, `ui::components::markdown::start_markdown` then highlights
 //! them and draws Mermaid diagrams (`crates/ui/js/src/markdown/reader.js`).
 
+mod editor;
 #[cfg(feature = "mathml")]
 pub mod math;
 pub mod table;
+
+pub use editor::editor_html;
 
 use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html as cmark_html};
 

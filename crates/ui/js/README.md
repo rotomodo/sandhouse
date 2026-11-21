@@ -72,11 +72,24 @@ The Markdown editor's Rust (`crates/editor-core`: pictures, links to other
 things, table changes, which `src/markdown/editor.js` calls directly) is
 wasm in `markdown/core/`, built by `crates/editor-core/build.sh`, which
 `npm run build` leaves alone. The app loads it with KaTeX soon after it
-starts (`editor.js` `preload`).
+starts (`editor.js` `preload`). The build also writes
+`markdown/preload.txt`: what the editor needs before it draws, which pages
+that show it (a board, a public wiki) have the browser fetch from the start
+(`ui::components::PreloadEditor`).
 
 `dx serve` copies `assets/` when it builds the app, not when a bundle in
 it changes, so a running dev server picks the new one up at its next
 rebuild (any change to Rust code, or a restart).
+
+dx copies every `.js` in an asset folder through esbuild `--bundle`, which
+folds `markdown/`'s chunks back into `editor.js` and `reader.js` (2.4 MB
+each). Release builds put the folder back as built afterwards
+(`build/includes/split-markdown.sh`: CI's web build, `build/ios/release.sh`,
+`build/macos/release.sh`); `dx serve` and the Linux and Windows apps keep
+dx's copy, which works, only bigger. dx serves these folders without
+hashes in their names, so the server has browsers and Cloudflare ask
+about each entry script again every time (`backend::asset_caching`): an
+old `editor.js` would import chunks a deploy has removed.
 
 Only CodeMirror and Lezer (MIT), beautiful-mermaid and its ELK layout
 engine (MIT and EPL-2.0) and pdfjs-dist (Apache-2.0) are bundled; no

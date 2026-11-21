@@ -223,8 +223,8 @@ A screen people come back to loads through `use_cached`
 (`crates/ui/src/cache.rs`) instead of `use_server_future`, so coming back
 shows what it showed last time at once, with no loading screen, and the
 fresh copy follows. In the apps it's kept on disk too, so the app opens on
-it. The shell, the board's frame, and every space and page screen do;
-follow them:
+it. The shell, the board's frame, every space and page screen, Discover's
+views, posts and profiles do; follow them:
 
 1. **A `cache::Key`** for it, one per screen that loads as a whole. Import
    it as `Key as CacheKey` where Dioxus' keyboard `Key` is in use.
@@ -234,10 +234,9 @@ follow them:
    rendered on the server.
 3. **When it's `stale`** (shown from the cache), fetch it again at once.
    - A screen drawn straight from what it loaded: wrap it in
-     `use_refreshed` (`pages/board/refresh.rs`), which does that and shows
-     the fresh copy in place; its `refetch` is what a gateway loop or a
-     change made here calls (not `restart`, which brings the loading
-     screen back).
+     `cache::use_refreshed`, which does that and shows the fresh copy in
+     place; its `fresh` says what's shown came from the server this visit
+     (Discover reports what it showed only then).
    - A screen that copies what it loaded into signals: pass `stale` to that
      component and run its gateway loop once without waiting first.
 4. **Put back what's shown** (`Cache::put`, or `Cache::update` to change

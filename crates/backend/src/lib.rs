@@ -203,6 +203,7 @@ pub fn public_url() -> String {
 pub fn router(app: Router, state: AppState) -> Router {
     app.merge(routes::router().with_state(state.clone()))
         .layer(axum::middleware::from_fn(security_headers))
+        .layer(axum::middleware::from_fn(asset_caching))
         .layer(Extension(state))
         .layer(TraceLayer::new_for_http())
 }
@@ -227,9 +228,55 @@ async fn security_headers(request: axum::extract::Request, next: axum::middlewar
     response
 }
 
+/// How long the app's own scripts that dx serves without a hash in their
+/// names may be kept (dx marks the hashed ones itself). The entry scripts
+/// of `crates/ui/assets`' folders, and the editor's Rust, are asked about
+/// again every time (a 304 when they haven't changed): kept, an old
+/// `markdown/editor.js` would import chunks a deploy has since replaced.
+/// The chunks are named by their content, so kept for good.
+async fn asset_caching(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let policy = asset_cache_policy(request.uri().path());
+    let mut response = next.run(request).await;
+    if let Some(policy) = policy
+        && response.status().is_success()
+    {
+        response.headers_mut().entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static(policy));
+    }
+    response
+}
+
+fn asset_cache_policy(path: &str) -> Option<&'static str> {
+    let folder = ["/assets/markdown/", "/assets/latex/", "/assets/voice/"]
+        .into_iter()
+        .find(|folder| path.starts_with(*folder))?;
+    let file = &path[folder.len()..];
+    if file.starts_with("chunks/") {
+        Some("public, max-age=31536000, immutable")
+    } else if file.ends_with(".js") || file.ends_with(".wasm") {
+        Some("no-cache")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::key_from_secret;
+    use super::{asset_cache_policy, key_from_secret};
+
+    #[test]
+    fn unhashed_scripts_are_revalidated_and_chunks_kept() {
+        assert_eq!(asset_cache_policy("/assets/markdown/editor.js"), Some("no-cache"));
+        assert_eq!(asset_cache_policy("/assets/markdown/core/ant_editor_core_bg.wasm"), Some("no-cache"));
+        assert_eq!(asset_cache_policy("/assets/voice/engine.js"), Some("no-cache"));
+        assert_eq!(
+            asset_cache_policy("/assets/markdown/chunks/mermaid-N7KOEAB2.js"),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert_eq!(asset_cache_policy("/assets/markdown/katex/KaTeX_Main-Regular.woff2"), None);
+        assert_eq!(asset_cache_policy("/assets/sandhouse_bg-dxhfd2e5cecd74e455.wasm"), None);
+        assert_eq!(asset_cache_policy("/api/markdown/editor.js"), None);
+    }
 
     #[test]
     fn every_instance_gets_the_same_key_from_the_same_secret() {

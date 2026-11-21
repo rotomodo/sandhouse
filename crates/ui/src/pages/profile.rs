@@ -5,19 +5,18 @@
 use dioxus::prelude::*;
 use futures_util::future::join;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
-use models::{friend::Friendship, safety::ReportTarget, user::Profile as ProfileData, wiki};
 use crate::{
-    Route,
-    cache::{loaded, use_reloaded},
+    Route, address,
+    cache::{Key, use_cached, use_refreshed},
     components::{
-        Avatar, BlockButton, DESCRIPTION_CHARS, Dropdown, Footer, FriendButton, InviteItems, LoadingBoundary, Missing,
-        PageMeta, PostCard, ProfileCard, ProfileLinks, ReportButton, TopBar, joined,
+        Avatar, BlockButton, DESCRIPTION_CHARS, Dropdown, Footer, FriendButton, InviteItems, LoadError, Loading,
+        LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks, ReportButton, TopBar, joined,
     },
-    address, error_text,
+    error_text,
     shell::use_me,
 };
+use models::{friend::Friendship, post::Post, safety::ReportTarget, user::Profile as ProfileData, wiki};
 
 #[component]
 pub fn Profile(handle: String) -> Element {
@@ -28,7 +27,7 @@ pub fn Profile(handle: String) -> Element {
     }
 }
 
-/// Everything the profile card needs, loaded together.
+/// Everything the profile shows, loaded together.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Loaded {
     profile: ProfileData,
@@ -36,6 +35,8 @@ struct Loaded {
     blocked: bool,
     /// Where you and they stand, signed in and not looking at yourself.
     friendship: Option<Friendship>,
+    /// Their posts. The card stands without them.
+    posts: Result<Vec<Post>, String>,
 }
 
 #[component]
@@ -43,26 +44,20 @@ fn ProfileLoader(handle: String) -> Element {
     let my_id = use_me().map(|user| user.id);
     let signed_in = my_id.is_some();
     // Rendered on the server like the feed, so a shared profile link
-    // arrives filled in. What's between you and them is asked at once,
-    // together, and only when there's a you.
-    let found = use_reloaded(use_reactive!(|handle, signed_in| async move {
-        let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
-            return Ok(None);
-        };
-        let (blocked, friendship) = match signed_in {
-            true => {
-                let id = profile.user.id;
-                let (blocked, friendship) = join(api::safety::has_blocked(id), api::friends::friendship(id)).await;
-                (blocked.unwrap_or(false), friendship.ok().flatten())
-            }
-            false => (false, None),
-        };
-        Ok::<_, String>(Some(Loaded { profile, blocked, friendship }))
-    }))?;
+    // arrives filled in. Seen before, it shows at once, from the cache,
+    // while it's fetched again.
+    let loaded = use_cached(
+        (handle.clone(), signed_in),
+        |(handle, _)| Key::Profile(handle.clone()),
+        Option::is_some,
+        load_profile,
+    )?;
+    let shown = use_refreshed(&loaded, (handle, signed_in), |_| false, load_profile);
 
-    match loaded(found, "load this profile") {
-        Err(shown) => shown,
-        Ok(None) => rsx! {
+    match shown.result {
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load this profile", err } },
+        Some(Ok(None)) => rsx! {
             Missing { title: "No such person · SandHouse" }
             div { class: "feed-empty",
                 p { "Nobody here goes by that name." }
@@ -70,20 +65,39 @@ fn ProfileLoader(handle: String) -> Element {
             }
         },
         // Keyed, so another profile doesn't keep this one's Block clicks.
-        Ok(Some(found)) => rsx! {
+        Some(Ok(Some(found))) => rsx! {
             PublicProfile {
                 key: "{found.profile.user.id}",
                 mine: my_id == Some(found.profile.user.id),
-                loaded: found.clone(),
+                loaded: found,
                 signed_in,
             }
         },
     }
 }
 
+/// Who they are; then, side by side, their posts and what's between you
+/// and them (only when there's a you). `None`: nobody goes by `handle`.
+async fn load_profile((handle, signed_in): (String, bool)) -> Result<Option<Loaded>, String> {
+    let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
+        return Ok(None);
+    };
+    let id = profile.user.id;
+    let posts = async { api::posts::list_posts(None, None, Some(id), None).await.map_err(|err| error_text(&err)) };
+    let between = async {
+        if !signed_in {
+            return (false, None);
+        }
+        let (blocked, friendship) = join(api::safety::has_blocked(id), api::friends::friendship(id)).await;
+        (blocked.unwrap_or(false), friendship.ok().flatten())
+    };
+    let (posts, (blocked, friendship)) = join(posts, between).await;
+    Ok(Some(Loaded { profile, blocked, friendship, posts }))
+}
+
 #[component]
 fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
-    let Loaded { profile, blocked: loaded_blocked, friendship } = loaded;
+    let Loaded { profile, blocked: loaded_blocked, friendship, posts } = loaded;
     let name = profile.user.display_name().to_owned();
     let user_id = profile.user.id;
     // Whether you've blocked them: as loaded, then whatever the Block
@@ -162,21 +176,16 @@ fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
         } else {
             section { class: "profile-posts", "aria-labelledby": "profile-posts-heading",
                 h2 { id: "profile-posts-heading", if mine { "Your posts" } else { "Posts" } }
-                // The card's up meanwhile.
-                LoadingBoundary { ProfilePosts { author: profile.user.id } }
+                ProfilePosts { posts }
             }
         }
     }
 }
 
 #[component]
-fn ProfilePosts(author: Uuid) -> Element {
-    let posts = use_reloaded(use_reactive!(|author| async move {
-        api::posts::list_posts(None, None, Some(author), None).await.map_err(|err| error_text(&err))
-    }))?;
-
-    match loaded(posts, "load posts") {
-        Err(shown) => shown,
+fn ProfilePosts(posts: Result<Vec<Post>, String>) -> Element {
+    match posts {
+        Err(err) => rsx! { LoadError { what: "load posts", err } },
         Ok(posts) if posts.is_empty() => rsx! { p { class: "profile-posts-empty", "Nothing posted yet." } },
         Ok(posts) => rsx! {
             div { class: "posts",

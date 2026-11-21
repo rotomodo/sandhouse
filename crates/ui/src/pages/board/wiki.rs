@@ -18,14 +18,13 @@ use super::{
     PageView, PaneHeader, new_page,
     page::SpaceCrumb,
     page_trail::{PageTrail, ancestors, edited_byline},
-    refresh::use_refreshed,
     space::SpaceIcon,
     space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
-    cache::{Key, use_cached},
+    cache::{Key, use_cached, use_refreshed},
     components::{
         ErrorLine, LoadError, Loading, NotHere, PdfButton, PublicButton, Redirect, board_page_pdf,
         icon::{self, Icon},

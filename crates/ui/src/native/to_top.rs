@@ -3,7 +3,9 @@
 //! `MemoryHistory` on iOS and in second windows) don't, so a post opened
 //! from far down the feed showed scrolled as far down. Back is left as it
 //! is: the page it goes to scrolls where it was itself (`ui::history`,
-//! the desktop's tabs).
+//! the desktop's tabs). So it can, a push notes where the page left was
+//! scrolled to, and every move notes whether it was Back
+//! (`history::arrived`).
 
 use std::{rc::Rc, sync::Arc};
 
@@ -35,6 +37,7 @@ impl History for ToTopOnPush {
 
     fn go_back(&self) {
         self.0.go_back();
+        crate::history::arrived(true);
     }
 
     fn can_go_forward(&self) -> bool {
@@ -43,11 +46,19 @@ impl History for ToTopOnPush {
 
     fn go_forward(&self) {
         self.0.go_forward();
+        crate::history::arrived(false);
     }
 
     fn push(&self, route: String) {
+        let left = self.0.current_route();
         self.0.push(route);
-        document::eval("window.scrollTo(0, 0);");
+        crate::history::arrived(false);
+        let scroll = document::eval(
+            "const left = await dioxus.recv();
+             (window.__shScroll ||= {})[left] = window.scrollY;
+             window.scrollTo(0, 0);",
+        );
+        let _ = scroll.send(left);
     }
 
     fn replace(&self, path: String) {

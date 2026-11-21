@@ -29,10 +29,10 @@ pub use query::{FeedQuery, FeedView};
 
 use crate::{
     Route, address,
-    cache::loaded,
+    cache::{Key, use_cached, use_refreshed},
     components::{
-        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, LoadingBoundary, PageMeta, PostCard, SearchBox,
-        StructuredData, TopBar, WebsiteLink,
+        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, LoadingBoundary, PageMeta, PostCard,
+        SearchBox, StructuredData, TopBar, WebsiteLink,
         icon::{self, Icon},
         use_mutation,
     },
@@ -192,8 +192,9 @@ fn KindFilter(query: FeedQuery) -> Element {
 #[component]
 fn PostList(query: FeedQuery) -> Element {
     let memory = use_feed_memory();
-    // Only ever kept in the browser, so server rendering always goes fresh.
-    let kept = use_hook(|| memory.kept(&query));
+    // Only ever kept in the browser or the app, so server rendering always
+    // goes fresh; and in the app, not even asked unless it was Back.
+    let kept = use_hook(|| memory.kept(&query).filter(|_| !history::surely_not_back()));
     let mut restore = use_signal(|| if kept.is_some() { Restore::Checking } else { Restore::Fresh });
     use_future(move || async move {
         if restore() == Restore::Checking {
@@ -207,7 +208,7 @@ fn PostList(query: FeedQuery) -> Element {
     match (restore(), kept) {
         // A moment, while the browser says how we got here.
         (Restore::Checking, _) => rsx! {},
-        (Restore::To(y), Some(kept)) => rsx! { Posts { initial: kept, scroll_to: y } },
+        (Restore::To(y), Some(kept)) => rsx! { Posts { initial: kept, scroll_to: y, report: false } },
         // Only the list waits: the bar and heading above are up already.
         _ => rsx! { LoadingBoundary { FreshPosts { query } } },
     }
@@ -221,21 +222,21 @@ enum Restore {
     Fresh,
 }
 
-/// Loads the first page, then shows it.
+/// Loads the first page, then shows it. One seen before shows at once, from
+/// the cache, while it's fetched again.
 #[component]
 fn FreshPosts(query: FeedQuery) -> Element {
     let memory = use_feed_memory();
-    let first = {
-        let query = query.clone();
-        use_server_future(move || fetch_first(query.clone()))?
-    };
+    let loaded = use_cached(query.clone(), discover_key, |_| true, fetch_first)?;
+    let shown = use_refreshed(&loaded, query.clone(), |_| false, fetch_first);
     // Straight after posting, the new post goes on top.
     let just_posted = use_hook(|| memory.just_posted());
     use_effect(move || memory.shown_just_posted());
 
-    let (mut first, ranked) = match loaded(first, "load posts") {
-        Ok(page) => page,
-        Err(shown) => return shown,
+    let (mut first, ranked) = match shown.result {
+        Some(Ok(page)) => page,
+        Some(Err(err)) => return rsx! { LoadError { what: "load posts", err } },
+        None => return rsx! { Loading {} },
     };
     if let Some(post) = just_posted.filter(|_| !query.is_filtered()) {
         first.retain(|other| other.id != post.id);
@@ -262,14 +263,17 @@ fn FreshPosts(query: FeedQuery) -> Element {
         Posts {
             initial: SavedFeed { query, first, ranked, more: Vec::new(), cursor: None, exhausted: false },
             scroll_to: None,
+            report: shown.fresh,
         }
     }
 }
 
 /// The first page and what "Show more" has added, kept in `memory` as it
-/// grows.
+/// grows. `report`: the first page is reported as shown (`ReportShown`):
+/// not when it's put back by Back (reported the first time round) or shown
+/// from the cache (it's reported once its fresh copy is in).
 #[component]
-fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
+fn Posts(initial: SavedFeed, scroll_to: Option<f64>, report: bool) -> Element {
     let memory = use_feed_memory();
     let SavedFeed { query, first, ranked, .. } = initial.clone();
     // Pages after the first, fetched in the browser by "Show more".
@@ -280,19 +284,18 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
     let mut exhausted = use_signal(|| initial.exhausted);
     let fetching = use_mutation();
 
-    {
-        let (query, first) = (query.clone(), first.clone());
-        use_effect(move || {
-            memory.keep(SavedFeed {
-                query: query.clone(),
-                first: first.clone(),
-                ranked,
-                more: more(),
-                cursor: cursor(),
-                exhausted: exhausted(),
-            });
+    // Again when the first page is fetched afresh (shown from the cache
+    // first), as well as when "Show more" adds to it.
+    use_effect(use_reactive!(|(query, first, ranked)| {
+        memory.keep(SavedFeed {
+            query: query.clone(),
+            first: first.clone(),
+            ranked,
+            more: more(),
+            cursor: cursor(),
+            exhausted: exhausted(),
         });
-    }
+    }));
     use_effect(move || {
         if let Some(y) = scroll_to {
             history::scroll_to(y);
@@ -352,8 +355,7 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
 
     let first_len = first.len();
     rsx! {
-        // Already reported the first time round.
-        if scroll_to.is_none() {
+        if report {
             ReportShown { ids: first.iter().map(|post| post.id).collect::<Vec<_>>(), surface }
         }
         div { class: "posts",
@@ -376,6 +378,11 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
             }
         }
     }
+}
+
+/// Where a Discover view is kept (`cache::Key::Discover`).
+fn discover_key(query: &FeedQuery) -> Key {
+    Key::Discover(query.to_string())
 }
 
 /// The first page, and whether it's ranked (see `PostList`).

@@ -4,11 +4,11 @@
 
 use dioxus::prelude::*;
 
-use super::FeedQuery;
+use super::{FeedQuery, discover_key};
 use crate::{
     Route,
-    cache::loaded,
-    components::{BoardTile, JoinButton, LoadingBoundary},
+    cache::{use_cached, use_refreshed},
+    components::{BoardTile, JoinButton, LoadError, Loading, LoadingBoundary},
     error_text,
 };
 use models::discovery::{FindBoards, ListedBoard};
@@ -20,19 +20,17 @@ pub(super) fn BoardsList(query: FeedQuery) -> Element {
     rsx! { LoadingBoundary { FoundBoards { query } } }
 }
 
+/// Seen before, they show at once, from the cache, while they're fetched
+/// again.
 #[component]
 fn FoundBoards(query: FeedQuery) -> Element {
-    let found = {
-        let query = query.clone();
-        use_server_future(move || {
-            let search = query.search();
-            async move { api::people::find_boards(search).await.map_err(|err| error_text(&err)) }
-        })?
-    };
+    let loaded = use_cached(query.clone(), discover_key, |_| true, fetch_boards)?;
+    let shown = use_refreshed(&loaded, query.clone(), |_| false, fetch_boards);
 
-    let FindBoards { boards, .. } = match loaded(found, "load boards") {
-        Ok(found) => found,
-        Err(shown) => return shown,
+    let FindBoards { boards, .. } = match shown.result {
+        Some(Ok(found)) => found,
+        Some(Err(err)) => return rsx! { LoadError { what: "load boards", err } },
+        None => return rsx! { Loading {} },
     };
 
     if boards.is_empty() {
@@ -95,4 +93,8 @@ fn BoardCard(listed: ListedBoard) -> Element {
             }
         }
     }
+}
+
+async fn fetch_boards(query: FeedQuery) -> Result<FindBoards, String> {
+    api::people::find_boards(query.search()).await.map_err(|err| error_text(&err))
 }

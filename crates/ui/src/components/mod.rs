@@ -78,7 +78,7 @@ pub use icon_button::IconButton;
 pub use invite_menu::InviteItems;
 pub use join_button::JoinButton;
 pub use link_icon::LinkIcon;
-pub use markdown::Markdown;
+pub use markdown::{Markdown, PreloadEditor};
 pub use pdf_button::{PdfButton, PdfMenuItem, board_page_pdf, public_wiki_page_pdf};
 pub use popover::{DialogActions, DialogSlot, PopoverDialog, use_dialog_slot};
 pub use post_card::{PostCard, ago};

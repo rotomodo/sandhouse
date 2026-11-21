@@ -84,7 +84,20 @@ if (!el) {
   send({ t: "failed", message: "its box never showed up" });
   return;
 }
-el.replaceChildren();
+// The text as the server drew it (`markdown::editor_html`), showing since
+// the page came: it stays till the editor's drawn the same, laid out over
+// it out of sight (`host`), then the editor takes its place in one frame.
+const drawn = el.querySelector(":scope > .le-ssr");
+let host = el;
+if (drawn) {
+  host = document.createElement("div");
+  host.className = "le-code-over";
+  el.style.position = "relative";
+  el.style.visibility = "visible";
+  el.appendChild(host);
+} else {
+  el.replaceChildren();
+}
 
 // What's happened to the text, counted as Rust counts it: each set of
 // changes typed, and each offer taken in.
@@ -101,7 +114,7 @@ const sayCaret = (again) => {
   saidCaret = said;
   send({ t: "caret", rev, sel });
 };
-const editor = mod.mountMarkdown(el, {
+const editor = mod.mountMarkdown(host, {
   text: init.text,
   placeholder: init.placeholder,
   readOnly: init.readOnly,
@@ -127,10 +140,17 @@ const editor = mod.mountMarkdown(el, {
 // rather than waiting on Rust to; Rust hears it's ready after.
 send({ t: "mounted" });
 const show = () => {
+  if (drawn?.isConnected) {
+    drawn.remove();
+    host.className = "";
+    el.style.position = "";
+  }
   el.style.visibility = "visible";
   el.style.pointerEvents = "auto";
   send({ t: "ready" });
 };
+// "On this page" asks the box (`reader.rs`).
+if (host !== el) el.shGoto = (anchor) => host.shGoto?.(anchor) ?? false;
 if (editor.isSettled()) show();
 else editor.settled(SETTLE_MS).then(show);
 // Said again now and then while it's here, so others' copy doesn't lapse.
@@ -174,6 +194,10 @@ while (true) {
   } else if (msg.t === "destroy") {
     clearInterval(caretTimer);
     editor.destroy();
+    if (host !== el) {
+      delete el.shGoto;
+      host.remove();
+    }
     delete el.dataset[TAKEN];
     return;
   }

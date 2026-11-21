@@ -77,7 +77,6 @@ mod page;
 mod page_actions;
 mod page_trail;
 mod pages_space;
-mod refresh;
 mod settings;
 mod sidebar;
 mod slides;
@@ -128,7 +127,7 @@ use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        Footer, IconButton, InboxLinks, LoadError, Loading, Missing, TopBar, capitalized,
+        Footer, IconButton, InboxLinks, LoadError, Loading, Missing, PreloadEditor, TopBar, capitalized,
         editor::shared_text::People,
         icon::{self, Icon},
         not_found, use_dialog_slot, use_waiting,
@@ -162,6 +161,7 @@ async fn sentence<T>(call: impl Future<Output = Result<T, HttpError>>) -> Result
 pub fn BoardLayout(id: Uuid) -> Element {
     // Its own boundary, so the shell stays up while another board loads.
     rsx! {
+        PreloadEditor {}
         SuspenseBoundary {
             fallback: |_| rsx! {
                 TopBar {}
