@@ -29,7 +29,7 @@ pub fn BlockButton(user_id: Uuid, name: String, blocked: bool, on_change: EventH
             }
         } else if confirming() {
             div { class: "block-confirm", role: "group", "aria-label": "Confirm block",
-                p { "Block {name}? You won't see each other's posts, and neither of you can message, friend or comment on the other. They won't be told." }
+                p { "Block {name}? You'll be invisible to each other." }
                 div { class: "report-actions",
                     ConfirmAction { mutation: action, open: confirming, label: "Block", on_confirm: move |_| set_blocked(true) }
                 }
