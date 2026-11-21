@@ -286,15 +286,8 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>, report: bool) -> Element {
 
     // Again when the first page is fetched afresh (shown from the cache
     // first), as well as when "Show more" adds to it.
-    use_effect(use_reactive!(|(query, first, ranked)| {
-        memory.keep(SavedFeed {
-            query: query.clone(),
-            first: first.clone(),
-            ranked,
-            more: more(),
-            cursor: cursor(),
-            exhausted: exhausted(),
-        });
+    use_effect(use_reactive((&query, &first, &ranked), move |(query, first, ranked)| {
+        memory.keep(SavedFeed { query, first, ranked, more: more(), cursor: cursor(), exhausted: exhausted() });
     }));
     use_effect(move || {
         if let Some(y) = scroll_to {

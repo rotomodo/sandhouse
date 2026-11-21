@@ -32,7 +32,7 @@ pub fn AccountInfo(notice: String) -> Element {
         SignInSection { user, has_password, google_linked, apple_linked }
         SignOutSection {}
         BlockedSection {}
-        DeleteSection { user, has_password }
+        DeleteSection { user, has_password, linked: google_linked || apple_linked }
     }
 }
 
@@ -237,7 +237,7 @@ fn SignOutSection() -> Element {
 // ---------------------------------------------------------------------------
 
 #[component]
-fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
+fn DeleteSection(user: Signal<User>, has_password: Signal<bool>, linked: bool) -> Element {
     // Folded away until asked for, so it's never filled in by accident.
     let mut open = use_signal(|| false);
     let mut confirm_email = use_signal(String::new);
@@ -252,7 +252,7 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         let confirm = confirm_email.read().trim().to_owned();
-        let password = has_password().then(|| current_password.read().clone());
+        let password = Some(current_password.read().clone()).filter(|typed| has_password() && !typed.is_empty());
         let call = async move {
             let deleted = api::account::delete_account(confirm, password).await;
             if deleted.is_err() {
@@ -298,7 +298,20 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
                             status.set(FormStatus::Idle);
                         },
                     }
-                    if has_password() {
+                    if has_password() && linked {
+                        // Signing in again with Google or Apple stands in for
+                        // a password they may never have known.
+                        PasswordField {
+                            id: "delete-password",
+                            label: "Current password",
+                            optional: true,
+                            hint: format!(
+                                "Or leave it empty if you've signed in within the last {} minutes.",
+                                api::account::DELETE_SIGN_IN_MINUTES
+                            ),
+                            value: current_password,
+                        }
+                    } else if has_password() {
                         PasswordField { id: "delete-password", label: "Current password", value: current_password }
                     } else {
                         // Not a Google link: Apple-only accounts land here too,

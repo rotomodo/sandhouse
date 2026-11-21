@@ -260,6 +260,9 @@ pub fn PasswordField(
     id: &'static str,
     #[props(into)] label: String,
     #[props(default)] new: bool,
+    /// Can be left empty (there's another way to confirm).
+    #[props(default)]
+    optional: bool,
     name: Option<&'static str>,
     hint: Option<String>,
     value: Option<Signal<String>>,
@@ -276,7 +279,7 @@ pub fn PasswordField(
             minlength: new.then(|| PASSWORD_MIN_CHARS.to_string()),
             maxlength: "{PASSWORD_MAX_CHARS}",
             "aria-describedby": described,
-            required: true,
+            required: !optional,
             value: value.map(|value| value()),
             oninput: move |event| {
                 if let Some(mut value) = value {
