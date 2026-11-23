@@ -280,7 +280,7 @@ base64 = "0.23.1"
 # Avatar uploads: only the formats we accept, decoded and re-encoded.
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # Outgoing email (backend::mail) over SMTP, TLS by rustls with ring like sqlx.
-lettre = { version = "0.11.23", default-features = false, features = [
+lettre = { version = "0.11.24", default-features = false, features = [
     "builder",
     "pool",
     "smtp-transport",
