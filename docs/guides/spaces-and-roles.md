@@ -389,8 +389,9 @@ keep their set as it was, without the new permission, so think about
 whether to add it to their `board_role_permissions` rows too.
 
 The settings page (`board/settings/`) lists the roles and their sets in its
-Roles tab. Members, their roles and the default role are on the members
-page (`board/members.rs`), which the settings' Members link opens.
+Roles tab, and members (their roles, the default role and Invite) in its
+Members tab: the members card (`board/members.rs`), which
+`/boards/<id>/members` also shows to those without that tab.
 
 ## Seed
 

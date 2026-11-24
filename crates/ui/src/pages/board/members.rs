@@ -1,8 +1,9 @@
 //! Who's on a board, and getting people on it: `Members`, one card in two
 //! sizes. On the overview (`overview.rs`) it's collapsed: the first few
-//! members, anyone asking to join, Invite, and a link to the rest. At
-//! `/boards/<id>/members` (`BoardMembers`) it's the whole list, sorted by
-//! role or by who joined last, a page at a time, where those whose role
+//! members, anyone asking to join, Invite, and a link to the rest: the
+//! settings' Members tab for those who manage members (`settings/mod.rs`),
+//! else `/boards/<id>/members` (`BoardMembers`). Both show it whole, sorted
+//! by role or by who joined last, a page at a time, where those whose role
 //! may (`Permission::Members`) change roles, take people off and pick what
 //! people who join start as. You change only those who hold less than you,
 //! and give only roles that allow less than yours (`Access::can_handle`,
@@ -134,7 +135,18 @@ impl MembersState {
 /// (their face, name and role, or on the page, a menu to change it), then
 /// See all, or Show more while there may be more.
 #[component]
-pub(super) fn Members(board: Board, #[props(default)] collapsed: bool) -> Element {
+pub(super) fn Members(
+    board: Board,
+    #[props(default)] collapsed: bool,
+    /// After a role, the default role or who's on it changed (the settings
+    /// page reloads what its other tabs show).
+    on_change: Option<EventHandler<()>>,
+) -> Element {
+    let changed = move || {
+        if let Some(on_change) = on_change {
+            on_change.call(());
+        }
+    };
     let id = board.id;
     let state = use_members(id);
     let mut requests = use_signal(|| board.requests.clone());
@@ -147,6 +159,8 @@ pub(super) fn Members(board: Board, #[props(default)] collapsed: bool) -> Elemen
     // Guests (on a board they started signed out) have nobody to invite.
     let can_invite = me.is_some() && board.can(Permission::Invite);
     let manage = me.is_some() && !collapsed && board.can(Permission::Members);
+    // Whether the settings have a Members tab for them (`settings::Tab`).
+    let manages = me.is_some() && (board.can(Permission::Members) || board.can(Permission::Invite));
     // The roles, for the menus: only for those who change them.
     let mut loaded_roles = use_resource(move || async move {
         match manage {
@@ -178,6 +192,7 @@ pub(super) fn Members(board: Board, #[props(default)] collapsed: bool) -> Elemen
         my_boards.refresh();
     };
     let removed = move |user: Uuid| {
+        changed();
         state.drop_member(user);
         count -= 1;
         if let Some(shared) = shared {
@@ -250,6 +265,7 @@ pub(super) fn Members(board: Board, #[props(default)] collapsed: bool) -> Elemen
                             mine: mine.clone(),
                             error,
                             onremove: removed,
+                            onchange: move |_| changed(),
                         }
                     } else {
                         li { key: "{member.user.id}",
@@ -263,9 +279,18 @@ pub(super) fn Members(board: Board, #[props(default)] collapsed: bool) -> Elemen
                 }
             }
             if truncated {
-                Link { class: "board-members-all", to: Route::BoardMembers { id },
-                    if board.can(Permission::Members) { "Manage members" } else { "See all members" }
-                    Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
+                // Those who manage members do it in the settings, among the
+                // rest of them; everyone else gets the list on its own page.
+                if manages {
+                    Link { class: "board-members-all", to: Route::BoardSettingsPage { id, tab: "members".into() },
+                        "Manage members"
+                        Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
+                    }
+                } else {
+                    Link { class: "board-members-all", to: Route::BoardMembers { id },
+                        "See all members"
+                        Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
+                    }
                 }
             } else if (state.more)() {
                 button {
@@ -283,7 +308,10 @@ pub(super) fn Members(board: Board, #[props(default)] collapsed: bool) -> Elemen
                 board: id,
                 settings,
                 mine: mine.clone(),
-                onchange: move |_| loaded_roles.restart(),
+                onchange: move |_| {
+                    loaded_roles.restart();
+                    changed();
+                },
             }
         }
         if can_invite {
@@ -375,6 +403,7 @@ fn MemberRow(
     /// Shown above the list, shared by every row.
     error: Signal<Option<String>>,
     onremove: EventHandler<Uuid>,
+    onchange: EventHandler<()>,
 ) -> Element {
     let user = member.user.clone();
     let id = user.id;
@@ -404,7 +433,7 @@ fn MemberRow(
         action.clear();
         action.run_with(
             api::boards::set_member_role(board, id, to),
-            |()| {},
+            move |()| onchange.call(()),
             move |err| {
                 role.set(before);
                 Some(format!("Couldn't change their role: {}", error_text(&err)))

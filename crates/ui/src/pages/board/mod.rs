@@ -4,8 +4,9 @@
 //!
 //! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
 //!   cards to the rest, ending with a + for a new project space.
-//! - `/boards/<id>/members`: who's on it, managing them, and Invite
-//!   (`members.rs`, `invite.rs`).
+//! - `/boards/<id>/members`: who's on it (`members.rs`), for those who
+//!   don't manage members; those who do, do it in the settings' Members
+//!   tab (with Invite, `invite.rs`).
 //! - `/boards/<id>/settings`: the board's settings (`settings/`).
 //! - `/boards/<id>/meetings`: meetings on now and coming up
 //!   (`meetings.rs`).

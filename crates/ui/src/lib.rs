@@ -168,8 +168,9 @@ enum Route {
                 // (`settings::Tab`), the first when empty.
                 #[route("/settings?:tab")]
                 BoardSettingsPage { id: Uuid, tab: String },
-                // Everyone on it with their role, and managing them:
-                // roles, Remove, Invite (`board::members`).
+                // Everyone on it with their role, for those who don't
+                // manage members (who do it in the settings' Members tab;
+                // `board::members`).
                 #[route("/members")]
                 BoardMembers { id: Uuid },
                 #[route("/c/:channel")]

@@ -1,4 +1,4 @@
-Everyone on a board has a role, and the role decides what they can do there. Set roles on the board's **Members** page, and change what each role allows under **Settings → Roles and permissions**.
+Everyone on a board has a role, and the role decides what they can do there. Set roles under **Settings → Members**, and change what each role allows under **Settings → Roles and permissions**.
 
 ## The built-in roles
 
@@ -10,7 +10,7 @@ Everyone on a board has a role, and the role decides what they can do there. Set
 | **Admin** | Also let people in, change their roles, manage channels, publish wikis and change the board's settings. |
 | **Owner** | Everything, including making and removing admins and deleting the board. There's one owner, who started the board. |
 
-New members start as a viewer, collaborator or editor, or one of the board's own roles. Choose which under **People who join** on the **Members** page.
+New members start as a viewer, collaborator or editor, or one of the board's own roles. Choose which under **Settings → Members → People who join**.
 
 ## The permissions
 

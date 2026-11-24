@@ -30,11 +30,11 @@ To invite people, press **Invite** on the members card. From there you can:
 
 You can also use **Invite to a board** on someone's profile, or in their **⋯** menu on Discover's **People**. On a public board, **Share** on its overview sends the board's own link, so people can join or ask from there.
 
-The **Members** page (**See all members** on the overview, or **Members** in **Settings**) lists everyone. If your role lets you manage members, each one gets a role menu and **Remove** there, and **People who join** sets the role newcomers **Start as**. See [[Roles and permissions]].
+If your role lets you manage members, **Manage members** on the overview opens **Settings → Members**: each member gets a role menu and **Remove**, and **People who join** sets the role newcomers **Start as**. Everyone else gets **See all members**, the full list. See [[Roles and permissions]].
 
 ## The overview
 
-The board's front page shows who started it, a **Chat** card, and a card for each project space, plus **New project space**. The first few members are listed on the right (under the cards on a phone or narrow window), with anyone asking to join and **Invite**; **See all members** (or **Manage members**) opens the full list, sorted by role or by **Recent**. Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
+The board's front page shows who started it, a **Chat** card, and a card for each project space, plus **New project space**. The first few members are listed on the right (under the cards on a phone or narrow window), with anyone asking to join and **Invite**; **See all members** opens the full list, sorted by role or by **Recent** (**Manage members** opens it in **Settings → Members**). Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
 
 ## Channels
 

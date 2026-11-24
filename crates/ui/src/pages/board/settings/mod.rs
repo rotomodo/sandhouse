@@ -7,10 +7,9 @@
 //!   the overview shows.
 //! - Appearance (`appearance.rs`): its picture, tile color, theme and
 //!   background.
-//! - Members: not a tab of its own but a link to the members page
-//!   (`board::members`), where roles are changed, people taken off and
-//!   invited, and what people who join start as is picked;
-//!   `?tab=members` goes there too.
+//! - Members: who's on the board in what role, Invite, and what people who
+//!   join start as: the members card (`board::members::Members`), as
+//!   `/boards/<id>/members` shows it to everyone else.
 //! - Roles (`roles.rs`): the built-in roles and the board's own, and what
 //!   each allows, IAM style.
 //! - Access (`access.rs`): who can see the board and how people join.
@@ -47,7 +46,7 @@ use crate::{
     Route,
     cache::{loaded, use_reloaded},
     components::{
-        EmptyState, Redirect, capitalized,
+        EmptyState, capitalized,
         icon::{self, Icon},
     },
     error_text,
@@ -123,15 +122,6 @@ impl Tab {
         }
     }
 
-    /// Where its link in the side goes: the members page for Members,
-    /// this page's tab for the rest.
-    fn route(self, id: Uuid) -> Route {
-        match self {
-            Tab::Members => Route::BoardMembers { id },
-            tab => Route::BoardSettingsPage { id, tab: tab.slug().to_owned() },
-        }
-    }
-
     /// Whether a guest gets it: not the tabs about other people, whose
     /// changes need an account (`api::boards` keeps them `CurrentUser`).
     fn for_guests(self) -> bool {
@@ -200,19 +190,8 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
             }
         };
     }
-    // Old links to the Members tab.
-    if tab == Tab::Members.slug() {
-        return rsx! { Redirect { to: Route::BoardMembers { id } } };
-    }
     let tabs: Vec<Tab> = Tab::ALL.into_iter().filter(|tab| tab.visible(&access) && (!guest || tab.for_guests())).collect();
-    // Roles always shows, so there's one besides Members.
-    let current = tabs
-        .iter()
-        .copied()
-        .filter(|t| *t != Tab::Members)
-        .find(|t| t.slug() == tab)
-        .or_else(|| tabs.iter().copied().find(|t| *t != Tab::Members))
-        .unwrap_or(Tab::Roles);
+    let current = tabs.iter().copied().find(|t| t.slug() == tab).unwrap_or(tabs[0]);
     // On phones the tabs are a row that scrolls; keep the open one in view.
     use_effect(use_reactive!(|current| {
         let _ = current;
@@ -241,7 +220,7 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
                             li { key: "{tab.slug()}",
                                 Link {
                                     class: if tab == current { "bs-nav-item bs-nav-item-on" } else { "bs-nav-item" },
-                                    to: tab.route(id),
+                                    to: Route::BoardSettingsPage { id, tab: tab.slug().to_owned() },
                                     "aria-current": if tab == current { "page" } else { "false" },
                                     span { class: "bs-nav-icon", Icon { paths: tab.icon(), size: 16 } }
                                     span { "{tab.label()}" }
@@ -264,13 +243,24 @@ fn Tabs(settings: BoardSettings, board: Uuid, tab: Tab) -> Element {
     match tab {
         Tab::General => rsx! { general::General {} },
         Tab::Appearance => rsx! { appearance::Appearance {} },
-        Tab::Members => rsx! { Redirect { to: Route::BoardMembers { id: board } } },
+        Tab::Members => rsx! { MembersTab {} },
         Tab::Roles => rsx! { roles::Roles {} },
         Tab::Access => rsx! { access::Access {} },
         Tab::Posts => rsx! { posts::Posts {} },
         Tab::Mcp => rsx! { mcp::Mcp {} },
         Tab::History => rsx! { history::History {} },
         Tab::Danger => rsx! { danger::Danger {} },
+    }
+}
+
+/// The members card, in full, with what it changes reloading the
+/// settings the other tabs show (the roles' member counts).
+#[component]
+fn MembersTab() -> Element {
+    let board = use_board().board.read().clone();
+    let shared = use_settings();
+    rsx! {
+        super::members::Members { key: "{board.id}", board, on_change: move |_| shared.reload() }
     }
 }
 
