@@ -4,7 +4,9 @@
 //!
 //! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
 //!   cards to the rest, ending with a + for a new project space.
-//! - `/boards/<id>/settings`: members' roles (`settings.rs`).
+//! - `/boards/<id>/members`: who's on it, managing them, and Invite
+//!   (`members.rs`, `invite.rs`).
+//! - `/boards/<id>/settings`: the board's settings (`settings/`).
 //! - `/boards/<id>/meetings`: meetings on now and coming up
 //!   (`meetings.rs`).
 //! - `/boards/<id>/c/<channel>`: a text channel (`channel.rs`).
@@ -67,6 +69,7 @@ mod dnd;
 mod doc_space;
 mod folders;
 mod history;
+mod invite;
 mod item_comments;
 mod latex;
 mod meetings;

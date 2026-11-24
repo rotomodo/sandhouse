@@ -265,26 +265,34 @@ pub async fn accept_invite(
     .fetch_optional(&mut *tx)
     .await?;
     if invite.is_some() {
-        sqlx::query!(
-            "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)
-             SELECT $1, $2, now(),
-                    CASE WHEN default_custom_role_id IS NULL THEN default_role ELSE 'viewer' END,
-                    default_custom_role_id
-             FROM boards WHERE id = $1
-             ON CONFLICT (board_id, user_id) DO UPDATE
-             SET joined_at = COALESCE(board_members.joined_at, now()),
-                 role = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.role ELSE board_members.role END,
-                 custom_role_id = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.custom_role_id
-                                       ELSE board_members.custom_role_id END,
-                 declined_at = NULL",
-            board,
-            user,
-        )
-        .execute(&mut *tx)
-        .await?;
+        add_member(&mut *tx, board, user).await?;
     }
     tx.commit().await?;
     Ok(invite)
+}
+
+/// Puts `user` on the board in its default role, even if they'd asked and
+/// been turned down; a member already keeps their role. For invites,
+/// whichever way they came.
+pub(super) async fn add_member(db: impl PgExecutor<'_>, board: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)
+         SELECT $1, $2, now(),
+                CASE WHEN default_custom_role_id IS NULL THEN default_role ELSE 'viewer' END,
+                default_custom_role_id
+         FROM boards WHERE id = $1
+         ON CONFLICT (board_id, user_id) DO UPDATE
+         SET joined_at = COALESCE(board_members.joined_at, now()),
+             role = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.role ELSE board_members.role END,
+             custom_role_id = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.custom_role_id
+                                   ELSE board_members.custom_role_id END,
+             declined_at = NULL",
+        board,
+        user,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Turns an invite down; the inviter isn't told. False if there wasn't one.
@@ -442,7 +450,12 @@ pub async fn take_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<b
 
 /// Tells the board's owner `member` joined, and whoever invited them if
 /// that was someone else.
-async fn joined(conn: &mut PgConnection, board: Uuid, member: Uuid, inviter: Option<Uuid>) -> sqlx::Result<()> {
+pub(super) async fn joined(
+    conn: &mut PgConnection,
+    board: Uuid,
+    member: Uuid,
+    inviter: Option<Uuid>,
+) -> sqlx::Result<()> {
     inbox::notify_owner(&mut *conn, board, NoticeKind::MemberJoined, member).await?;
     let owner = super::owner(&mut *conn, board).await?;
     if let Some(inviter) = inviter.filter(|inviter| Some(*inviter) != owner && *inviter != member) {

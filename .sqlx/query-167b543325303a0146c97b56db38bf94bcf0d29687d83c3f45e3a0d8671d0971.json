@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH made AS (\n             INSERT INTO board_invite_links (token_hash, board_id, created_by, email, expires_at)\n             VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))\n             RETURNING board_id, expires_at\n         )\n         SELECT made.expires_at, b.name FROM made JOIN boards b ON b.id = made.board_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "167b543325303a0146c97b56db38bf94bcf0d29687d83c3f45e3a0d8671d0971"
+}

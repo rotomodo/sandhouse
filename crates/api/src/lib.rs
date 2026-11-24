@@ -35,6 +35,7 @@ pub mod gateway;
 pub mod history;
 pub mod images;
 pub mod inbox;
+pub mod invites;
 pub mod matching;
 pub mod items;
 pub mod latex;

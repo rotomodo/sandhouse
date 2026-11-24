@@ -7,8 +7,10 @@
 //!   the overview shows.
 //! - Appearance (`appearance.rs`): its picture, tile color, theme and
 //!   background.
-//! - Members (`members.rs`): who's on the board in what role, and what
-//!   people who join start as.
+//! - Members: not a tab of its own but a link to the members page
+//!   (`board::members`), where roles are changed, people taken off and
+//!   invited, and what people who join start as is picked;
+//!   `?tab=members` goes there too.
 //! - Roles (`roles.rs`): the built-in roles and the board's own, and what
 //!   each allows, IAM style.
 //! - Access (`access.rs`): who can see the board and how people join.
@@ -35,7 +37,6 @@ mod danger;
 mod general;
 mod history;
 mod mcp;
-mod members;
 mod posts;
 mod roles;
 mod toggle;
@@ -46,7 +47,7 @@ use crate::{
     Route,
     cache::{loaded, use_reloaded},
     components::{
-        EmptyState, capitalized,
+        EmptyState, Redirect, capitalized,
         icon::{self, Icon},
     },
     error_text,
@@ -122,6 +123,15 @@ impl Tab {
         }
     }
 
+    /// Where its link in the side goes: the members page for Members,
+    /// this page's tab for the rest.
+    fn route(self, id: Uuid) -> Route {
+        match self {
+            Tab::Members => Route::BoardMembers { id },
+            tab => Route::BoardSettingsPage { id, tab: tab.slug().to_owned() },
+        }
+    }
+
     /// Whether a guest gets it: not the tabs about other people, whose
     /// changes need an account (`api::boards` keeps them `CurrentUser`).
     fn for_guests(self) -> bool {
@@ -147,8 +157,6 @@ impl Tab {
 #[derive(Clone, Copy)]
 pub(super) struct SettingsCtx {
     pub settings: Signal<BoardSettings>,
-    /// Who's looking, since nobody changes their own role.
-    pub me: Option<Uuid>,
     board: Uuid,
 }
 
@@ -192,8 +200,19 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
             }
         };
     }
+    // Old links to the Members tab.
+    if tab == Tab::Members.slug() {
+        return rsx! { Redirect { to: Route::BoardMembers { id } } };
+    }
     let tabs: Vec<Tab> = Tab::ALL.into_iter().filter(|tab| tab.visible(&access) && (!guest || tab.for_guests())).collect();
-    let current = tabs.iter().copied().find(|t| t.slug() == tab).unwrap_or(tabs[0]);
+    // Roles always shows, so there's one besides Members.
+    let current = tabs
+        .iter()
+        .copied()
+        .filter(|t| *t != Tab::Members)
+        .find(|t| t.slug() == tab)
+        .or_else(|| tabs.iter().copied().find(|t| *t != Tab::Members))
+        .unwrap_or(Tab::Roles);
     // On phones the tabs are a row that scrolls; keep the open one in view.
     use_effect(use_reactive!(|current| {
         let _ = current;
@@ -201,14 +220,12 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
     }));
 
     let fetched = use_reloaded(use_reactive!(|id| async move {
-        let settings = api::boards::board_settings(id).await.map_err(|err| error_text(&err))?;
-        let me = api::current_user().await.ok().flatten().map(|user| user.id);
-        Ok::<_, String>((settings, me))
+        api::boards::board_settings(id).await.map_err(|err| error_text(&err))
     }))?;
 
     let body = match loaded(fetched, "load the settings") {
-        Ok((settings, me)) => rsx! {
-            Tabs { key: "{id}", settings, me, board: id, tab: current }
+        Ok(settings) => rsx! {
+            Tabs { key: "{id}", settings, board: id, tab: current }
         },
         Err(shown) => shown,
     };
@@ -224,7 +241,7 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
                             li { key: "{tab.slug()}",
                                 Link {
                                     class: if tab == current { "bs-nav-item bs-nav-item-on" } else { "bs-nav-item" },
-                                    to: Route::BoardSettingsPage { id, tab: tab.slug().to_owned() },
+                                    to: tab.route(id),
                                     "aria-current": if tab == current { "page" } else { "false" },
                                     span { class: "bs-nav-icon", Icon { paths: tab.icon(), size: 16 } }
                                     span { "{tab.label()}" }
@@ -241,13 +258,13 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
 
 /// Puts what was loaded where the tabs find it, and shows the one open.
 #[component]
-fn Tabs(settings: BoardSettings, me: Option<Uuid>, board: Uuid, tab: Tab) -> Element {
+fn Tabs(settings: BoardSettings, board: Uuid, tab: Tab) -> Element {
     let shared = use_signal(|| settings.clone());
-    use_context_provider(|| SettingsCtx { settings: shared, me, board });
+    use_context_provider(|| SettingsCtx { settings: shared, board });
     match tab {
         Tab::General => rsx! { general::General {} },
         Tab::Appearance => rsx! { appearance::Appearance {} },
-        Tab::Members => rsx! { members::Members {} },
+        Tab::Members => rsx! { Redirect { to: Route::BoardMembers { id: board } } },
         Tab::Roles => rsx! { roles::Roles {} },
         Tab::Access => rsx! { access::Access {} },
         Tab::Posts => rsx! { posts::Posts {} },

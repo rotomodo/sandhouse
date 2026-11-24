@@ -22,6 +22,7 @@ use models::{
 
 mod activity;
 mod discover;
+pub mod invite_links;
 mod members;
 mod roles;
 mod settings;

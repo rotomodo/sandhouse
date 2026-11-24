@@ -6,7 +6,7 @@ Click **Sign in**, then **New here? Create an account**. Sign up with your email
 
 You land on **Welcome to SandHouse**. Pick a **Username** and say how you'll use SandHouse:
 
-- **For my own work** or **With a group I already have**: you go straight to making your first board. For a group, make the board public and use **Share** on its overview, or invite people from its settings.
+- **For my own work** or **With a group I already have**: you go straight to making your first board. For a group, make the board public and use **Share** on its overview, or press **Invite** on its members card to send a link.
 - **To find people to build with**: three short screens set up your Find people profile (below).
 - **Just looking around**: you go to Discover.
 

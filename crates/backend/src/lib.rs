@@ -19,6 +19,7 @@ pub mod files;
 pub mod gateway;
 pub mod history;
 pub mod images;
+pub mod invites;
 pub mod jobs;
 pub mod latex;
 pub mod link_icons;

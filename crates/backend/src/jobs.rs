@@ -289,9 +289,9 @@ async fn move_to_r2(db: &PgPool, r2: &R2) -> sqlx::Result<u64> {
 
 /// Meetings' "starting soon" notices and folding space documents' edit
 /// logs, every minute; every five, the embedding queue's sweep; and
-/// once an hour clearing out what's past: old meetings, and rate limit hits
-/// that no longer count. Each reminder goes once however many run this (see
-/// `db::meetings::send_reminders`).
+/// once an hour clearing out what's past: old meetings, rate limit hits
+/// that no longer count, and expired invite links. Each reminder goes
+/// once however many run this (see `db::meetings::send_reminders`).
 async fn every_minute(db: PgPool) {
     for minute in 0u64.. {
         report("sent meeting reminders", "sending meeting reminders", db::meetings::send_reminders(&db).await);
@@ -309,6 +309,7 @@ async fn every_minute(db: PgPool) {
             if let Err(err) = db::rate_limits::prune(&db).await {
                 tracing::warn!("pruning rate limit hits: {err}");
             }
+            report("pruned expired invite links", "pruning invite links", db::boards::invite_links::prune(&db).await);
         }
         tokio::time::sleep(Duration::from_secs(60)).await;
     }

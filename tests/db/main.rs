@@ -38,6 +38,7 @@ mod history;
 mod identities;
 mod inbox;
 mod interests;
+mod invite_links;
 mod items;
 mod jobs;
 mod labels;

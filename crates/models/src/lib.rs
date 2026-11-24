@@ -24,6 +24,7 @@ pub mod gateway;
 pub mod health;
 pub mod history;
 pub mod inbox;
+pub mod invite;
 pub mod matching;
 pub mod math;
 pub mod item;

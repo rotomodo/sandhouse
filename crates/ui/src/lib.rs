@@ -27,7 +27,7 @@ use models::{
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
-    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
+    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -153,6 +153,10 @@ enum Route {
         Boards {},
         #[route("/boards/new")]
         NewBoard {},
+        // Where an invite link or email leads: see the board, and join
+        // (`pages::invite`).
+        #[route("/invite/:code")]
+        InvitePage { code: String },
         // Inside a board: its side panel (channels and project spaces) and
         // what's open next to it. Non-members only ever see the overview.
         #[nest("/boards/:id")]
@@ -164,8 +168,8 @@ enum Route {
                 // (`settings::Tab`), the first when empty.
                 #[route("/settings?:tab")]
                 BoardSettingsPage { id: Uuid, tab: String },
-                // Everyone on it with their role: on phones and narrow
-                // windows, where the overview has no room for the list.
+                // Everyone on it with their role, and managing them:
+                // roles, Remove, Invite (`board::members`).
                 #[route("/members")]
                 BoardMembers { id: Uuid },
                 #[route("/c/:channel")]
