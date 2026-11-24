@@ -1228,7 +1228,7 @@ fn PdfPane(work: Work, last: Option<Build>, alone: Signal<bool>) -> Element {
                 button { class: "lx-icon-button", r#type: "button", title: "Zoom out", "aria-label": "Zoom out",
                     onclick: move |_| work.send(ToJs::Zoom { by: "out" }), "−"
                 }
-                IconButton { class: "lx-icon-button", label: "Fit width", icon: icon::FIT, size: 14, onclick: move |_| work.send(ToJs::Zoom { by: "fit" }) }
+                IconButton { class: "lx-icon-button", label: "Fit width", icon: icon::FIT_WIDTH, size: 14, onclick: move |_| work.send(ToJs::Zoom { by: "fit" }) }
                 button { class: "lx-icon-button", r#type: "button", title: "Zoom in", "aria-label": "Zoom in",
                     onclick: move |_| work.send(ToJs::Zoom { by: "in" }), "+"
                 }

@@ -27,7 +27,7 @@ use models::{
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
-    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
+    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiFrame, PublicWikiPage, Requests,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -246,11 +246,15 @@ enum Route {
         #[end_nest]
         // A public space, for anyone with the link, signed in or not: a
         // wiki's first page, or what's in a diagram, slides or study space;
-        // and a page (a wiki's, or a study space's note).
-        #[route("/w/:space")]
-        PublicWiki { space: Uuid },
-        #[route("/w/:space/:page")]
-        PublicWikiPage { space: Uuid, page: Uuid },
+        // and a page (a wiki's, or a study space's note). One layout shows
+        // both (`PublicWikiFrame`), so going between them changes the page
+        // in place.
+        #[layout(PublicWikiFrame)]
+            #[route("/w/:space")]
+            PublicWiki { space: Uuid },
+            #[route("/w/:space/:page")]
+            PublicWikiPage { space: Uuid, page: Uuid },
+        #[end_layout]
         // What's in a public diagram, slides or study space, on its own
         // (`pages::public_items`).
         #[route("/diagrams/:diagram")]

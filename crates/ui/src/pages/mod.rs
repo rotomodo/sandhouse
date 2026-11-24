@@ -80,7 +80,7 @@ pub use post::PostPage;
 pub use privacy::Privacy;
 pub use profile::Profile;
 pub use public_items::{PublicDeckPage, PublicDiagramPage, PublicSlidesPage};
-pub use public_wiki::{PublicWiki, PublicWikiPage};
+pub use public_wiki::{PublicWiki, PublicWikiFrame, PublicWikiPage};
 pub use support::Support;
 pub use terms::Terms;
 #[cfg(feature = "native")]

@@ -497,7 +497,7 @@ fn DefaultRole(board: Uuid, settings: BoardSettings, mine: Access, onchange: Eve
         section { class: "card settings-section",
             h2 { "People who join" }
             p { class: "settings-hint",
-                "Whoever you let in, or who takes up an invite, starts with this role. "
+                "Users that join start with this role. "
                 Link { to: Route::BoardSettingsPage { id: board, tab: "roles".into() }, "What each role allows" }
             }
             label { class: "settings-default",
