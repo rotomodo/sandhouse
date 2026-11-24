@@ -41,9 +41,7 @@ pub(super) fn History() -> Element {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "load the board's history", err: error_text(err) } },
         Some(Ok(list)) if list.is_empty() => rsx! {
-            EmptyState { icon: icon::HISTORY, title: "No saved versions yet",
-                "The board's spaces are saved after they change, every 15 minutes at most, and once a day."
-            }
+            EmptyState { icon: icon::HISTORY, title: "No saved versions yet"}
         },
         Some(Ok(list)) => {
             // Grouped by the day they were taken, in the viewer's zone.
@@ -80,7 +78,7 @@ pub(super) fn History() -> Element {
         section { class: "card settings-section",
             h2 { "History" }
             p { class: "settings-hint",
-                "Saved snapshots of the board's spaces from the last {HISTORY_DAYS} days. Restoring snapshots the current board state. Members, roles, channels and settings aren't part of it."
+                "Saved snapshots of the board's spaces from the last {HISTORY_DAYS} days. Restoring takes a snapshot of the current board state."
             }
             if let Some(said) = restored() {
                 p { class: "form-saved", role: "status", "{said}" }

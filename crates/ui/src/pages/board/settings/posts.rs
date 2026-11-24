@@ -54,7 +54,6 @@ pub(super) fn Posts() -> Element {
             if can_post && !public {
                 p { class: "settings-hint", "Private boards can't be posted about. Make the board public in Access to write one." }
             }
-            p { class: "settings-hint", "Posts on Discover that link the board, so people can find it and ask to join. Closed posts are off Discover but still on their own page." }
             {list}
         }
     }
