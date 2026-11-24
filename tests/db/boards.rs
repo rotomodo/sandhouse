@@ -368,15 +368,19 @@ async fn posts_about_a_board_can_be_unlinked(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_the_owner_deletes_a_board_and_its_posts_stay(pool: PgPool) {
+async fn only_the_owner_deletes_a_board_and_its_posts_go_with_it(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let priya = user(&pool, "priya").await;
     let (post, board) = post_with_board(&pool, maya.id, "Co-op puzzle game").await;
+    let input = post_input(PostKind::Game, "Zine swap");
+    let unlinked = db::posts::create(&pool, maya.id, &input, Some(board)).await.unwrap();
+    assert!(boards::unlink_post(&pool, board, unlinked).await.unwrap());
 
     assert!(!boards::delete(&pool, board, priya.id).await.unwrap());
     assert!(boards::delete(&pool, board, maya.id).await.unwrap());
     assert!(boards::find(&pool, Some(maya.id), board).await.unwrap().is_none());
-    assert!(seen_by(&pool, Some(maya.id), post).await.board.is_none());
+    assert!(db::posts::find(&pool, Some(maya.id), post).await.unwrap().is_none(), "the post went with the board");
+    assert!(seen_by(&pool, Some(maya.id), unlinked).await.board.is_none(), "an unlinked post stays");
 }
 
 #[sqlx::test]

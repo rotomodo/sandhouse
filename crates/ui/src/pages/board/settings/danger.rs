@@ -56,7 +56,7 @@ pub(super) fn Danger() -> Element {
                 " Delete this board"
             }
             p { class: "settings-hint",
-                "Deletes its channels and messages, spaces, pages, work items, decks and meetings for good, for everyone. Posts about it stay up, without the board. This can't be undone."
+                "Deletes its channels and messages, spaces, pages, work items, decks and meetings, and its posts on Discover, for good, for everyone. This can't be undone."
             }
             form { class: "form bs-form", onsubmit: submit, novalidate: true,
                 label { r#for: "delete-confirm", "Type the board's name to confirm: " strong { "{name}" } }
