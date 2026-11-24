@@ -13,11 +13,13 @@
 }
 
 /* The overview's last tile: a + in a dotted circle, "New project space"
-   on hover. Same footprint as the cards beside it. */
+   under it on hover. Same footprint as the cards beside it. The label
+   keeps its room while hidden, so showing it moves nothing. */
 .board-quick-new {
-  position: relative;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
   min-height: 76px;
   padding: 12px;
   border: none;
@@ -37,8 +39,6 @@
   transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
 }
 .board-quick-new-label {
-  position: absolute;
-  bottom: 4px;
   font-size: var(--fs-xs);
   font-weight: 500;
   opacity: 0;
@@ -51,8 +51,7 @@
 .board-quick-new:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 /* Touch screens don't hover: say it always. */
 @media (hover: none) {
-  .board-quick-new-label { position: static; opacity: 1; margin-top: 6px; }
-  .board-quick-new { place-content: center; justify-items: center; }
+  .board-quick-new-label { opacity: 1; }
 }
 
 /* The side panel's spaces. */
