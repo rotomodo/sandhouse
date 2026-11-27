@@ -25,6 +25,8 @@
 
 mod menus;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use dioxus::{document::Eval, html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
@@ -212,14 +214,7 @@ pub(super) fn CodeEditor(
     autofocus: bool,
     shared: Option<SharedText>,
 ) -> Element {
-    // The box's id. The same on the server and in the browser: hydrating
-    // keeps the server's attributes, so an id the two worked out apart
-    // (a counter) leaves the bridge looking for a box that isn't there,
-    // and server-rendered text (a public wiki) hidden for good. In the
-    // apps, one editor closing as another opens with the same `id` can
-    // still be on the page; the bridge takes the box no other editor
-    // holds (see `cm_bridge.js`).
-    let mount = format!("{id}-cm");
+    let mount = use_hook(|| mount_id(&id));
     let mut js = use_signal(|| None::<Eval>);
     // The token `shared.attach` gave, to detach with.
     let mut attached = use_signal(|| 0u64);
@@ -521,6 +516,28 @@ pub(super) fn CodeEditor(
                 p { class: "form-error", "The editor couldn't load ({message}). Reload the page to try again." }
             }
         }
+    }
+}
+
+/// The id of the editor's box, which the bridge finds it by.
+///
+/// On the server and in the browser, `{id}-cm`: the same on both sides,
+/// because hydrating keeps the server's attributes. An id the two worked
+/// out apart (a counter) leaves the bridge looking for a box that isn't
+/// there, and server-rendered text (a public wiki) hidden for good.
+///
+/// In the apps, it's unique to this editor. Dioxus sends the page's changes
+/// by another way than it runs the bridge, so the box of an editor that just
+/// closed (the page before, its editor with the same `id`) can still be on
+/// the page, let go of, when the next one's bridge looks for its own. Found
+/// by a shared id, the new editor drew into the box about to go, and its own
+/// stayed empty: moving quickly between pages showed none of their text.
+fn mount_id(id: &str) -> String {
+    if cfg!(feature = "native") {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        format!("{id}-cm-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+    } else {
+        format!("{id}-cm")
     }
 }
 

@@ -50,12 +50,12 @@ try {
   return;
 }
 // Its box: one with its id that no other editor holds, marked as this
-// one's. The id isn't unique on its own (it must match the server's
-// render, see code.rs): in the apps, an editor closing as another opens
-// with the same id can still be on the page. In the browser the box is on
-// the page before this runs; in the apps Dioxus sends the page's changes
-// by another way than it runs this, and the box can come a moment later.
-// Given up on if it never does (the editor closed first).
+// one's. In the browser the id is shared by editors of the same kind (it
+// must match the server's render), and the box is on the page before this
+// runs. In the apps the id is this editor's alone (`mount_id` in code.rs):
+// Dioxus sends the page's changes by another way than it runs this, so a
+// closed editor's box can still be there, let go of, and the box can come
+// a moment later. Given up on if it never does (the editor closed first).
 const TAKEN = "cmTaken";
 const take = () => {
   for (const found of document.querySelectorAll(`[id="${CSS.escape(init.mount)}"]`)) {
