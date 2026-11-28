@@ -27,6 +27,7 @@ use crate::{
         open_menu, use_mutation,
     },
     device_docs::{DeviceDocs, use_device_docs},
+    history,
 };
 use models::{space::Space, space_doc::Kind, sync::DocMeta};
 
@@ -93,9 +94,9 @@ pub(super) fn rename_doc(docs: DeviceDocs, board: Uuid, doc: Uuid, title: String
 }
 
 /// Leaves a document's page for its space (or the board, if that's gone),
-/// once it's been trashed or moved.
+/// once it's been trashed or moved, in its place, so Back skips it.
 pub(super) fn back_to_space(ctx: BoardCtx, space: Uuid) {
-    navigator().push(match ctx.space(space) {
+    history::leave_for(match ctx.space(space) {
         Some(space) => space_route(&space),
         None => Route::BoardPage { id: ctx.id() },
     });

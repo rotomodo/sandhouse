@@ -90,6 +90,24 @@ pub(crate) fn go_back() {
     navigator().go_back();
 }
 
+/// What every back arrow does (`components::BackLink`): Back while that
+/// stays in the app, as swiping does (`ui::swipes`), so the two agree;
+/// otherwise `fallback`, in this page's place, so Back from there doesn't
+/// come here again.
+pub(crate) async fn back_or(fallback: Route) {
+    if can_go_back().await {
+        go_back();
+    } else {
+        navigator().replace(fallback);
+    }
+}
+
+/// Leaves a page whose thing is gone (trashed, declined, moved) for `to`,
+/// in its place, so Back skips it.
+pub(crate) fn leave_for(to: Route) {
+    navigator().replace(to);
+}
+
 /// Whether the page just arrived at came by Back: the app's own ways
 /// (`go_back`), or on the web the browser's. Ask once per arrival: it
 /// forgets the app's own Back as it answers.

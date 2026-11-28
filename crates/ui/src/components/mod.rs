@@ -3,6 +3,7 @@
 mod access_fields;
 mod avatar;
 mod back_button;
+mod back_link;
 mod block_button;
 mod board_tile;
 mod brand;
@@ -53,6 +54,7 @@ mod website;
 pub(crate) use access_fields::{AccessFields, BoardsPick};
 pub use avatar::Avatar;
 pub use back_button::BackButton;
+pub use back_link::BackLink;
 pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
 pub use brand::{Brand, DESCRIPTION, LOGO, TAGLINE, TITLE};

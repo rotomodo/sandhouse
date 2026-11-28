@@ -18,11 +18,11 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cached},
     components::{
-        Avatar, ErrorLine, Loading,
+        Avatar, BackLink, ErrorLine, Loading,
         chat::{ChatCtx, ChatPlace, ChatView, PinsButton},
         use_mutation,
     },
-    error_text, keyed,
+    error_text, history, keyed,
     shell::use_me,
 };
 use chrono::{DateTime, Utc};
@@ -147,7 +147,7 @@ fn DirectView(
     let decline = move |_| {
         answer.run(api::conversations::decline_request(id), move |()| {
             inbox.remove(id);
-            navigator().push(Route::Requests {});
+            history::leave_for(Route::Requests {});
         });
     };
 
@@ -234,7 +234,7 @@ pub(super) fn ThreadHead(with: PublicUser, friends: bool, back: Route, actions: 
     let name = with.display_name().to_owned();
     rsx! {
         header { class: "dm-thread-head",
-            Link { class: "dm-back", to: back, "aria-label": "Back to the list", "‹" }
+            BackLink { class: "dm-back", fallback: back, label: "Back to the list", "‹" }
             Link { class: "dm-thread-who", to: Route::Profile { handle: with.handle() },
                 Avatar { user_id: with.id, url: with.avatar_url.clone(), size: 36 }
                 span { class: "dm-thread-name", "{name}" }

@@ -126,6 +126,14 @@ Something small that loads on a page (a status pill, a count) uses
   step) and run it again, rather than editing them.
 - `EmptyState { icon, title, action, "the line" }`: `div.wk-empty`, or
   another `class` with its `{class}-icon`.
+- Back arrows: `BackButton { fallback }` (a page's "‹ Back"), `ScreenBar`
+  (phones' slim bar), or for other markup `BackLink { class, fallback,
+  label, children }`. They go Back like a swipe does, or replace the page
+  with `fallback` when Back would leave the app. Never a bare `Link` or
+  `navigator().push` for a way back: it adds a page, and Back from there
+  comes back here (a loop). Leaving a page whose thing is gone (trashed,
+  declined) is `history::leave_for(route)`, which replaces it so Back
+  skips it.
 - `NotHere { icon, noun, hint, back }`: "This {noun} isn't here", for a
   board's page whose thing was deleted. `.map_err(not_found)` on the loader
   gives the `(not found?, message)` it and `LoadError` need. Public pages
