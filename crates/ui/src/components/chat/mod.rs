@@ -54,7 +54,7 @@ use models::{
     user::PublicUser,
 };
 
-use composer::Composer;
+use composer::{Composer, insert_text};
 use message::{MessageList, MessageRow};
 pub(crate) use pins::PinsButton;
 use pins::PinsDialog;
@@ -71,6 +71,15 @@ const POLL_MS: u32 = 3_000;
 /// Messages from one person at most this far apart run together under one
 /// name.
 const RUN_GAP: TimeDelta = TimeDelta::minutes(7);
+
+/// The emoji picker for the message boxes (`composer`), one for the chat's
+/// and the open thread's. Not in iOS, whose keyboard has its own.
+const COMPOSE_EMOJI: &str = "ch-compose-emoji";
+
+/// Which message box (its id) the emoji picker puts its emoji in: the
+/// one whose button opened it.
+#[derive(Clone, Copy)]
+struct EmojiFor(Signal<Option<&'static str>>);
 
 /// What the reaction picker suggests before you search.
 const REACTION_CHOICES: &[&str] = &[
@@ -173,11 +182,9 @@ pub(super) fn use_arrivals(messages: Signal<Vec<ChannelMessage>>, ready: ReadSig
     Arrivals { since }
 }
 
-/// A tap on `message`: shows its bar (touch screens), or hides it if it
-/// was showing.
-fn toggle(mut active: Signal<Option<Uuid>>, message: Uuid) {
-    let next = (*active.peek() != Some(message)).then_some(message);
-    active.set(next);
+/// `message` held (touch screens): its bar shows, in place of any other's.
+fn hold(mut active: Signal<Option<Uuid>>, message: Uuid) {
+    active.set(Some(message));
 }
 
 /// Runs `script`, sending it `value`.
@@ -286,6 +293,8 @@ pub(crate) fn ChatView(
     let list = MessageList { list: messages, gone, editing, error, chat };
     // The message the reaction picker is open for, and the list it's in.
     let mut picking = use_signal(|| None::<(Uuid, MessageList)>);
+    // The box the emoji picker is open for.
+    let emoji_for = use_context_provider(|| EmojiFor(Signal::new(None)));
     // The message last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
     // The thread open beside the chat; a link to another opens that.
@@ -345,6 +354,14 @@ pub(crate) fn ChatView(
         };
         let mine = list.reacted(message, &emoji);
         list.react(message, emoji, !mine);
+    };
+    // An emoji for a message box goes where its cursor was.
+    let put_emoji = move |emoji: Option<String>| {
+        popover::hide(COMPOSE_EMOJI);
+        let mut target = emoji_for.0;
+        if let (Some(emoji), Some(input)) = (emoji, target.take()) {
+            insert_text(input, &emoji);
+        }
     };
     // From the pinned messages: a reply opens its thread; a message is
     // brought into view, if it's loaded.
@@ -406,7 +423,7 @@ pub(crate) fn ChatView(
                                 list,
                                 active: active() == Some(message.id),
                                 onpick: move |message| picking.set(Some((message, list))),
-                                onselect: move |message| toggle(active, message),
+                                onhold: move |message| hold(active, message),
                                 onitem,
                                 onthread: can_act.then_some(EventHandler::new(move |message| open_thread.set(Some(message)))),
                                 thread_open: open_thread() == Some(message.id),
@@ -445,6 +462,13 @@ pub(crate) fn ChatView(
             PopoverDialog { id: REACTION_PICKER, class: "space-dialog", title: "Add a reaction",
                 div { class: "form space-form",
                     EmojiPicker { current: None, reset: String::new(), suggested: REACTION_CHOICES, onpick: picked }
+                }
+            }
+            if !cfg!(target_os = "ios") {
+                PopoverDialog { id: COMPOSE_EMOJI, class: "space-dialog", title: "Add an emoji",
+                    div { class: "form space-form",
+                        EmojiPicker { current: None, reset: String::new(), suggested: REACTION_CHOICES, onpick: put_emoji }
+                    }
                 }
             }
         }

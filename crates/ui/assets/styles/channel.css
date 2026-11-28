@@ -136,8 +136,10 @@
 .ch-edit-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .ch-edit-link:hover { text-decoration: underline; }
 
-/* Its bar, on hover: a few reactions, the picker, and delete for your own.
-   Over the top right corner, as in Discord. */
+/* Its bar, on hover (held, on touch screens): the reaction picker, pin,
+   work item, reply, report, and edit and delete for your own
+   (chat::message's MessageTools). Over the top right corner, as in
+   Discord. */
 .ch-msg-tools {
   position: absolute;
   top: -16px;
@@ -175,9 +177,6 @@
 .ch-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
 .ch-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .ch-tool:disabled { opacity: 0.5; cursor: default; }
-.ch-tool-emoji { font-size: 1.0625rem; line-height: 1; transition: transform var(--dur) var(--ease-out); }
-.ch-tool-emoji:hover:not(:disabled) { transform: scale(1.18); background: transparent; }
-.ch-tool-emoji[aria-pressed="true"] { background: var(--accent-soft); }
 .ch-tool-delete:hover:not(:disabled) { color: var(--down); }
 
 /* Reactions under a message: each emoji with its count; yours outlined. */
@@ -237,23 +236,24 @@
   padding: 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  /* A shade off the messages' ground, in either theme; no ring while
+     typing in it. */
+  background: var(--layer);
   box-shadow: var(--shadow-raised);
-  transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur) ease-out;
 }
-.ch-box:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring), var(--shadow-raised); }
 .ch-input {
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  /* The buttons' height, its one line centered between them. */
+  min-height: 36px;
   max-height: 200px;
-  padding: 6px 0;
+  padding: 6px 4px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--fs-base);
-  line-height: 1.375rem;
+  font-size: var(--fs-lg);
+  line-height: 1.5rem;
   resize: none;
   field-sizing: content;
 }
@@ -264,8 +264,8 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   overflow: hidden;
@@ -292,13 +292,15 @@
 /* The box for a comment (components::CommentBox): no paperclip, so it
    starts with the text. */
 .comment-box .ch-input { padding-left: 8px; }
+/* Editing a message in place: the message's own size, not the box's. */
+.ch-input.ch-edit-input { font-size: var(--fs-base); line-height: 1.375rem; }
 .ch-attach {
   position: relative;
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -311,6 +313,11 @@
 .ch-attach:hover:not(:has(:disabled)) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
 .ch-attach:has(:focus-visible) { outline: var(--focus-outline); }
 .ch-attach:has(:disabled) { color: var(--placeholder); cursor: default; }
+/* The emoji picker's smile (a button, not a label). Not on iOS, whose
+   keyboard has emoji (the app leaves it out; this, Safari). */
+.ch-emoji:focus-visible { outline: var(--focus-outline); }
+.ch-emoji:disabled { color: var(--placeholder); cursor: default; }
+@supports (-webkit-touch-callout: none) { .ch-emoji { display: none; } }
 
 /* Files attached to the message being written, above the box. */
 .ch-attached { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
@@ -680,7 +687,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ch-msg-sent, .ch-msg-arrived, .ch-send-launch { animation: none; }
-  .ch-msg, .ch-msg-tools, .ch-box, .ch-send, .ch-reaction, .ch-tool-emoji, .ch-msg-avatar .avatar-img { transition: none; }
+  .ch-msg, .ch-msg-tools, .ch-box, .ch-send, .ch-reaction, .ch-msg-avatar .avatar-img { transition: none; }
 }
 
 /* Pinned messages (chat::pins): marked in the channel, listed from the
@@ -711,9 +718,11 @@
 /* Making a work item of a message (channel_to_item). */
 .ch-item-made { margin: 0 0 12px; font-size: var(--fs-md); }
 
-/* No hover on touch screens: tapping a message shows its bar, and "Add a
+/* No hover on touch screens: holding a message shows its bar (in place
+   of the text selection and callout iOS would give it), and "Add a
    reaction" stays in its row. */
 @media (hover: none) {
+  .ch-msg { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .ch-msg:hover .ch-msg-tools { opacity: 0; pointer-events: none; }
   .ch-msg.ch-msg-on .ch-msg-tools { opacity: 1; pointer-events: auto; }
   .ch-msg-on { background: var(--layer); }

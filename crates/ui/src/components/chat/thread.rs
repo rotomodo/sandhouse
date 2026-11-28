@@ -12,9 +12,9 @@ use uuid::Uuid;
 use super::{
     POLL_MS,
     composer::Composer,
-    day_label_of,
+    day_label_of, hold,
     message::{MessageList, MessageRow},
-    starts_run, toggle, use_arrivals, use_chat,
+    starts_run, use_arrivals, use_chat,
 };
 use crate::{
     components::{IconButton, LoadError, Loading, icon},
@@ -134,7 +134,7 @@ pub(super) fn ThreadPane(
                     list,
                     active: active() == Some(first.id),
                     onpick: move |message| onpick.call((message, list)),
-                    onselect: move |message| toggle(active, message),
+                    onhold: move |message| hold(active, message),
                     onitem,
                 }
                 div { class: "ch-thread-count-line", role: "separator",
@@ -150,7 +150,7 @@ pub(super) fn ThreadPane(
                         list,
                         active: active() == Some(message.id),
                         onpick: move |message| onpick.call((message, list)),
-                        onselect: move |message| toggle(active, message),
+                        onhold: move |message| hold(active, message),
                         onitem,
                         fresh: arrivals.fresh(message),
                     }
