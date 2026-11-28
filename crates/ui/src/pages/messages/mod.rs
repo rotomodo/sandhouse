@@ -255,9 +255,9 @@ fn ConversationList(list: Vec<ConversationSummary>, me: Uuid, folder: Folder, sh
         ShownIn::Page { open } => (open, true),
         ShownIn::Panel { .. } => (None, false),
     };
-    let empty = match (folder) {
-        (Folder::Requests) => "No message requests.",
-        (_) => "No conversations yet.",
+    let empty = match folder {
+        Folder::Requests => "No message requests.",
+        _ => "No conversations yet.",
     };
     let tab = move |to: Folder| {
         let class = if to == folder { "dm-tab dm-tab-active" } else { "dm-tab" };

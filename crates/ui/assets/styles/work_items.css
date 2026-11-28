@@ -696,10 +696,10 @@
   .wi-search-input { width: 0; }
   .wi-search:focus-within .wi-search-input,
   .wi-search-input:not(:placeholder-shown) { width: 72px; margin-left: 6px; }
-  /* The layouts as one button, to the other. They and the space's ⋯ step
-     aside while a search is typed. */
-  .wi-layout-on { display: none; }
-  .bw-actions:has(.wi-search-input:is(:focus, :not(:placeholder-shown))) :is(.wi-layouts, .page-action) { display: none; }
+  /* No layout switch: phones always get the list (work_items::WorkItems).
+     The space's ⋯ steps aside while a search is typed. */
+  .wi-layouts { display: none; }
+  .bw-actions:has(.wi-search-input:is(:focus, :not(:placeholder-shown))) .page-action { display: none; }
   .wi-cycle-arrow { display: none; }
   .wi-filter-bar { padding: 6px 12px; }
   .wi-cycle-filter-text { display: none; }

@@ -67,7 +67,7 @@ A cycle is a stretch of time, like a two-week sprint, and the work items planned
 
 ## List or kanban
 
-Switch **Layout** between **List** and **Kanban**. SandHouse remembers the one you used last. Kanban cards show an item's labels, checklist progress, comments and who's on it at a glance.
+Switch **Layout** between **List** and **Kanban**. SandHouse remembers the one you used last. On a phone, work items are always a list. Kanban cards show an item's labels, checklist progress, comments and who's on it at a glance.
 
 - In the **List**, drag items to put them in order.
 - In the **Kanban**, each state is a column. Drag a card into another column to change its state.
