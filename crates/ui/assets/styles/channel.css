@@ -268,27 +268,15 @@
   height: 36px;
   padding: 0;
   border: 0;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--on-accent);
+  /* A plain icon, as the paperclip: the arrow's color says it can send. */
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
   cursor: pointer;
-  transition: background-color var(--dur) ease-out, color var(--dur) ease-out, transform var(--dur) var(--ease-out);
 }
-.ch-send:hover:not(:disabled) { filter: brightness(1.08); }
-.ch-send:active:not(:disabled) { transform: scale(0.9); }
+.ch-send:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .ch-send:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
-.ch-send:disabled { background: transparent; color: var(--placeholder); cursor: default; }
-.ch-send-icon { display: grid; }
-/* On each send the arrow flies off up and to the right, and a new one
-   comes in from the bottom left. */
-.ch-send-launch { animation: ch-launch 0.42s var(--ease-out); }
-@keyframes ch-launch {
-  0% { transform: none; opacity: 1; }
-  40% { transform: translate(16px, -16px); opacity: 0; }
-  41% { transform: translate(-12px, 12px); opacity: 0; }
-  100% { transform: none; opacity: 1; }
-}
+.ch-send:disabled { color: var(--placeholder); cursor: default; }
 /* The box for a comment (components::CommentBox): no paperclip, so it
    starts with the text. */
 .comment-box .ch-input { padding-left: 8px; }
@@ -668,26 +656,22 @@
 @media (prefers-reduced-motion: reduce) { .ch-typing-dots span { animation: none; } }
 
 /* Messages that come in while the chat is open (chat::Arrivals): yours
-   rises from the box and settles, with a glow that fades; someone else's
+   rises from the box and settles; someone else's
    slides in from the side. Transform and opacity only, so the list's
    height (and the scroll to the end) is right from the start. */
-.ch-msg-sent { animation: ch-sent 0.36s var(--ease-out), ch-glow 1.2s ease-out; }
-.ch-msg-arrived { animation: ch-arrived 0.34s var(--ease-out); }
+.ch-msg-sent { animation: ch-sent 0.28s var(--ease-out); }
+.ch-msg-arrived { animation: ch-arrived 0.26s var(--ease-out); }
 @keyframes ch-sent {
-  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
   to { opacity: 1; transform: none; }
 }
-@keyframes ch-glow {
-  from { background-color: var(--accent-soft); }
-  to { background-color: transparent; }
-}
 @keyframes ch-arrived {
-  from { opacity: 0; transform: translateX(-10px); }
+  from { opacity: 0; transform: translateX(-6px); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ch-msg-sent, .ch-msg-arrived, .ch-send-launch { animation: none; }
-  .ch-msg, .ch-msg-tools, .ch-box, .ch-send, .ch-reaction, .ch-msg-avatar .avatar-img { transition: none; }
+  .ch-msg-sent, .ch-msg-arrived { animation: none; }
+  .ch-msg, .ch-msg-tools, .ch-box, .ch-reaction, .ch-msg-avatar .avatar-img { transition: none; }
 }
 
 /* Pinned messages (chat::pins): marked in the channel, listed from the
