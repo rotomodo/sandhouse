@@ -204,6 +204,20 @@ pub fn use_form_submit(action: &'static str, sending: Mutation) -> impl FnMut(Fo
     }
 }
 
+/// Signs out as the "Sign out" button does, for when it's done for you (a
+/// deleted account): the token, what's kept and the shell go, and the app
+/// lands where the server says.
+pub fn use_sign_out() -> impl Fn() + Copy {
+    let epoch = use_context::<SessionEpoch>().0;
+    move || {
+        spawn(async move {
+            if let Err(err) = post_and_follow("/api/auth/logout", Vec::new(), epoch).await {
+                tracing::warn!("signing out: {err}");
+            }
+        });
+    }
+}
+
 /// What a `PostForm` does on submit, for forms of the app's own making too
 /// (`google`, `apple`): post `fields`, then go where the server says. An
 /// error when there was nowhere to go: the server couldn't be reached, or

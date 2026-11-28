@@ -248,6 +248,20 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>, linked: bool) -
     let matches = confirm_email.read().trim().eq_ignore_ascii_case(&email);
     // Still deleting once it's done: the page is on its way out.
     let deleting = matches!(status(), FormStatus::Saving | FormStatus::Saved(_));
+    #[cfg(feature = "native")]
+    let sign_out = crate::native::use_sign_out();
+    // A plain form post, as the button's is: the server's redirect home
+    // loads everything again signed out.
+    #[cfg(not(feature = "native"))]
+    let sign_out = || {
+        document::eval(
+            "const form = document.createElement('form');
+             form.method = 'post';
+             form.action = '/api/auth/logout';
+             document.body.append(form);
+             form.submit();",
+        );
+    };
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -260,10 +274,10 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>, linked: bool) -
             }
             deleted
         };
-        // A full load rather than a route change, so nothing on the page
-        // still thinks someone's signed in.
-        FormStatus::run(status, call, |()| {
-            document::eval("window.location.replace('/')");
+        // Then signed out as "Sign out" does: its session is gone, but the
+        // cookie (and in the apps, the token and what's kept on disk) isn't.
+        FormStatus::run(status, call, move |()| {
+            sign_out();
             "Deleted."
         });
     };
