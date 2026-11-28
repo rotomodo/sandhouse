@@ -231,7 +231,8 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
 /// replied to in a thread, and its replies, if it has any, show under it
 /// (`thread_open` while they're open beside the chat); a thread's own rows
 /// have none. Where others' messages can be reported (`ChatCtx::reportable`),
-/// theirs has Report on its bar, which opens the form under it.
+/// theirs has Report on its bar, which opens the form under it. `fresh`
+/// slides it in: it came in while the chat was open.
 #[component]
 pub(super) fn MessageRow(
     message: ChannelMessage,
@@ -246,6 +247,7 @@ pub(super) fn MessageRow(
     onthread: Option<EventHandler<Uuid>>,
     #[props(default)] thread_open: bool,
     #[props(default)] new: bool,
+    #[props(default)] fresh: bool,
 ) -> Element {
     let chat = list.chat;
     let can_act = (chat.can_act)();
@@ -274,9 +276,16 @@ pub(super) fn MessageRow(
     let mut class = String::from("ch-msg");
     let pinned = message.pinned_at.is_some();
     let pinned_by = message.pinned_by.and_then(|by| if by == me { Some("you".to_owned()) } else { chat.name_of(by) });
-    for (on, name) in
-        [(head, " ch-msg-head"), (active, " ch-msg-on"), (mentions_me, " ch-msg-me"), (pinned, " ch-msg-pinned")]
-    {
+    // Yours rises from the box; someone else's comes in from the side.
+    let sent = fresh && author.id == me;
+    for (on, name) in [
+        (head, " ch-msg-head"),
+        (active, " ch-msg-on"),
+        (mentions_me, " ch-msg-me"),
+        (pinned, " ch-msg-pinned"),
+        (sent, " ch-msg-sent"),
+        (fresh && !sent, " ch-msg-arrived"),
+    ] {
         if on {
             class.push_str(name);
         }

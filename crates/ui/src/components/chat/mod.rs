@@ -21,7 +21,9 @@
 //!   pane beside the chat; under a message with replies, who replied last
 //!   and how many;
 //! - its pinned messages (`pins`), and a "New" line above your first
-//!   unread message.
+//!   unread message;
+//! - messages that come in while it's open (`Arrivals`) slide in: yours
+//!   up from the box, others' in from the side.
 //!
 //! Times are in the browser's time zone once the page is live; the server
 //! doesn't know it, so its render (and the first one in the browser, which
@@ -141,6 +143,35 @@ const KEEP_PLACE: &str = scroller_js!(
 /// Brings the message whose element id is sent into view.
 const JUMP_TO: &str =
     "document.getElementById(await dioxus.recv())?.scrollIntoView({ block: 'center', behavior: 'smooth' });";
+
+/// What came into a list after it was first shown, sent here or by
+/// someone else, so its row can slide in: not what the list opened with,
+/// nor older pages loaded above it. `Copy`, for rows to hold.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Arrivals {
+    /// The newest message's time when the list was first shown (`None`
+    /// inside when it was empty); `None` until then.
+    since: Signal<Option<Option<DateTime<Utc>>>>,
+}
+
+impl Arrivals {
+    /// Whether `message` came in while the list was open.
+    pub fn fresh(self, message: &ChannelMessage) -> bool {
+        matches!(*self.since.read(), Some(since) if since.is_none_or(|since| message.created_at > since))
+    }
+}
+
+/// Marks where `messages` stood once it's first shown, which is once
+/// `ready` says so (a thread loads after its pane opens).
+pub(super) fn use_arrivals(messages: Signal<Vec<ChannelMessage>>, ready: ReadSignal<bool>) -> Arrivals {
+    let mut since = use_signal(|| None);
+    use_effect(move || {
+        if ready() && since.peek().is_none() {
+            since.set(Some(messages.peek().last().map(|message| message.created_at)));
+        }
+    });
+    Arrivals { since }
+}
 
 /// A tap on `message`: shows its bar (touch screens), or hides it if it
 /// was showing.
@@ -269,10 +300,14 @@ pub(crate) fn ChatView(
     }));
 
     use_scroll_follow(messages, me);
+    // Shown from the cache, what came while you were away is taken in by
+    // the first fetch; only what comes after that slides in.
+    let caught_up = use_signal(|| !stale);
+    let arrivals = use_arrivals(messages, caught_up.into());
     // A line above the first message from someone else since you last read
     // it, until you write.
     let mut new_since = use_signal(|| if stale { None } else { read_at });
-    use_kept_fresh(id, stale, messages, gone, has_older, new_since);
+    use_kept_fresh(id, stale, messages, gone, has_older, new_since, caught_up);
 
     let load_older = move |_| {
         let Some((before, before_id)) = messages.read().first().map(|message| (message.created_at, message.id)) else {
@@ -375,6 +410,7 @@ pub(crate) fn ChatView(
                                 onitem,
                                 onthread: can_act.then_some(EventHandler::new(move |message| open_thread.set(Some(message)))),
                                 thread_open: open_thread() == Some(message.id),
+                                fresh: arrivals.fresh(message),
                             }
                         }
                     }
@@ -440,8 +476,9 @@ fn use_scroll_follow(messages: Signal<Vec<ChannelMessage>>, me: Uuid) {
 }
 
 /// Fetches chat `id` again when the gateway says it changed (at once when
-/// it was shown `stale`, from the cache), taking in what's new but what was
-/// deleted here (`gone`), and keeps its newest page in the cache.
+/// it was shown `stale`, from the cache, then setting `caught_up`), taking
+/// in what's new but what was deleted here (`gone`), and keeps its newest
+/// page in the cache.
 fn use_kept_fresh(
     id: Uuid,
     stale: bool,
@@ -449,6 +486,7 @@ fn use_kept_fresh(
     gone: Signal<Vec<Uuid>>,
     mut has_older: Signal<bool>,
     mut new_since: Signal<Option<DateTime<Utc>>>,
+    mut caught_up: Signal<bool>,
 ) {
     // Shown from the cache: straight away, then when the gateway says.
     // Each fetch is the chat as it opens, so it's read; the first after
@@ -481,6 +519,11 @@ fn use_kept_fresh(
                 if let Some(merged) = merged {
                     messages.set(merged);
                 }
+            }
+            // With the same render as what it took in, so none of that
+            // counts as arriving.
+            if !*caught_up.peek() {
+                caught_up.set(true);
             }
         }
     });

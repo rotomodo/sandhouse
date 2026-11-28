@@ -25,7 +25,16 @@
   display: flex;
   flex-direction: column;
 }
-.ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 12px; }
+.ch-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
 /* Few messages sit at the bottom, by the box, as in Discord. Capped at
    --chat-width and centered, so lines stay readable on wide screens; the
    scroll bar stays at the pane's edge. */
@@ -46,18 +55,30 @@
 .ch-start h2 { font-size: 1.375rem; margin: 0 0 4px; }
 .ch-start p { margin: 0; font-size: var(--fs-md); color: var(--muted); }
 
-.ch-day { display: flex; align-items: center; gap: 8px; margin: 14px 20px 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+/* A day's line: its name in a pill on it, as in Slack. */
+.ch-day { display: flex; align-items: center; margin: 18px 20px 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .ch-day::before, .ch-day::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.ch-day span { padding: 2px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--ch-bg, var(--bg)); }
 
-/* One message. The gutter (56px) holds the photo on the first of a run,
-   and the time on hover on the rest. */
-.ch-msg { position: relative; display: flex; padding: 1px 20px 1px 0; }
+/* One message, inset from the sides and rounded where it lights up. The
+   gutter (48px, which with the inset lines up with the day's line) holds
+   the photo on the first of a run, and the time on hover on the rest. */
+.ch-msg {
+  position: relative;
+  display: flex;
+  margin: 0 8px;
+  padding: 2px 12px 2px 0;
+  border-radius: var(--radius);
+  transition: background-color var(--dur-fast) ease-out;
+}
 .ch-msg:hover, .ch-msg:focus-within { background: var(--layer); }
-.ch-msg-head { margin-top: 12px; padding-top: 3px; padding-bottom: 3px; }
-.ch-msg-avatar { flex: none; width: 56px; display: flex; justify-content: center; padding-top: 2px; }
+.ch-msg-head { margin-top: 14px; padding-top: 4px; padding-bottom: 4px; }
+.ch-msg-avatar { flex: none; width: 48px; display: flex; justify-content: center; padding-top: 2px; }
+.ch-msg-avatar .avatar-img { transition: transform var(--dur) var(--ease-out); }
+.ch-msg-avatar:hover .avatar-img { transform: scale(1.06); }
 .ch-msg-gutter {
   flex: none;
-  width: 56px;
+  width: 48px;
   padding-top: 1px;
   font-size: var(--fs-2xs);
   line-height: 1.375rem;
@@ -69,7 +90,7 @@
 .ch-msg:hover .ch-msg-gutter, .ch-msg:focus-within .ch-msg-gutter { visibility: visible; }
 .ch-msg-main { flex: 1; min-width: 0; }
 .ch-msg-meta { display: flex; align-items: baseline; gap: 8px; line-height: 1.375rem; }
-.ch-msg-name { font-size: var(--fs-base); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-msg-name { font-size: var(--fs-base); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-msg-name:hover { text-decoration: underline; }
 .ch-msg-time { flex: none; font-size: var(--fs-2xs); color: var(--placeholder); font-variant-numeric: tabular-nums; }
 /* Its text: Markdown (ui::components::markdown::to_chat_html), sized for
@@ -128,12 +149,15 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  box-shadow: var(--shadow-raised);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
   opacity: 0;
+  transform: translateY(3px) scale(0.97);
+  transition: opacity var(--dur-fast) ease-out, transform var(--dur) var(--ease-out);
   pointer-events: none;
 }
 .ch-msg-head .ch-msg-tools { top: -14px; }
-.ch-msg:hover .ch-msg-tools, .ch-msg:focus-within .ch-msg-tools { opacity: 1; pointer-events: auto; }
+.ch-msg:hover .ch-msg-tools, .ch-msg:focus-within .ch-msg-tools { opacity: 1; transform: none; pointer-events: auto; }
 /* Not over a day's line. */
 .ch-day + .ch-msg .ch-msg-tools { top: 2px; }
 .ch-tool {
@@ -151,7 +175,8 @@
 .ch-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
 .ch-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .ch-tool:disabled { opacity: 0.5; cursor: default; }
-.ch-tool-emoji { font-size: 1.0625rem; line-height: 1; }
+.ch-tool-emoji { font-size: 1.0625rem; line-height: 1; transition: transform var(--dur) var(--ease-out); }
+.ch-tool-emoji:hover:not(:disabled) { transform: scale(1.18); background: transparent; }
 .ch-tool-emoji[aria-pressed="true"] { background: var(--accent-soft); }
 .ch-tool-delete:hover:not(:disabled) { color: var(--down); }
 
@@ -170,8 +195,10 @@
   font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
+  transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out, transform var(--dur) var(--ease-out);
 }
 .ch-reaction:hover { border-color: var(--border-strong); }
+.ch-reaction:active { transform: scale(0.92); }
 .ch-reaction:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-reaction-mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .ch-reaction-mine:hover { border-color: var(--accent); }
@@ -207,12 +234,14 @@
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  padding: 4px;
+  padding: 6px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur) ease-out;
 }
-.ch-box:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.ch-box:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring), var(--shadow-raised); }
 .ch-input {
   flex: 1;
   min-width: 0;
@@ -239,14 +268,27 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--accent);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
   cursor: pointer;
+  transition: background-color var(--dur) ease-out, color var(--dur) ease-out, transform var(--dur) var(--ease-out);
 }
-.ch-send:hover:not(:disabled) { background: var(--accent-soft); }
-.ch-send:focus-visible { outline: var(--focus-outline); }
-.ch-send:disabled { color: var(--placeholder); cursor: default; }
+.ch-send:hover:not(:disabled) { filter: brightness(1.08); }
+.ch-send:active:not(:disabled) { transform: scale(0.9); }
+.ch-send:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.ch-send:disabled { background: transparent; color: var(--placeholder); cursor: default; }
+.ch-send-icon { display: grid; }
+/* On each send the arrow flies off up and to the right, and a new one
+   comes in from the bottom left. */
+.ch-send-launch { animation: ch-launch 0.42s var(--ease-out); }
+@keyframes ch-launch {
+  0% { transform: none; opacity: 1; }
+  40% { transform: translate(16px, -16px); opacity: 0; }
+  41% { transform: translate(-12px, 12px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
 /* The box for a comment (components::CommentBox): no paperclip, so it
    starts with the text. */
 .comment-box .ch-input { padding-left: 8px; }
@@ -308,8 +350,10 @@
 
 /* Files sent with a message: pictures shown, the rest to download. */
 .ch-files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 4px 0 2px; }
-.ch-image { display: block; max-width: 100%; border-radius: var(--radius-sm); overflow: hidden; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.ch-image { display: block; max-width: 100%; border-radius: var(--radius); overflow: hidden; background: color-mix(in srgb, var(--text) 5%, transparent); }
 .ch-image img { display: block; max-width: min(100%, 360px); max-height: 280px; height: auto; object-fit: contain; }
+.ch-image img { transition: filter var(--dur-fast) ease-out; }
+.ch-image:hover img { filter: brightness(0.94); }
 .ch-image:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .ch-file {
   display: flex;
@@ -324,6 +368,7 @@
   color: var(--text);
   text-decoration: none;
 }
+.ch-file { border-radius: var(--radius); transition: border-color var(--dur-fast) ease-out; }
 .ch-file:hover { border-color: var(--accent); }
 .ch-file:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-file-icon { flex: none; color: var(--accent); display: grid; }
@@ -584,9 +629,11 @@
 .ch-thread-count-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .ch-thread-gone { margin: 16px 20px; font-size: var(--fs-md); color: var(--muted); }
 
-/* Above the first message since you last read the channel. */
-.ch-new { display: flex; align-items: center; gap: 8px; margin: 10px 20px 4px; font-size: var(--fs-2xs); font-weight: 700; color: var(--down); text-transform: uppercase; letter-spacing: 0.04em; }
+/* Above the first message since you last read the channel: a red line
+   ending in a "New" pill, as in Discord. */
+.ch-new { display: flex; align-items: center; margin: 12px 20px 4px; font-size: var(--fs-2xs); font-weight: 700; color: var(--on-accent); text-transform: uppercase; letter-spacing: 0.04em; }
 .ch-new::before { content: ""; flex: 1; height: 1px; background: var(--down); }
+.ch-new span { padding: 1px 6px; border-radius: var(--radius-xs); background: var(--down); }
 .ch-new + .ch-msg .ch-msg-tools { top: 2px; }
 
 /* Who's typing (chat::typing): a row of its own between the last message
@@ -612,6 +659,29 @@
 .ch-typing-dots span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes ch-typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .ch-typing-dots span { animation: none; } }
+
+/* Messages that come in while the chat is open (chat::Arrivals): yours
+   rises from the box and settles, with a glow that fades; someone else's
+   slides in from the side. Transform and opacity only, so the list's
+   height (and the scroll to the end) is right from the start. */
+.ch-msg-sent { animation: ch-sent 0.36s var(--ease-out), ch-glow 1.2s ease-out; }
+.ch-msg-arrived { animation: ch-arrived 0.34s var(--ease-out); }
+@keyframes ch-sent {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ch-glow {
+  from { background-color: var(--accent-soft); }
+  to { background-color: transparent; }
+}
+@keyframes ch-arrived {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch-msg-sent, .ch-msg-arrived, .ch-send-launch { animation: none; }
+  .ch-msg, .ch-msg-tools, .ch-box, .ch-send, .ch-reaction, .ch-tool-emoji, .ch-msg-avatar .avatar-img { transition: none; }
+}
 
 /* Pinned messages (chat::pins): marked in the channel, listed from the
    header's pin. */
@@ -661,8 +731,8 @@
   .ch-members-word { display: none; }
   .ch-start, .ch-day { margin-left: 12px; margin-right: 12px; }
   .ch-start { padding-left: 12px; padding-right: 12px; }
-  .ch-msg { padding-right: 12px; }
-  .ch-msg-avatar, .ch-msg-gutter { width: 52px; }
+  .ch-msg { margin: 0 4px; padding-right: 8px; }
+  .ch-msg-avatar, .ch-msg-gutter { width: 48px; }
   /* An open thread takes the channel's place. */
   .ch-wrap-thread > .ch { display: none; }
   .ch-thread { width: 100%; border-left: 0; }

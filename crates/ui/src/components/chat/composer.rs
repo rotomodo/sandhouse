@@ -143,6 +143,9 @@ pub(super) fn Composer(
     let attachments = Attachments { list: use_signal(Vec::new), next_key: use_signal(|| 0), channel: id, composing };
     let mut attached = attachments.list;
     let mut refocus = use_signal(|| false);
+    // Messages sent from this box: each redraws the send arrow, which
+    // flies off and comes back.
+    let mut launches = use_signal(|| 0u32);
     // Before the wasm loads, a submit would reload the page.
     let hydrated = crate::components::use_hydrated();
     // The @name being typed, and which suggestion is picked.
@@ -183,6 +186,7 @@ pub(super) fn Composer(
             return;
         }
         refocus.set(true);
+        launches += 1;
         composing.run(api::chats::send_chat_message(id, body, files, thread), move |message| {
             crate::haptics::play(crate::haptics::Haptic::Light);
             draft.set(String::new());
@@ -328,7 +332,12 @@ pub(super) fn Composer(
                     title: "Send",
                     "aria-label": "Send",
                     disabled: sending() || empty || uploading || !hydrated() || !can_send,
-                    Icon { paths: icon::SEND, size: 18 }
+                    // Keyed by the count, so each send starts it afresh.
+                    for n in [launches()] {
+                        span { key: "{n}", class: if n > 0 { "ch-send-icon ch-send-launch" } else { "ch-send-icon" },
+                            Icon { paths: icon::SEND, size: 18 }
+                        }
+                    }
                 }
             }
         }

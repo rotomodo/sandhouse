@@ -14,7 +14,7 @@ use super::{
     composer::Composer,
     day_label_of,
     message::{MessageList, MessageRow},
-    starts_run, toggle, use_chat,
+    starts_run, toggle, use_arrivals, use_chat,
 };
 use crate::{
     components::{IconButton, LoadError, Loading, icon},
@@ -71,6 +71,8 @@ pub(super) fn ThreadPane(
     let editing = use_signal(|| None::<Uuid>);
     let list = MessageList { list: messages, gone, editing, error, chat };
     let mut active = use_signal(|| None::<Uuid>);
+    let shown_once = use_memo(move || matches!(loaded(), Some(Ok(()))));
+    let arrivals = use_arrivals(messages, shown_once.into());
 
     let news = use_topic(Topic::Channel(id));
     use_future(move || async move {
@@ -150,6 +152,7 @@ pub(super) fn ThreadPane(
                         onpick: move |message| onpick.call((message, list)),
                         onselect: move |message| toggle(active, message),
                         onitem,
+                        fresh: arrivals.fresh(message),
                     }
                 }
             }
