@@ -35,6 +35,7 @@ use std::collections::HashMap;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use crate::components::Person;
 use models::{
     diagram::{DiagramDoc, ShapeKind},
     item::{ItemRef, LinkTarget},
@@ -86,8 +87,7 @@ enum Tool {
 pub struct Presence {
     pub x: f64,
     pub y: f64,
-    pub name: String,
-    pub color: &'static str,
+    pub person: Person,
 }
 
 /// A drawing being edited, as whoever holds it sees it: the drawing, its

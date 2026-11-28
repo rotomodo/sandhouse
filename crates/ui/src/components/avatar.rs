@@ -47,6 +47,12 @@ fn insect(user_id: Uuid) -> Asset {
     INSECTS[(user_id.as_u128() % INSECTS.len() as u128) as usize]
 }
 
+/// Where `user_id`'s insect is, for avatars drawn outside Dioxus (others'
+/// carets, js/src/shared/carets.js) to fall back on as `Avatar` does.
+pub(crate) fn insect_src(user_id: Uuid) -> String {
+    insect(user_id).to_string()
+}
+
 /// A round user photo: `url` (their Google photo or an upload), or their
 /// insect when there's none or it fails to load.
 #[component]

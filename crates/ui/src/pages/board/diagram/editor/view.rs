@@ -17,7 +17,10 @@ use super::{
     ARROW_GAP, DiagramState, Ed, GRID, Home, Overlay, Pt, Tool, View, canvas_id, focus_canvas,
     gesture::{Gesture, Handle, Hit, anchor_near, handle_at, quick_arrow, quick_sides, rotate_handle, triangle},
     minimap::{Minimap, overlaps, seen},
-    overlays::{ContextMenu, HelpSheet, ImportDialog, LinkChip, LinkEditor, Pointers, ShapesFlyout, use_link_lookup},
+    overlays::{
+        ContextMenu, HelpSheet, ImportDialog, LinkChip, LinkEditor, Pointers, ShapesFlyout, pointer_under,
+        use_link_lookup,
+    },
     panels::{SelectionBar, StylePanel, Toolbar, ZoomBar},
     stage_id,
 };
@@ -73,6 +76,8 @@ pub fn DiagramCanvas(
     };
     use_effect(move || ed.load_arrow_style());
     let mut fitted = use_signal(|| false);
+    // Whose pointer the mouse is over, for their card (`Pointers`).
+    let mut hovered = use_signal(|| None::<Uuid>);
 
     // Whoever holds the drawing waits for drags to end before saving it.
     use_effect(move || {
@@ -221,7 +226,19 @@ pub fn DiagramCanvas(
                     id: canvas_id(uid),
                     class: "dg-canvas",
                     onpointerdown: move |event| ed.press(event),
-                    onpointermove: move |event| ed.drag(event),
+                    onpointermove: move |event| {
+                        let client = event.client_coordinates();
+                        let under = pointer_under(ed, (client.x, client.y));
+                        if *hovered.peek() != under {
+                            hovered.set(under);
+                        }
+                        ed.drag(event);
+                    },
+                    onpointerleave: move |_| {
+                        if hovered.peek().is_some() {
+                            hovered.set(None);
+                        }
+                    },
                     onpointerup: move |event| ed.release(event),
                     onpointercancel: move |event| ed.release(event),
                     oncontextmenu: move |event| {
@@ -269,7 +286,7 @@ pub fn DiagramCanvas(
                 if let Some(id) = editing {
                     TextBox { key: "{id}", ed }
                 }
-                Pointers { ed, others }
+                Pointers { ed, others, hovered: hovered() }
                 if let Some((link, at)) = link_chip {
                     LinkChip { ed, link, at }
                 }

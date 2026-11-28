@@ -68,7 +68,7 @@ Make the diagrams space public (**⋯ → Visibility → Public**, see [[Spaces]
 
 ## Drawing together
 
-Diagrams save as you go, and other people's changes show up as soon as they're saved, merged with yours shape by shape. Everyone else's pointer shows on the canvas with their name. Diagrams don't keep a history of earlier versions, so use **Duplicate** before big changes you might want to undo.
+Diagrams save as you go, and other people's changes show up as soon as they're saved, merged with yours shape by shape. Everyone else's pointer shows on the canvas in their color; hover it to see who it is. Diagrams don't keep a history of earlier versions, so use **Duplicate** before big changes you might want to undo.
 
 ## Ask an assistant about a diagram
 

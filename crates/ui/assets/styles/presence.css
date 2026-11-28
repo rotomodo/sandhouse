@@ -1,0 +1,21 @@
+/* Who someone is where they're working (components/presence.rs): their
+   avatar and username on their color (--who). It shows while their caret's
+   flag (editor.css) or their pointer (diagrams.css) is hovered. */
+.presence-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 2px;
+  border-radius: var(--radius-pill);
+  background: var(--who);
+  box-shadow: var(--shadow-pop);
+  color: #fff;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+.presence-card .avatar-img { box-shadow: 0 0 0 1.5px #fff; }

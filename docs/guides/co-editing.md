@@ -168,9 +168,10 @@ before can't land on it.
 
 ### Carets
 
-Everyone else editing a text shows as a caret in their color with their
-name on it, and what they've selected tinted (`js/src/shared/carets.js`,
-both editors). Where a caret is goes as a pair of Loro cursors
+Everyone else editing a text shows as a caret in their color with a flag
+atop it, which hovered shows their avatar and username
+(`components::PresenceCard`'s markup), and what they've selected tinted
+(`js/src/shared/carets.js`, both editors). Where a caret is goes as a pair of Loro cursors
 (`LoroText::get_cursor`, `models::gateway::Caret`), not offsets, so it
 stays by the same words through edits made before it arrives
 (`DocSync::caret`, `place`). Both ends work only while the editor shows
@@ -180,9 +181,11 @@ others' are placed for it after it's taken in what's come
 (`SharedText::show_carets`), which it applies only if it's still at that
 `rev`; between, it moves those it has along with its own typing. A
 cursor names its text, so in a LaTeX document only the open file's show.
-They travel over the gateway ([The gateway](gateway.md)); who they are,
-name and color, is the board's (`BoardCtx::person`, given to editors as
-`People`), as diagrams' pointers are.
+They travel over the gateway ([The gateway](gateway.md)); who they are
+(`components::Person`: name, avatar and color) is the board's
+(`BoardCtx::person`, given to editors as `People`), as diagrams'
+pointers are, whose card shows while the mouse is near
+(`overlays::pointer_under`).
 
 ### A new kind of text to edit together
 

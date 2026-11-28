@@ -7,7 +7,12 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{channel_dialog::PeopleFor, space_dialog::IconFor, templates::TemplateFor, work_items::ItemsCtx};
-use crate::{Route, components::DialogSlot, device_docs::DeviceDocs, stored};
+use crate::{
+    Route,
+    components::{DialogSlot, Person},
+    device_docs::DeviceDocs,
+    stored,
+};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
@@ -210,12 +215,18 @@ impl BoardCtx {
 
     /// How someone shows to others where they're working (their pointer,
     /// their caret): their username ("Someone" without one, or off the
-    /// board: never their email) and color. Peeked, for the loops that ask.
-    pub fn person(self, id: Uuid) -> (String, &'static str) {
+    /// board: never their email), avatar and color. Peeked, for the loops
+    /// that ask.
+    pub fn person(self, id: Uuid) -> Person {
         let board = self.board.peek();
         let place = board.members.iter().position(|member| member.id == id);
-        let name = place.and_then(|i| board.members[i].username.clone()).unwrap_or_else(|| "Someone".to_owned());
-        (name, PERSON_COLORS[place.unwrap_or(0) % PERSON_COLORS.len()])
+        let member = place.map(|i| &board.members[i]);
+        Person {
+            id,
+            name: member.and_then(|member| member.username.clone()).unwrap_or_else(|| "Someone".to_owned()),
+            avatar_url: member.and_then(|member| member.avatar_url.clone()),
+            color: PERSON_COLORS[place.unwrap_or(0) % PERSON_COLORS.len()],
+        }
     }
 
     /// One of the board's spaces, as the side panel has it; `None` if it's

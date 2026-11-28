@@ -267,8 +267,10 @@
 .le-menu-item:has(.le-emoji-label) .le-menu-hint { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 
 /* Others' carets in a text being edited together (js/src/shared/carets.js,
-   the LaTeX editor's too): a bar in their color (--who) with their name
-   on it, as diagrams' pointers, and what they've selected tinted. */
+   the LaTeX editor's too): a bar in their color (--who) with a flag atop
+   it, which hovered shows who they are (presence.css), and what they've
+   selected tinted. Only the flag takes the mouse, so the text around the
+   bar can still be clicked. */
 .cm-other-caret {
   position: relative;
   display: inline-block;
@@ -279,19 +281,27 @@
   vertical-align: text-bottom;
   pointer-events: none;
 }
-.cm-other-name {
+.cm-other-flag {
   position: absolute;
-  left: -2px;
-  bottom: 100%;
-  padding: 0 5px;
-  border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0;
+  left: -4px;
+  top: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
   background: var(--who);
-  color: #fff;
-  font-family: inherit;
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-  user-select: none;
+  pointer-events: auto;
+  cursor: default;
 }
+/* A larger target than it looks, so it's easy to land on. */
+.cm-other-flag::before { content: ""; position: absolute; inset: -4px; }
+.cm-other-caret > .presence-card {
+  position: absolute;
+  left: -4px;
+  bottom: calc(100% + 4px);
+  z-index: 5;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.cm-other-flag:hover + .presence-card { visibility: visible; opacity: 1; }
 .cm-other-selection { background: color-mix(in srgb, var(--who) 22%, transparent); }

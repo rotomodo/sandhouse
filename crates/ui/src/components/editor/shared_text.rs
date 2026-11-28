@@ -24,16 +24,17 @@ use uuid::Uuid;
 
 use super::text_sync::{DocSync, Offer, Refused};
 use crate::{
+    components::{Person, insect_src},
     device_docs::{DeviceDocs, use_device_docs},
     gateway::{Gateway, try_use_gateway},
 };
 use models::{collab::DocOf, text_changes::Change};
 
-/// Who someone is, for their caret: their name and color. Whoever the
-/// editor's for provides it (a board: its members, `BoardCtx::person`);
-/// without it, others' carets don't show.
+/// Who someone is, for their caret: their name, avatar and color.
+/// Whoever the editor's for provides it (a board: its members,
+/// `BoardCtx::person`); without it, others' carets don't show.
 #[derive(Clone, Copy)]
-pub(crate) struct People(pub Callback<Uuid, (String, &'static str)>);
+pub(crate) struct People(pub Callback<Uuid, Person>);
 
 impl People {
     /// `placed`, with who each is, for the editor to draw.
@@ -41,20 +42,25 @@ impl People {
         placed
             .into_iter()
             .map(|Placed { user, anchor, head }| {
-                let (name, color) = self.0.call(user);
-                ShownCaret { anchor, head, name, color }
+                let Person { id, name, avatar_url, color } = self.0.call(user);
+                ShownCaret { anchor, head, name, color, photo: avatar_url, insect: insect_src(id) }
             })
             .collect()
     }
 }
 
-/// Someone else's caret, as an editor draws it (js/src/shared/carets.js).
+/// Someone else's caret, as an editor draws it (js/src/shared/carets.js),
+/// with the card hovering it shows (`PresenceCard`'s markup).
 #[derive(Serialize)]
 pub(crate) struct ShownCaret {
     anchor: usize,
     head: usize,
     name: String,
     color: &'static str,
+    /// Their photo, if they have one.
+    photo: Option<String>,
+    /// Their insect: when there's no photo, or it fails to load.
+    insect: String,
 }
 
 /// Someone else's caret in the editor's text, in UTF-16 units.

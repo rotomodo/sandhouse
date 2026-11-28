@@ -8,7 +8,7 @@
 
 ## Live, touch-friendly, and connected to your board
 
-When teammates open a diagram, everyone's pointer shows with their name, and edits merge shape by shape in real time. On tablets and phones, pinch to zoom, drag to move around, long-press for the menu, and use the phone toolbar.
+When teammates open a diagram, everyone's pointer shows on the canvas (hover one to see who it is), and edits merge shape by shape in real time. On tablets and phones, pinch to zoom, drag to move around, long-press for the menu, and use the phone toolbar.
 
 Turn any shape into a link to a SandHouse page, another diagram, a work item, or a web address. You can also `/embed` a diagram in any [page](/features/pages-and-wikis), or set the diagrams space to **Public** so anyone with the link can see it.
 

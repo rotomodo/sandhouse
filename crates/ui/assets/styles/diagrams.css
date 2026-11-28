@@ -369,7 +369,8 @@ button.dg-title:hover { background: var(--layer-hover); }
 /* Others' pointers, with their names. */
 .dg-pointer { position: absolute; z-index: 2; pointer-events: none; transition: left var(--dur) linear, top var(--dur) linear; }
 .dg-pointer svg { display: block; }
-.dg-pointer span { position: absolute; left: 14px; top: 14px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--who); color: white; font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; }
+/* Its card (presence.css) while the mouse is over it (`pointer_under`). */
+.dg-pointer .presence-card { position: absolute; left: 14px; top: 14px; }
 
 .dg-notice { left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: var(--fs-sm); }
 

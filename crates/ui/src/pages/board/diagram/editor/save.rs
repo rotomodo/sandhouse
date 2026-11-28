@@ -65,10 +65,7 @@ pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Sig
             if let Ok(cursors) = api::diagrams::diagram_cursors(board, id).await {
                 let others: Vec<Presence> = cursors
                     .into_iter()
-                    .map(|cursor| {
-                        let (name, color) = ctx.person(cursor.user);
-                        Presence { x: cursor.x, y: cursor.y, name, color }
-                    })
+                    .map(|cursor| Presence { x: cursor.x, y: cursor.y, person: ctx.person(cursor.user) })
                     .collect();
                 let mut shown = state.others;
                 if *shown.peek() != others {

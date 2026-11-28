@@ -1,6 +1,8 @@
 // Others' carets in a text being edited together (the app's
-// `shared_text::SharedText`): each a bar in their color with their name on
-// it, and what they've selected tinted. The app sends them all at once,
+// `shared_text::SharedText`): each a bar in their color with a flag atop
+// it, which hovered shows who they are (their avatar and username: the
+// app's `PresenceCard` markup, presence.css), and what they've selected
+// tinted. The app sends them all at once,
 // placed in the text as it reads at the editor's rev (`showCarets`);
 // between, they move along with the editor's own typing.
 
@@ -10,34 +12,64 @@ import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 const setCarets = StateEffect.define();
 
 class CaretWidget extends WidgetType {
-  constructor(name, color) {
+  // `photo` may be null; `insect` is shown without one, or if it fails.
+  constructor(name, color, photo, insect) {
     super();
     this.name = name;
     this.color = color;
+    this.photo = photo;
+    this.insect = insect;
   }
   eq(other) {
-    return other.name === this.name && other.color === this.color;
+    return (
+      other.name === this.name &&
+      other.color === this.color &&
+      other.photo === this.photo &&
+      other.insect === this.insect
+    );
   }
   toDOM() {
     const caret = document.createElement("span");
     caret.className = "cm-other-caret";
     caret.style.setProperty("--who", this.color);
     caret.setAttribute("aria-hidden", "true");
-    const name = document.createElement("span");
-    name.className = "cm-other-name";
-    name.textContent = this.name;
-    caret.append(name);
+    const flag = document.createElement("span");
+    flag.className = "cm-other-flag";
+    caret.append(flag, this.card());
     return caret;
+  }
+  card() {
+    const card = document.createElement("span");
+    card.className = "presence-card";
+    const avatar = document.createElement("img");
+    avatar.className = "avatar-img";
+    avatar.alt = "";
+    avatar.width = 20;
+    avatar.height = 20;
+    // Google refuses some photo requests that carry a referrer.
+    avatar.referrerPolicy = "no-referrer";
+    const insect = this.insect;
+    avatar.onerror = () => {
+      avatar.onerror = null;
+      avatar.src = insect;
+    };
+    avatar.src = this.photo || insect;
+    const name = document.createElement("span");
+    name.className = "presence-name";
+    name.textContent = this.name;
+    card.append(avatar, name);
+    return card;
   }
   ignoreEvent() {
     return true;
   }
 }
 
-// `list`: { anchor, head, name, color } each, in UTF-16 units.
+// `list`: { anchor, head, name, color, photo, insect } each, anchor and
+// head in UTF-16 units.
 function decorate(list, length) {
   const ranges = [];
-  for (const { anchor, head, name, color } of list) {
+  for (const { anchor, head, name, color, photo, insect } of list) {
     if (!(anchor >= 0 && head >= 0 && anchor <= length && head <= length)) continue;
     const from = Math.min(anchor, head);
     const to = Math.max(anchor, head);
@@ -45,7 +77,7 @@ function decorate(list, length) {
       const style = `--who: ${color}`;
       ranges.push(Decoration.mark({ class: "cm-other-selection", attributes: { style } }).range(from, to));
     }
-    ranges.push(Decoration.widget({ widget: new CaretWidget(String(name), String(color)), side: 1 }).range(head));
+    ranges.push(Decoration.widget({ widget: new CaretWidget(String(name), String(color), photo ? String(photo) : null, String(insect)), side: 1 }).range(head));
   }
   return Decoration.set(ranges, true);
 }
