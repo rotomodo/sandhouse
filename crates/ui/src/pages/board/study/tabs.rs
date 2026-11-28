@@ -35,7 +35,7 @@ pub(super) fn SpaceQuizzes(
                 if decks.is_empty() {
                     "Quizzes are on a deck's cards: make a deck first."
                 } else {
-                    "Open a deck's Quizzes to write one, import one or make one from its cards."
+                    "Open a deck's Quizzes to write one."
                 }
             }
         },

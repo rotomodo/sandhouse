@@ -255,7 +255,7 @@ pub fn template_menu(found: &[TemplateChoice]) -> Menu {
     Menu {
         title: "Templates",
         items,
-        empty: Some("No templates by that name. Mark any page as a template from its ⋯ menu."),
+        empty: Some("No templates by that name."),
     }
 }
 

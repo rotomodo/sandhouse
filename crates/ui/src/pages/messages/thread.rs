@@ -188,7 +188,7 @@ fn DirectView(
     } else if current.request_pending {
         Some(rsx! {
             p { class: "dm-waiting",
-                "Message request sent. You can send more once {name} accepts it. Until then you can edit your message, or delete it to take the request back."
+                "Request sent. You can send more once {name} accepts."
             }
         })
     } else {

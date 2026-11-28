@@ -120,8 +120,6 @@ pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
                         NewButton { label: "New presentation", onclick: add }
                     }
                 },
-                "Make slide decks together: pick a layout for each slide and write it in Markdown. "
-                "Then present it, and the board can follow along on their own screens."
             }
         }
     } else {

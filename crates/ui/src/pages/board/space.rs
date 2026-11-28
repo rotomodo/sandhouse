@@ -50,9 +50,7 @@ pub fn SpacePage(id: Uuid, space: Uuid, folder: Option<Uuid>, layout: String) ->
         None => rsx! {
             PaneHeader { span { "Not here" } }
             div { class: "bw-scroll",
-                NotHere { icon: icon::GRID, noun: "space", hint: "It may be in the trash, or deleted for good.",
-                    back: Route::Trash { id }, back_label: "Look in the trash",
-                }
+                NotHere { icon: icon::GRID, noun: "space", back: Route::Trash { id }, back_label: "Look in the trash" }
             }
         },
     }

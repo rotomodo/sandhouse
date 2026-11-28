@@ -119,7 +119,6 @@ fn ToWorkItemForm(channel: Channel, message: ChannelMessage) -> Element {
                     }
                 }
             }
-            p { class: "form-hint", "The message is quoted in its description, with a link back to it." }
             ErrorLine { error: saving.error() }
             DialogActions { dialog: TO_ITEM, label: "Make work item", busy: saving.busy() }
         }

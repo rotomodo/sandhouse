@@ -92,7 +92,7 @@ fn PinsList(offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Elemen
     };
     if shown.is_empty() {
         return rsx! {
-            p { class: "ch-pins-empty", "Nothing's pinned yet. Pin a message from its bar to keep it here, for everyone in the chat." }
+            p { class: "ch-pins-empty", "Nothing's pinned yet." }
         };
     }
     rsx! {

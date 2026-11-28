@@ -87,11 +87,8 @@ pub(super) fn Roles() -> Element {
     rsx! {
         section { class: "card settings-section",
             h2 { "Roles" }
-            p { class: "settings-hint",
-                "A role is a set of permissions. Edit built-in roles or add custom roles. "
-                if !mine.is_owner() {
-                    "You can only edit roles of a lower permission class."
-                }
+            if !mine.is_owner() {
+                p { class: "settings-hint", "You can only edit roles of a lower permission class." }
             }
         }
         section { class: "card settings-section",

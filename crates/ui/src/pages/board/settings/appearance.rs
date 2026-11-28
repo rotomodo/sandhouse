@@ -58,7 +58,6 @@ pub(super) fn Appearance() -> Element {
     rsx! {
         section { class: "card settings-section",
             h2 { "Picture" }
-            p { class: "settings-hint", "Shown in place of the board's initials, wherever the board shows up." }
             div { class: "bs-picture",
                 BoardTile { id: board, name: name.clone(), size: 64, image: current.image_url.clone(), color: current.color }
                 ImageUpload { kind: BoardImageKind::Icon, look, error }
@@ -105,7 +104,6 @@ pub(super) fn Appearance() -> Element {
 
         section { class: "card settings-section",
             h2 { "Theme" }
-            p { class: "settings-hint", "The accent color inside the board: buttons, links and what's selected." }
             div { class: "bs-swatches", role: "radiogroup", "aria-label": "Theme",
                 for theme in BoardTheme::ALL {
                     button {
@@ -127,7 +125,6 @@ pub(super) fn Appearance() -> Element {
 
         section { class: "card settings-section",
             h2 { "Background" }
-            p { class: "settings-hint", "Behind the board's pages, lists and chat. A picture is veiled so what's on top stays easy to read." }
             div { class: "bs-swatches", role: "radiogroup", "aria-label": "Background",
                 for background in BoardBackground::PRESETS {
                     button {

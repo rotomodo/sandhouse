@@ -482,7 +482,6 @@ fn ItemsView(
                             }
                         }
                     },
-                    "Work items are the to-do list: what needs doing, who's on it and how far along it is."
                 }
             }
         } else if kanban {

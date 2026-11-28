@@ -58,7 +58,6 @@ fn ProgressView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                 if total == 0 {
                     EmptyState { icon: icon::DECK, title: "No cards to study yet",
                         action: rsx! { Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: deck.id }, "Add cards" } },
-                        "Your progress, and everyone else's, shows here once the deck has cards and someone has studied them."
                     }
                 } else {
                     YourProgress { cards: deck.cards.clone(), deck: deck.id, can_reset: !trashed, on_reset: move |_| on_reload.call(()) }

@@ -382,7 +382,6 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
                 input { r#type: "file", accept: ".drawio,.xml,application/xml,text/xml", hidden: true, disabled: reading.busy(), onchange: read_drawio }
             }
             ErrorLine { error: reading.error(), class: "dg-import-error" }
-            p { class: "dg-sheet-note", "What comes in is added beside your drawing, selected, so you can move it or undo it." }
         }
     }
 }

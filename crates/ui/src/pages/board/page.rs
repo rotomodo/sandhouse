@@ -89,9 +89,7 @@ pub fn PageView(id: Uuid, page: Uuid) -> Element {
         Some(Err(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
             div { class: "bw-scroll",
-                NotHere { icon: icon::PAGE, noun: "page", back: Route::BoardPage { id },
-                    hint: "It may have been deleted for good, along with the page or space it was in.",
-                }
+                NotHere { icon: icon::PAGE, noun: "page", back: Route::BoardPage { id } }
             }
         },
     }

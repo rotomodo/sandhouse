@@ -86,8 +86,6 @@ pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
                         NewButton { label: "New document", compact: true, onclick: add }
                     }
                 },
-                "Write papers, theses and reports in LaTeX together: everyone types in the same files at once, "
-                "and compiling shows the PDF beside them. References you add to the space's library can be cited in any of its documents."
             }
         }
     } else {

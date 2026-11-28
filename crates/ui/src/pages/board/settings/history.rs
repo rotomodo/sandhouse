@@ -78,7 +78,7 @@ pub(super) fn History() -> Element {
         section { class: "card settings-section",
             h2 { "History" }
             p { class: "settings-hint",
-                "Saved snapshots of the board's spaces from the last {HISTORY_DAYS} days. Restoring takes a snapshot of the current board state."
+                "Saved snapshots of the board's spaces from the last {HISTORY_DAYS} days."
             }
             if let Some(said) = restored() {
                 p { class: "form-saved", role: "status", "{said}" }

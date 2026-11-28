@@ -17,7 +17,7 @@ pub fn BlockedSection() -> Element {
         None => rsx! { p { class: "form-hint", LoadingInline {} } },
         Some(Err(err)) => rsx! { p { class: "form-error", "Couldn't load them: {err}" } },
         Some(Ok(people)) if people.is_empty() => rsx! {
-            p { class: "form-hint", "Nobody. You can block someone from their profile." }
+            p { class: "form-hint", "Nobody." }
         },
         Some(Ok(people)) => rsx! {
             ul { class: "blocked-list",

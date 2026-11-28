@@ -173,11 +173,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                                     "New quiz"
                                 }
                             }),
-                            if can_edit {
-                                "Write one, import one or make one from the cards. Everyone on the board can take it."
-                            } else {
-                                "No one has written a quiz for this deck yet."
-                            }
                         }
                     } else {
                         ul { class: "st-quiz-list",
@@ -210,7 +205,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                         },
                         Icon { paths: icon::PENCIL, size: 18 }
                         strong { "Write a quiz" }
-                        span { class: "st-hint", "Your own questions, multiple choice or typed answers, with explanations." }
                     }
                     button {
                         class: "st-way st-way-click",
@@ -221,7 +215,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
                         },
                         Icon { paths: icon::UPLOAD, size: 18 }
                         strong { "Import a quiz" }
-                        span { class: "st-hint", "Paste one written elsewhere, as text or JSON." }
                     }
                     if can_generate {
                         div {

@@ -473,7 +473,6 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandl
                 button { class: "st-add-big", r#type: "button", onclick: move |_| on_open.call(()),
                     Icon { paths: icon::PLUS, size: 20 }
                     span { "New card" }
-                    span { class: "st-hint", "Text, pictures, equations and drawings, front and back" }
                 }
             }
             ErrorLine { error: adding.error() }

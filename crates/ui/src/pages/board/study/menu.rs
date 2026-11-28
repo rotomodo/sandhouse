@@ -212,9 +212,6 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
 
     rsx! {
         PopoverDialog { id: COPY_DIALOG, class: "space-dialog st-copy-dialog", title: heading,
-            if matches!(thing, Thing::Deck(_)) {
-                p { class: "st-hint", "Cards the deck you pick doesn't have already are added to its end, as copies: changing one won't change the other." }
-            }
             input {
                 class: "input st-copy-filter",
                 r#type: "search",

@@ -212,9 +212,6 @@ fn DecksTab(
                         NewButton { label: "New deck", onclick: move |_| adding.set(true) }
                     }
                 },
-                "A deck is a stack of flash cards: a question or term on the front, the answer on the back. "
-                "Everyone on the board studies the same cards, each at their own pace: cards you know come "
-                "back less often, ones you miss come back soon. There's a quiz for each deck, too."
             }
         }
     } else {
@@ -250,8 +247,6 @@ fn NotesTab(space: Space, folder: Option<Uuid>, notes: Vec<PageSummary>, bare: b
                         NewButton { label: "New note", onclick: move |_| add_note(ctx, space_id, folder, menu) }
                     }
                 },
-                "Notes are pages for what you're studying: summaries, worked examples, past questions, "
-                "who's covering which chapter. They're written in Markdown and nest, like any page."
             }
         }
     } else {
@@ -503,9 +498,7 @@ fn DeckMissing(error: Option<(bool, String)>) -> Element {
             match error {
                 None => rsx! { Loading {} },
                 Some((true, _)) => rsx! {
-                    NotHere { icon: icon::DECK, noun: "deck", back: Route::BoardPage { id: board },
-                        hint: "It may have been deleted for good, along with the space it was in."
-                    }
+                    NotHere { icon: icon::DECK, noun: "deck", back: Route::BoardPage { id: board } }
                 },
                 Some((false, err)) => rsx! { LoadError { what: "open this deck", err } },
             }

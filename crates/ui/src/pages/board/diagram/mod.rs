@@ -85,8 +85,6 @@ pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
                         NewButton { label: "New diagram", onclick: add }
                     }
                 },
-                "Draw flowcharts, system maps, org charts and sketches together: drop in boxes, "
-                "join them with arrows, write in them. Everyone on the board sees changes as they're made."
             }
         }
     } else {

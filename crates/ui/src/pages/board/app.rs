@@ -157,15 +157,9 @@ pub fn AppSpace(space: Space) -> Element {
                 div { class: "wk-empty",
                     span { class: "wk-empty-icon", Icon { paths: icon::APP, size: 24 } }
                     h2 { "No app here yet" }
-                    p {
-                        "A custom app is a small web page of your board's own: a scoreboard, a poll, a "
-                        "planner, a game. It's one HTML file, and it can keep what people enter, shared by "
-                        "everyone on the board."
-                    }
                     if can_write {
                         p {
-                            "Start from the example, write your own, or ask an AI assistant connected to this "
-                            "board (Settings, then MCP) to write it for you with its "
+                            "An AI assistant connected to this board (Settings > MCP) can write one with its "
                             code { "set_app" }
                             " tool."
                         }
