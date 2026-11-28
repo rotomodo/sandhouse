@@ -443,3 +443,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 # Dependencies: no debug info at all.
 debug = false
+
+[profile.dev.package.sqlx-macros]
+# Not stripped, as `debug = false` above would have Cargo do: the `strip`
+# in Xcode 27 (macOS 27) leaves this proc macro's dylib unloadable
+# ("mis-aligned LINKEDIT string pool"), which fails every crate using sqlx.
+strip = false
