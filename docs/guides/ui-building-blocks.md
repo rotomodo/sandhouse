@@ -34,10 +34,17 @@ ErrorLine { error: restore.error() }
 - Not Dioxus's `use_action`: it drops `HttpError::status`.
 - Rows of a list that report to one error line atop it (the trash) each
   make theirs from that signal: `Mutation { busy: use_signal(|| false), error }`.
-- Forms that also say "Saved" (the account pages) use `FormStatus`,
+- A form's Save is a `SaveButton { busy, dirty }`: "Saving…" while
+  `busy`, and faint, off and saying "Saved" while `dirty` is false
+  (nothing changed since the last save). No "Saved" line beside it;
+  failures still go in an `ErrorLine`. `label` ("Save profile", "Add
+  card"), `small`, and `onclick` for a plain button instead of submit.
+  Forms that make something new leave `dirty` at its default, `true`.
+- Forms that say what happened ("Email changed.") use `FormStatus`,
   `StatusLine` and `SubmitButton`, and send with `FormStatus::run(status,
-  call, |answer| "Saved.")`: `Saving` meanwhile, then `Saved` with what
-  `on_ok` returns, or `Failed` with why not.
+  call, |answer| "Email changed.")`: `Saving` meanwhile, then `Saved` with
+  what `on_ok` returns, or `Failed` with why not. With a `SaveButton`
+  instead, show only `status().error()` in an `ErrorLine`.
 - A password box is a `PasswordField { id, label }`: `new` for one being
   chosen (minimum length, `new-password`), `hint` under it, `name` in a
   form that posts, `value` (a `Signal<String>`) in one that sends from
@@ -165,9 +172,9 @@ the opening, so each one starts with fresh signals.
 
 `DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy() }` is
 a dialog form's footer: the button that submits it and Cancel, which
-closes `dialog`. `busy_label` ("Saving…") while busy, `disabled` when
-there's nothing to save yet; `onclick` makes it a plain button that does
-that instead of submitting, `danger` a red one.
+closes `dialog`. `busy_label` ("Saving…") while busy, `saved` when
+there's nothing to save (it's a `SaveButton`); `onclick` makes it a plain
+button that does that instead of submitting, `danger` a red one.
 
 ## Spaces of documents
 

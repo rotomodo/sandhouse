@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 
-use super::{IconButton, icon};
+use super::{IconButton, SaveButton, icon};
 
 /// `id`'s popover dialog: `title` (as `{id}-title`) and a close button,
 /// then the children. `class` goes after `contact`.
@@ -38,7 +38,8 @@ pub fn PopoverDialog(
 /// A dialog form's footer: its button (`label`, `busy_label` while `busy`)
 /// and Cancel, which closes `dialog`. The button submits the form, or,
 /// given `onclick`, is a plain button doing that (`danger` for a red one,
-/// a Delete).
+/// a Delete). Otherwise it's a `SaveButton`: `saved` while nothing's
+/// changed.
 #[component]
 pub fn DialogActions(
     dialog: &'static str,
@@ -47,26 +48,29 @@ pub fn DialogActions(
     /// What the button says while `busy` ("Deleting…"); `label` if empty.
     #[props(default)]
     busy_label: &'static str,
-    /// Off for another reason too (nothing changed yet).
+    /// Nothing's changed since it was saved: the button says "Saved".
     #[props(default)]
-    disabled: bool,
+    saved: bool,
     #[props(default)] danger: bool,
     onclick: Option<EventHandler<MouseEvent>>,
 ) -> Element {
-    let class = if danger { "button button-danger button-small" } else { "button button-primary button-small" };
-    let kind = if onclick.is_some() { "button" } else { "submit" };
+    let busy_text = if busy_label.is_empty() { label.clone() } else { busy_label.to_owned() };
     rsx! {
         div { class: "contact-actions space-actions",
-            button {
-                class,
-                r#type: kind,
-                disabled: busy || disabled,
-                onclick: move |event| {
-                    if let Some(onclick) = onclick {
-                        onclick.call(event);
-                    }
-                },
-                if busy && !busy_label.is_empty() { "{busy_label}" } else { "{label}" }
+            if danger {
+                button {
+                    class: "button button-danger button-small",
+                    r#type: if onclick.is_some() { "button" } else { "submit" },
+                    disabled: busy,
+                    onclick: move |event| {
+                        if let Some(onclick) = onclick {
+                            onclick.call(event);
+                        }
+                    },
+                    if busy { "{busy_text}" } else { "{label}" }
+                }
+            } else {
+                SaveButton { busy, dirty: !saved, label, busy_label: busy_text, small: true, onclick }
             }
             button {
                 class: "button button-ghost button-small",

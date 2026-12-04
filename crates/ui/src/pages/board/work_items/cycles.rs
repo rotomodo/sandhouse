@@ -20,7 +20,7 @@ use super::{
 use models::work_item::{Cycle, CycleInput, CycleStatus, WorkItem, WorkItemChange};
 use crate::{
     components::{
-        ConfirmAction, Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownSeparator, ErrorLine,
+        ConfirmAction, Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownSeparator, ErrorLine, SaveButton,
         PopoverDialog,
         icon::{self, Icon},
         popover, use_mutation,
@@ -360,6 +360,7 @@ fn CycleForm(id: Option<Uuid>, draft: Draft, on_done: EventHandler<()>) -> Eleme
     let ctx = use_items();
     let mut form = use_signal(|| draft.clone());
     let save_label = if id.is_some() { "Save" } else { "Add cycle" };
+    let dirty = id.is_none() || *form.read() != draft;
     let saving = use_mutation();
 
     let submit = move |event: FormEvent| {
@@ -405,9 +406,7 @@ fn CycleForm(id: Option<Uuid>, draft: Draft, on_done: EventHandler<()>) -> Eleme
                 }
             }
             div { class: "wi-cycle-form-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(),
-                    if saving.busy() { "Saving…" } else { "{save_label}" }
-                }
+                SaveButton { busy: saving.busy(), dirty, small: true, label: save_label }
                 if id.is_some() {
                     button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
                 }

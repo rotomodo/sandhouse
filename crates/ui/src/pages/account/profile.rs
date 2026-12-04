@@ -12,7 +12,7 @@ use super::{AccountContext, use_account};
 use crate::{
     Route,
     components::{
-        Avatar, Dropdown, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine,
+        Avatar, Dropdown, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, SaveButton,
         icon::{self, Icon},
         joined, use_mutation,
     },
@@ -124,7 +124,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
     let bio_len = bio.read().trim().chars().count();
     let full = links.read().len() >= ProfileInput::MAX_LINKS;
 
-    let save = move |_| {
+    let save = move |_: MouseEvent| {
         let (name, about) = changes();
         // Checked here too so typos get an answer without a round trip; the
         // server has the final say (and knows which names are taken).
@@ -284,15 +284,9 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
                 "Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
             }
         }
-        StatusLine { status }
+        ErrorLine { error: status().error() }
         div { class: "account-actions",
-            button {
-                class: "button button-primary",
-                r#type: "button",
-                disabled: saving || unchanged,
-                onclick: save,
-                if saving { "Saving…" } else { "Save profile" }
-            }
+            SaveButton { busy: saving, dirty: !unchanged, label: "Save profile", onclick: save }
             if !unchanged && !saving {
                 button {
                     class: "button button-ghost",

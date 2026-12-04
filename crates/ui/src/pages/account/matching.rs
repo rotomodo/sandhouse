@@ -11,7 +11,7 @@ use models::{
 };
 use crate::{
     Route, cache,
-    components::{DropdownField, DropdownItem, ErrorLine, FormStatus, StatusLine, SubmitButton, use_mutation},
+    components::{DropdownField, DropdownItem, ErrorLine, FormStatus, SaveButton, use_mutation},
     error_text,
 };
 
@@ -71,6 +71,8 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
     let card = mine.card;
     let mut open = use_signal(|| card.open_to_partner);
     let mut draft = use_signal(|| filters);
+    // What's saved, to say "Saved" while the form matches it.
+    let mut saved = use_signal(|| (filters, card.open_to_partner));
     let mut status = use_signal(|| FormStatus::Idle);
     let student = card.member == Some(Member::Student);
     let school = card.school.clone();
@@ -83,8 +85,13 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
             status.set(FormStatus::Failed(err.0));
             return;
         }
-        FormStatus::run(status, api::matching::save_match_filters(filters, open()), |_| "Saved.");
+        let open = open();
+        FormStatus::run(status, api::matching::save_match_filters(filters, open), move |_| {
+            saved.set((filters, open));
+            "Saved."
+        });
     };
+    let dirty = saved() != (draft(), open());
 
     let current = draft();
     rsx! {
@@ -134,9 +141,9 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                 p { class: "form-hint", "Students with a confirmed .edu email get a Verified student badge." }
             }
 
-            StatusLine { status }
+            ErrorLine { error: status().error() }
             div { class: "match-settings-actions",
-                SubmitButton { status, disabled: false, label: "Save" }
+                SaveButton { busy: status() == FormStatus::Saving, dirty }
             }
         }
     }

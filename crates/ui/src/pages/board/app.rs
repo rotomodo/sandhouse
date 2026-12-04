@@ -29,7 +29,7 @@ use models::{
 use crate::{
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        ErrorLine, LoadError,
+        ErrorLine, LoadError, SaveButton,
         icon::{self, Icon},
         use_mutation,
     },
@@ -130,9 +130,9 @@ pub fn AppSpace(space: Space) -> Element {
                     onclick: move |_| { draft.set(None); saving.clear(); },
                     "Cancel"
                 }
-                button { class: "button button-primary button-small", r#type: "button", disabled: saving.busy(),
+                SaveButton { busy: saving.busy(), small: true,
+                    dirty: current_source.as_deref().unwrap_or_default() != text,
                     onclick: move |_| save(text.clone()),
-                    if saving.busy() { "Saving…" } else { "Save" }
                 }
             } else if let Some(source) = current_source.clone() {
                 button { class: "button button-ghost button-small", r#type: "button",

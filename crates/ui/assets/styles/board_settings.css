@@ -85,6 +85,8 @@
 .bs-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bs-upload .button { margin-top: 0; }
 .bs-upload-button { cursor: pointer; }
+/* Not .form-hint's margins, which lift it off the buttons' middle. */
+.bs-upload .bs-upload-hint { margin: 0; }
 /* Phones: the button is enough; the server says if a file won't do. */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .bs-upload-hint { display: none; }

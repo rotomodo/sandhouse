@@ -14,7 +14,7 @@ use models::{
 };
 use crate::{
     components::{
-        ConfirmAction, ErrorLine,
+        ConfirmAction, ErrorLine, SaveButton,
         icon::{self, Icon},
         use_mutation,
     },
@@ -268,6 +268,8 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
     let mut permissions = use_signal(|| which.as_ref().map_or(Permissions::NONE, Which::permissions));
     let saving = use_mutation();
     let field = which.as_ref().map_or_else(|| "new".to_owned(), Which::key);
+    let starting = use_hook(|| (name.peek().clone(), description.peek().clone(), *permissions.peek()));
+    let dirty = which.is_none() || (name(), description(), permissions()) != starting;
 
     let submit = {
         let which = which.clone();
@@ -376,8 +378,8 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
             }
             ErrorLine { error: saving.error() }
             div { class: "bs-editor-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(),
-                    if which.is_none() { "Create role" } else { "Save" }
+                SaveButton { busy: saving.busy(), dirty, small: true,
+                    label: if which.is_none() { "Create role" } else { "Save" },
                 }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
             }

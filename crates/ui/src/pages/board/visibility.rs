@@ -273,7 +273,7 @@ fn VisibilityForm(space: Space, to: Visibility) -> Element {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             VisibilityChoice { space: space.clone(), kind: space.kind, choice }
             ErrorLine { error: saving.error() }
-            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy(), disabled: unchanged }
+            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy(), saved: unchanged }
         }
     }
 }

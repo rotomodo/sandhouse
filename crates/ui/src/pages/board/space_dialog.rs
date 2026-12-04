@@ -24,7 +24,7 @@ use crate::{
     Route,
     components::{
         Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine,
-        PopoverDialog, capitalized,
+        PopoverDialog, SaveButton, capitalized,
         icon::{self, Icon},
         share::{Shared, share},
         use_mutation,
@@ -225,9 +225,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
             ErrorLine { error: save.error() }
             // Not `DialogActions`: Move to trash sits in the same row.
             div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: save.busy(),
-                    if editing.is_none() { "Create" } else { "Save" }
-                }
+                SaveButton { busy: save.busy(), small: true, label: if editing.is_none() { "Create" } else { "Save" } }
                 button {
                     class: "button button-ghost button-small",
                     r#type: "button",
