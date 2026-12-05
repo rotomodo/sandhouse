@@ -264,6 +264,9 @@ change it.
   written again by names finds the same shapes; sizes may be left out
   (the kind's own); an arrow's ends are a shape's id or `{x, y}`.
   `read_file` gives it in that form, with the real ids.
+- A sketch is `.ssketch` (`models::sketch::SketchFile`: title, paper,
+  and strokes, each a tool, a color, a width and flat points); a stroke's
+  id may be left out.
 - A presentation is `.sslides` (`models::slides::PresentationFile`:
   title, theme, and slides each with an id, a layout, a title, Markdown
   `body` and `aside`, and `notes`).

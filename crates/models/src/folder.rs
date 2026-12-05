@@ -51,7 +51,15 @@ impl Kind for FolderKind {
 
     /// Every space that holds documents.
     fn spaces(&self) -> &'static [SpaceKind] {
-        &[SpaceKind::Pages, SpaceKind::Wiki, SpaceKind::Study, SpaceKind::Diagram, SpaceKind::Slides, SpaceKind::Latex]
+        &[
+            SpaceKind::Pages,
+            SpaceKind::Wiki,
+            SpaceKind::Study,
+            SpaceKind::Diagram,
+            SpaceKind::Draw,
+            SpaceKind::Slides,
+            SpaceKind::Latex,
+        ]
     }
 
     fn nests(&self) -> bool {

@@ -44,6 +44,7 @@ static KINDS: &[&dyn Kind] = &[
     &crate::study::DECK,
     &crate::study::QUIZ,
     &crate::diagram::DIAGRAM,
+    &crate::sketch::SKETCH,
     &crate::slides::PRESENTATION,
     &crate::page::PAGE,
     &crate::latex::LATEX,

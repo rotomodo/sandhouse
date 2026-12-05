@@ -68,6 +68,7 @@ mod ctx;
 mod diagram;
 mod dnd;
 mod doc_space;
+mod draw;
 mod folders;
 mod history;
 mod invite;
@@ -99,6 +100,7 @@ mod work_items;
 
 pub use channel::{ChannelThread, TextChannel};
 pub use diagram::DiagramPage;
+pub use draw::SketchPage;
 pub use history::History;
 pub use latex::LatexDocPage;
 pub use meetings::MeetingsPage;

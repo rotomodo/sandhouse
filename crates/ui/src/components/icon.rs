@@ -79,6 +79,7 @@ pub fn space_kind(kind: models::space::SpaceKind) -> &'static [&'static str] {
         SpaceKind::Wiki => WIKI,
         SpaceKind::Study => STUDY,
         SpaceKind::Diagram => DIAGRAM,
+        SpaceKind::Draw => DRAW,
         SpaceKind::Slides => SLIDES,
         SpaceKind::App => APP,
         SpaceKind::Latex => LATEX,
@@ -123,6 +124,33 @@ pub const LIVE: &[&str] = &[
 
 /// Two boxes joined by an elbowed line: diagrams.
 pub const DIAGRAM: &[&str] = &["M3 3.5h5.5v4.5H3Z", "M11.5 12h5.5v4.5h-5.5Z", "M5.75 8v6.25h5.75"];
+
+/// A pencil drawing a wavy line: draw spaces.
+pub const DRAW: &[&str] = &[
+    "M12.6 3.4a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8.5 13.5 5.5 14.5l1-3Z",
+    "M11.25 4.75l3 3",
+    "M3 17.5c1.5-1.2 2.8-1.2 4 0s2.5 1.2 4 0 2.8-1.2 4 0",
+];
+
+/// A chisel-tipped marker: the highlighter.
+pub const HIGHLIGHTER: &[&str] = &["M12.5 3.5l4 4-6.5 6.5-4-4Z", "M6 10l-1.5 4.5 1 1L10 14", "M3 17.5h6"];
+
+/// An eraser, tilted: rubbing strokes out.
+pub const ERASER: &[&str] = &[
+    "M11.5 3.8a1.5 1.5 0 0 1 2.1 0l2.6 2.6a1.5 1.5 0 0 1 0 2.1L9 15.7H6.2l-2.4-2.4a1.5 1.5 0 0 1 0-2.1Z",
+    "M7.6 7.7l4.7 4.7",
+    "M9 15.7h7.5",
+];
+
+/// An open hand: moving around without drawing.
+pub const HAND: &[&str] = &[
+    "M7 9.5V4.75a1.25 1.25 0 0 1 2.5 0V9",
+    "M9.5 8.5V3.75a1.25 1.25 0 0 1 2.5 0V9",
+    "M12 8.75V5a1.25 1.25 0 0 1 2.5 0v6.5a5.5 5.5 0 0 1-5.5 5.5h-.5a5 5 0 0 1-4-2l-2.3-3.1a1.3 1.3 0 0 1 2-1.6L7 11.5",
+];
+
+/// A bar: less, zoom out.
+pub const MINUS: &[&str] = &["M4.5 10h11"];
 
 /// A window with code brackets in it: a custom app.
 pub const APP: &[&str] = &[

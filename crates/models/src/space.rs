@@ -42,6 +42,12 @@ slug_enum! {
             label: "Diagrams",
             description: "Flowcharts, maps, and sketches.",
         },
+        /// Freehand sketches on lined, squared or dotted paper, with a pen
+        /// and a highlighter.
+        Draw = "draw" {
+            label: "Draw",
+            description: "Sketches and handwritten notes.",
+        },
         /// Slide decks, laid out in Markdown, presented with the board
         /// following along.
         Slides = "slides" {
@@ -115,6 +121,7 @@ impl SpaceKind {
             SpaceKind::Wiki => "Handbook",
             SpaceKind::Study => "Biology final",
             SpaceKind::Diagram => "Architecture",
+            SpaceKind::Draw => "Lecture notes",
             SpaceKind::Slides => "Pitch deck",
             SpaceKind::App => "Scoreboard",
             SpaceKind::Latex => "Thesis",
@@ -132,7 +139,13 @@ impl SpaceKind {
     pub fn has_page_tree(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki => true,
-            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
+            SpaceKind::Todo
+            | SpaceKind::Study
+            | SpaceKind::Diagram
+            | SpaceKind::Draw
+            | SpaceKind::Slides
+            | SpaceKind::App
+            | SpaceKind::Latex => false,
         }
     }
 
@@ -141,7 +154,14 @@ impl SpaceKind {
     pub fn starts_expanded(self) -> bool {
         match self {
             SpaceKind::Pages => true,
-            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
+            SpaceKind::Wiki
+            | SpaceKind::Todo
+            | SpaceKind::Study
+            | SpaceKind::Diagram
+            | SpaceKind::Draw
+            | SpaceKind::Slides
+            | SpaceKind::App
+            | SpaceKind::Latex => false,
         }
     }
 
@@ -152,7 +172,7 @@ impl SpaceKind {
     pub fn can_be_public(self) -> bool {
         match self {
             SpaceKind::Wiki | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::Study => true,
-            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => false,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Draw | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -161,7 +181,14 @@ impl SpaceKind {
     pub fn reads_as_wiki(self) -> bool {
         match self {
             SpaceKind::Wiki => true,
-            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
+            SpaceKind::Pages
+            | SpaceKind::Todo
+            | SpaceKind::Study
+            | SpaceKind::Diagram
+            | SpaceKind::Draw
+            | SpaceKind::Slides
+            | SpaceKind::App
+            | SpaceKind::Latex => false,
         }
     }
 }
@@ -223,6 +250,7 @@ impl Space {
             SpaceKind::Todo => ("open work item", "open work items"),
             SpaceKind::Study => ("deck", "decks"),
             SpaceKind::Diagram => ("diagram", "diagrams"),
+            SpaceKind::Draw => ("sketch", "sketches"),
             SpaceKind::Slides => ("presentation", "presentations"),
             SpaceKind::Latex => ("document", "documents"),
             SpaceKind::App => {

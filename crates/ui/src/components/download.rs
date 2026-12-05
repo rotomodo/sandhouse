@@ -21,6 +21,15 @@ pub(crate) fn unsafe_in_names(c: char) -> bool {
     c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
 }
 
+/// `<title>.<extension>`, without what file names can't hold: a page's
+/// PDF, a sketch's PNG.
+pub(crate) fn file_name(title: &str, extension: &str) -> String {
+    let name: String = title.chars().map(|c| if unsafe_in_names(c) { ' ' } else { c }).collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = if name.is_empty() { "Untitled" } else { &name };
+    format!("{name}.{extension}")
+}
+
 /// Fetches `href` (`/api/...`) and saves it as `name` (in the apps, the
 /// server's name for it comes first).
 pub async fn download(href: &str, name: &str) -> Result<(), String> {
@@ -201,7 +210,14 @@ return "";
 
 #[cfg(test)]
 mod tests {
-    use super::sentence;
+    use super::{file_name, sentence};
+
+    #[test]
+    fn files_are_named_after_what_they_hold() {
+        assert_eq!(file_name("Notes", "pdf"), "Notes.pdf");
+        assert_eq!(file_name("a/b: \"c\"", "png"), "a b c.png");
+        assert_eq!(file_name("  ", "pdf"), "Untitled.pdf");
+    }
 
     #[test]
     fn errors_read_as_sentences() {

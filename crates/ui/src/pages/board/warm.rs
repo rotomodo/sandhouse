@@ -80,6 +80,7 @@ impl Warm {
         let (on, warm) = match *route {
             Route::PageView { id, page } => (id, Warm::Doc(page)),
             Route::DiagramPage { id, diagram } => (id, Warm::Doc(diagram)),
+            Route::SketchPage { id, sketch } => (id, Warm::Doc(sketch)),
             Route::DeckPage { id, deck } => (id, Warm::Doc(deck)),
             Route::QuizPage { id, quiz, .. } => (id, Warm::Doc(quiz)),
             Route::PresentationPage { id, presentation } => (id, Warm::Doc(presentation)),

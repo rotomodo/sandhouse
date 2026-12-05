@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     DropdownAction, IconButton,
-    download::{download, unsafe_in_names},
+    download::{download, file_name},
     icon,
 };
 
@@ -85,29 +85,10 @@ fn export(href: String, title: String, before: Option<Before>, onerror: EventHan
         if let Some(before) = before {
             before.call(()).await;
         }
-        let done = download(&href, &file_name(&title)).await;
+        let done = download(&href, &file_name(&title, "pdf")).await;
         busy.set(false);
         if let Err(err) = done {
             onerror.call(err);
         }
     });
-}
-
-/// `<title>.pdf`, without what file names can't hold.
-fn file_name(title: &str) -> String {
-    let name: String = title.chars().map(|c| if unsafe_in_names(c) { ' ' } else { c }).collect();
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() { "Untitled.pdf".into() } else { format!("{name}.pdf") }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn files_are_named_after_the_page() {
-        assert_eq!(file_name("Notes"), "Notes.pdf");
-        assert_eq!(file_name("a/b: \"c\""), "a b c.pdf");
-        assert_eq!(file_name("  "), "Untitled.pdf");
-    }
 }

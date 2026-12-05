@@ -44,6 +44,7 @@ use models::{
     folder::FOLDER,
     latex::LATEX,
     page::{PAGE, PageFile, display_title},
+    sketch::SKETCH,
     slides::PRESENTATION,
     space::TrashedSpace,
     space_doc::Kind,
@@ -118,13 +119,14 @@ struct Trashed {
 }
 
 /// Each kind of document the trash lists, and its heading, in order.
-fn doc_kinds() -> [(&'static dyn Kind, &'static str); 7] {
+fn doc_kinds() -> [(&'static dyn Kind, &'static str); 8] {
     [
         (&FOLDER, "Folders"),
         (&PAGE, "Pages"),
         (&DECK, "Decks"),
         (&QUIZ, "Quizzes"),
         (&DIAGRAM, "Diagrams"),
+        (&SKETCH, "Sketches"),
         (&PRESENTATION, "Presentations"),
         (&LATEX, "LaTeX documents"),
     ]
@@ -304,6 +306,11 @@ impl TrashEntry {
                 entry.leading = icon(icon::DIAGRAM);
                 entry.link = Some(Route::DiagramPage { id: board, diagram: id });
                 entry.prompt = "Delete this diagram for good?".into();
+            }
+            kind if kind == SKETCH.name() => {
+                entry.leading = icon(icon::DRAW);
+                entry.link = Some(Route::SketchPage { id: board, sketch: id });
+                entry.prompt = "Delete this sketch for good?".into();
             }
             kind if kind == PRESENTATION.name() => {
                 entry.leading = icon(icon::SLIDES);

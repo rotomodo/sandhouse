@@ -6,6 +6,7 @@
 //! - wikis: its first page, read (`wiki.rs`);
 //! - study: its decks and notes (`study/`);
 //! - diagrams: its diagrams (`diagram/`), each opening in the editor;
+//! - draw: its sketches (`draw/`), each opening in the editor;
 //! - slides: its presentations (`slides/`), each opening in the editor;
 //! - apps: the board's own app, run sandboxed (`app.rs`);
 //! - LaTeX: its documents (`latex/`), each opening in the editor.
@@ -18,7 +19,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, app::AppSpace, diagram::DiagramSpace, latex::LatexSpace, pages_space::PagesSpace, slides::SlidesSpace,
+    PaneHeader, app::AppSpace, diagram::DiagramSpace, draw::DrawSpace, latex::LatexSpace, pages_space::PagesSpace, slides::SlidesSpace,
     study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems,
 };
 use crate::{
@@ -43,6 +44,7 @@ pub fn SpacePage(id: Uuid, space: Uuid, folder: Option<Uuid>, layout: String) ->
             SpaceKind::Wiki => keyed(rsx! { WikiHome { key: "{space}", space: found } }),
             SpaceKind::Study => keyed(rsx! { StudySpace { key: "{space}", space: found, folder } }),
             SpaceKind::Diagram => keyed(rsx! { DiagramSpace { key: "{space}", space: found, folder } }),
+            SpaceKind::Draw => keyed(rsx! { DrawSpace { key: "{space}", space: found, folder } }),
             SpaceKind::Slides => keyed(rsx! { SlidesSpace { key: "{space}", space: found, folder } }),
             SpaceKind::App => keyed(rsx! { AppSpace { key: "{space}", space: found } }),
             SpaceKind::Latex => keyed(rsx! { LatexSpace { key: "{space}", space: found, folder } }),
