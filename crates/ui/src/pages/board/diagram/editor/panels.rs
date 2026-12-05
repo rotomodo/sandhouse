@@ -95,10 +95,7 @@ pub(super) fn ShapeButton(ed: Ed, kind: ShapeKind) -> Element {
             class: "dg-tool",
             r#type: "button",
             draggable: "true",
-            title: match kind.key() {
-                Some(key) => format!("{} ({}): click, or drag onto the canvas", kind.label(), key.to_ascii_uppercase()),
-                None => format!("{}: click, or drag onto the canvas", kind.label()),
-            },
+            title: kind.label(),
             "aria-label": "Add {kind.label()}",
             onclick: move |_| {
                 ed.insert(kind, None);

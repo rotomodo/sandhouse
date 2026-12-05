@@ -20,7 +20,7 @@ use crate::{
     pages::board::diagram::icons,
 };
 use models::{
-    diagram::{DrawioCell, ICONS, Shape, ShapeKind, from_drawio, from_mermaid, is_web_address},
+    diagram::{DrawioCell, Shape, ShapeKind, from_drawio, from_mermaid, is_web_address},
     item::{ItemRef, LinkTarget},
 };
 
@@ -178,6 +178,7 @@ pub(super) fn HelpSheet(ed: Ed) -> Element {
 /// More.
 #[component]
 pub(super) fn ShapesFlyout(ed: Ed) -> Element {
+    let group = icons::GROUPS[*ed.icon_group.read() % icons::GROUPS.len()];
     let mut uploading = use_signal(|| false);
     let upload = move |event: FormEvent| {
         take_picked_files(&event, move |files| {
@@ -213,9 +214,27 @@ pub(super) fn ShapesFlyout(ed: Ed) -> Element {
                     ShapeButton { key: "{kind:?}", ed, kind }
                 }
             }
-            p { class: "dg-panel-label", "Icons" }
+            div { class: "dg-icons-head",
+                button {
+                    class: "dg-icon-button",
+                    r#type: "button",
+                    title: "Previous icons",
+                    "aria-label": "Previous icons",
+                    onclick: move |_| ed.turn_icons(-1),
+                    Icon { paths: icon::CHEVRON_LEFT, size: 14 }
+                }
+                p { class: "dg-panel-label", "aria-live": "polite", "{group.title}" }
+                button {
+                    class: "dg-icon-button",
+                    r#type: "button",
+                    title: "Next icons",
+                    "aria-label": "Next icons",
+                    onclick: move |_| ed.turn_icons(1),
+                    Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
+                }
+            }
             div { class: "dg-flyout-grid",
-                for name in ICONS.iter().copied() {
+                for name in group.icons.iter().copied() {
                     button {
                         key: "{name}",
                         class: "dg-tool",

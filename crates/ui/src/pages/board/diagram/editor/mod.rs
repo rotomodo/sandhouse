@@ -188,6 +188,9 @@ struct Ed {
     styling: Signal<bool>,
     /// How the last arrow restyled looked, for new ones (`ed::ArrowStyle`).
     arrow_style: Signal<Option<ed::ArrowStyle>>,
+    /// The page of icons the shapes flyout shows (`icons::GROUPS`): the
+    /// last one turned to, kept on this device.
+    icon_group: Signal<usize>,
 }
 
 /// Where things are on screen.

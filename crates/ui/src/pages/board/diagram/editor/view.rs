@@ -24,9 +24,14 @@ use super::{
     panels::{SelectionBar, StylePanel, Toolbar, ZoomBar},
     stage_id,
 };
-use crate::components::canvas::{BackToContent, wandered_off};
-use crate::pages::board::diagram::canvas::{EdgeLabel, EdgeLine, Routed, ShapeView, text_box};
-use models::diagram::{Edge, Routing, Shape, ShapeKind, Side, TextSize};
+use crate::{
+    components::{
+        canvas::{BackToContent, wandered_off},
+        editor::LiveEditor,
+    },
+    pages::board::diagram::canvas::{EdgeLabel, EdgeLine, Routed, ShapeView, text_box},
+};
+use models::diagram::{Align, Edge, Routing, Shape, ShapeKind, Side, TextSize, VAlign};
 
 /// A selected arrow, where it goes, where its bend handle sits, and the
 /// middles of its runs (a straight one's, alone, to add bends at).
@@ -74,8 +79,10 @@ pub fn DiagramCanvas(
         notice: use_signal(|| None),
         styling: use_signal(|| false),
         arrow_style: use_signal(|| None),
+        icon_group: use_signal(|| 0),
     };
     use_effect(move || ed.load_arrow_style());
+    use_effect(move || ed.load_icon_group());
     let mut fitted = use_signal(|| false);
     // Whose pointer the mouse is over, for their card (`Pointers`).
     let mut hovered = use_signal(|| None::<Uuid>);
@@ -583,14 +590,28 @@ fn SelectionChrome(ed: Ed, edges: Memo<Vec<Routed>>, zoom: f64) -> Element {
 }
 
 /// The box to type in, over what's being written in (`ed.editing`): a
-/// shape's text box, or an arrow's label.
+/// shape's text box, or an arrow's label. It's the Markdown editor pages
+/// have (`LiveEditor`), so what's typed shows as it will in the box:
+/// equations set, bold bold, the marks out of sight but where the cursor
+/// is.
 ///
-/// Not bound to `draft`: writing it back as it's typed puts the caret at
-/// the end whenever a render lags a keystroke behind. The browser keeps the
-/// text; `draft` follows it. Keyed by the parent on what's written in, so
-/// writing in something else starts a new box.
+/// The editor keeps the text; `draft` follows it, and it's put in place
+/// when focus leaves (Escape, Ctrl+Enter, a click elsewhere). Keyed by the
+/// parent on what's written in, so writing in something else starts a new
+/// box.
 #[component]
 fn TextBox(ed: Ed) -> Element {
+    // What it opened with: the editor's own from then on (it starts over
+    // if its `source` changes).
+    let opened = use_hook(|| ed.draft.peek().clone());
+    let id = format!("dg-text-{}", ed.uid);
+    // All of it selected once it's in, as a box to type over.
+    use_hook({
+        let id = id.clone();
+        move || {
+            let _ = document::eval(SELECT_ALL_JS).send(id);
+        }
+    });
     let Some(editing) = *ed.editing.read() else {
         return rsx! {};
     };
@@ -601,45 +622,91 @@ fn TextBox(ed: Ed) -> Element {
         if let Some(shape) = doc.shape(editing) {
             let (x, y, w, h) = text_box(shape);
             let (h, y) = if shape.kind == ShapeKind::Container { (h.max(30.0), y) } else { (h, y) };
-            Some(((x - view.x) * zoom, (y - view.y) * zoom, w * zoom, h * zoom, shape.text_size.px() as f64 * zoom))
+            let (align, valign) = shape.text_align();
+            Some((
+                ((x - view.x) * zoom, (y - view.y) * zoom, w * zoom, h * zoom),
+                shape.text_size.px() as f64 * zoom,
+                align,
+                valign,
+            ))
         } else {
             doc.edge(editing).map(|edge| {
                 let (x, y) = doc.label_point(edge);
                 let (w, h) = (180.0 * zoom, 60.0 * zoom);
-                ((x - view.x) * zoom - w / 2.0, (y - view.y) * zoom - h / 2.0, w, h, TextSize::Small.px() as f64 * zoom)
+                (
+                    ((x - view.x) * zoom - w / 2.0, (y - view.y) * zoom - h / 2.0, w, h),
+                    TextSize::Small.px() as f64 * zoom,
+                    Align::Center,
+                    VAlign::Middle,
+                )
             })
         }
     };
-    let Some((left, top, width, height, size)) = placed else {
+    let Some(((left, top, width, height), size, align, valign)) = placed else {
         return rsx! {};
     };
+    let style = format!(
+        "left: {left}px; top: {top}px; width: {width}px; height: {height}px; --le-size: {size}px; justify-content: {}; text-align: {};",
+        match valign {
+            VAlign::Top => "flex-start",
+            // Safe: once it's full, it scrolls from the top.
+            VAlign::Middle => "safe center",
+            VAlign::Bottom => "safe flex-end",
+        },
+        align.slug(),
+    );
     rsx! {
-        textarea {
-            key: "{editing}",
+        div {
             class: "dg-text-input",
-            style: "left: {left}px; top: {top}px; width: {width}px; height: {height}px; font-size: {size}px;",
+            style,
             "aria-label": "Text",
-            initial_value: ed.draft.peek().clone(),
-            oninput: move |event| {
-                let mut draft = ed.draft;
-                draft.set(event.value());
-            },
+            // The canvas's keys and wheel aren't for the text.
             onkeydown: move |event| {
                 event.stop_propagation();
                 let modifiers = event.modifiers();
-                if event.key() == Key::Named(NamedKey::Escape) || (event.key() == Key::Named(NamedKey::Enter) && (modifiers.ctrl() || modifiers.meta())) {
-                    event.prevent_default();
-                    ed.finish_text();
+                // The editor sends what's been typed first (and Escape
+                // leaves it itself).
+                if event.key() == Key::Named(NamedKey::Enter) && (modifiers.ctrl() || modifiers.meta()) {
+                    document::eval(BLUR_JS);
                 }
             },
-            onblur: move |_| ed.finish_text(),
-            onmounted: move |event| async move {
-                let _ = event.data().set_focus(true).await;
-                document::eval("document.querySelector('.dg-text-input')?.select()");
-            },
+            onkeyup: move |event| event.stop_propagation(),
+            onwheel: move |event| event.stop_propagation(),
+            onpointerdown: move |event| event.stop_propagation(),
+            LiveEditor {
+                id,
+                source: opened.clone(),
+                editable: true,
+                autofocus: true,
+                empty: "Type '/' for equations and more",
+                on_change: move |text: String| {
+                    let mut draft = ed.draft;
+                    draft.set(text);
+                },
+                on_leave: move |_| ed.finish_text(),
+            }
         }
     }
 }
+
+/// Leaves the box being written in: the editor sends its last typing, then
+/// says it's been left (`TextBox`).
+const BLUR_JS: &str = "document.activeElement?.blur()";
+
+/// Selects all the text in the box's editor (whose id it's sent) once it
+/// has focus (`autofocus`, when it's drawn); gives up after a few seconds.
+const SELECT_ALL_JS: &str = r#"
+const id = await dioxus.recv();
+for (let i = 0; i < 100; i++) {
+  const root = document.getElementById(id);
+  if (!root) return;
+  if (root.querySelector('.cm-content')?.contains(document.activeElement)) {
+    document.execCommand('selectAll');
+    return;
+  }
+  await new Promise((done) => setTimeout(done, 30));
+}
+"#;
 
 /// What the stage says over the drawing: how to start on an empty one,
 /// the way back when nothing drawn is on screen, and what went wrong

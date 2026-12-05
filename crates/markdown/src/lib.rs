@@ -144,6 +144,20 @@ pub fn to_chat_html(source: &str, people: Mentionable<'_>, glyph: &str) -> Strin
     out
 }
 
+/// A diagram's text, in a shape or on an arrow (`ui`'s diagram canvas): as
+/// `to_html`, links to other things as their words, but each line break
+/// kept, as the box it's typed in shows it (the editor: a line is a line).
+/// What was written before boxes took Markdown, plain lines, reads as it
+/// did.
+pub fn to_diagram_html(source: &str) -> String {
+    let events = cell_checks(item_links(parse(source), None))
+        .into_iter()
+        .map(|event| if event == Event::SoftBreak { Event::HardBreak } else { event });
+    let mut out = String::new();
+    cmark_html::push_html(&mut out, events);
+    out
+}
+
 /// What `to_chat_html` does to `to_html`'s events.
 fn chat_events<'a>(events: Vec<Event<'a>>, people: Mentionable<'_>, glyph: &str) -> Vec<Event<'a>> {
     let mut out = Vec::with_capacity(events.len());
@@ -717,6 +731,29 @@ mod tests {
         assert!(html.contains("&lt;b&gt;"), "{html}");
         assert!(!html.contains("javascript"));
         assert!(!to_chat_html_plain("[x](javascript:alert(1))").contains("javascript"));
+    }
+
+    #[test]
+    fn diagram_text_keeps_its_lines_and_takes_markdown() {
+        // Plain lines, as boxes held before, read as they did.
+        assert_eq!(to_diagram_html("Load balancer\nport 443"), "<p>Load balancer<br />\nport 443</p>\n");
+        let html = to_diagram_html("**API** gateway\n- one\n- two\n\n$E = mc^2$");
+        assert!(html.contains("<strong>API</strong>"), "{html}");
+        assert!(html.contains("<li>one</li>"), "{html}");
+        assert!(html.contains(r#"<span class="md-math" data-tex="E = mc^2">"#), "{html}");
+        let html = to_diagram_html("$$\n\\frac{a}{b}\n$$");
+        assert!(html.contains("md-math md-math-block"), "{html}");
+        // As safe as pages: no raw HTML, no script addresses, and links to
+        // other things only as their words.
+        let html = to_diagram_html(
+            "<img src=x onerror=a()> [x](javascript:a()) [](item:page/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f)",
+        );
+        assert!(html.contains("&lt;img"), "{html}");
+        assert!(!html.contains("javascript"), "{html}");
+        assert!(!html.contains("item:"), "{html}");
+        assert!(!html.contains(EMBED_MARK), "{html}");
+        let html = to_diagram_html("![](item:diagram/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f)");
+        assert!(!html.contains(EMBED_MARK) && !html.contains("item:"), "{html}");
     }
 
     #[test]
