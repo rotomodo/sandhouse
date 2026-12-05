@@ -46,7 +46,7 @@ import { othersCarets, selectionOf, showCarets, watchSelection } from "../shared
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { codeLanguages, findLanguage } from "./code.js";
-import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
+import { FOLLOWS, coarse, follows, followRendered, keepClicks } from "./links.js";
 import { typesetWithin } from "./typeset.js";
 import { nextNumber, renumber } from "./lists.js";
 
@@ -1574,6 +1574,7 @@ export function mountMarkdown(parent, options = {}) {
   });
 
   view = new EditorView({ state, parent });
+  keepClicks(view.dom);
   openViews.add(view);
   installFind();
 

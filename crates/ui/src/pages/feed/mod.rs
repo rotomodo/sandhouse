@@ -182,9 +182,9 @@ fn KindFilter(query: FeedQuery) -> Element {
     }
 }
 
-/// The posts, a page at a time. Unfiltered, the first page is picked for
-/// you (`api::posts::recommended_posts`); when it's ranked rather than the
-/// newest few, "Show more" starts again from the newest, skipping what's
+/// The posts, a page at a time, newest first (`fetch_first`). A first page
+/// that's ranked rather than the newest few (`recommended_posts`, parked
+/// for now) has "Show more" start again from the newest, skipping what's
 /// already shown.
 ///
 /// Coming back with Back puts the feed back as you left it (see `memory`);
@@ -378,13 +378,11 @@ fn discover_key(query: &FeedQuery) -> Key {
     Key::Discover(query.to_string())
 }
 
-/// The first page, and whether it's ranked (see `PostList`).
+/// The first page, and whether it's ranked (see `PostList`). Newest first
+/// for now, filtered or not: `api::posts::recommended_posts` is parked
+/// until the ranking's better than the clock.
 async fn fetch_first(query: FeedQuery) -> Result<(Vec<Post>, bool), String> {
-    if query.is_filtered() {
-        return fetch_page(query, None).await.map(|posts| (posts, false));
-    }
-    let page = api::posts::recommended_posts().await.map_err(|err| error_text(&err))?;
-    Ok((page.posts, page.ranked))
+    fetch_page(query, None).await.map(|posts| (posts, false))
 }
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {
