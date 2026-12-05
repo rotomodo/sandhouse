@@ -64,7 +64,7 @@ fn DeckView(deck: Deck) -> Element {
     let board_name = ctx.board.read().name.clone();
     let trashed = deck.trashed_at.is_some();
     let can_edit = ctx.can_in(deck.space_id, Permission::Edit) && !trashed;
-    let can_delete = ctx.can_in(deck.space_id, Permission::Delete);
+    let can_delete = ctx.can_bin_id(deck.space_id, id);
     let mut title = use_signal(|| deck.title.clone());
     let mut description = use_signal(|| deck.description.clone());
     let mut saved = use_signal(|| (deck.title.clone(), deck.description.clone()));
@@ -473,7 +473,6 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandl
                 button { class: "st-add-big", r#type: "button", onclick: move |_| on_open.call(()),
                     Icon { paths: icon::PLUS, size: 20 }
                     span { "New card" }
-                    span { class: "st-hint", "Text, pictures, equations and drawings, front and back" }
                 }
             }
             ErrorLine { error: adding.error() }

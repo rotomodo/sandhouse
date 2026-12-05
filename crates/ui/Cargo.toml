@@ -22,6 +22,10 @@ server = ["dioxus/server", "api/server"]
 # data folder, where what's kept on the device lives (ui::stored), and the
 # system's browser, for links to other sites (native::links).
 native = [
+    # Without what only the web app has (the admin page's server functions
+    # and types).
+    "api/native",
+    "models/native",
     "dep:reqwest",
     "dep:libc",
     "dep:tokio",

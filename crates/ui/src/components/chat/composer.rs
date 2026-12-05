@@ -3,9 +3,11 @@
 //!
 //! Files go up as they're attached (the paper clip, or dropped on the box),
 //! each on its own, and the message takes the ones that made it. Typing `@`
-//! suggests who to mention (`mention`). Enter sends, Shift+Enter
-//! starts a new line, and Up in an empty box edits your last message
-//! (`onup`), as in Slack and Discord.
+//! suggests who to mention (`mention`). Enter sends (the keyboard's
+//! return, on a phone), Shift+Enter starts a new line, and Up in an empty
+//! box edits your last message (`onup`), as in Slack and Discord. A smile
+//! opens an emoji picker (`COMPOSE_EMOJI`), except in iOS, whose keyboard
+//! has emoji.
 //!
 //! Two can be on the page at once (the chat's and a thread's), so each
 //! has its own element ids (`input`), which scripts get through `send`.
@@ -14,7 +16,7 @@ use dioxus::{html::FileData, prelude::*};
 use uuid::Uuid;
 
 use super::{
-    eval_with,
+    COMPOSE_EMOJI, EmojiFor, eval_with,
     mention::{self, MentionList, Typed},
     typing, use_chat,
 };
@@ -31,6 +33,53 @@ use models::channel::{ChannelFile, ChannelMessage};
 /// Focuses the element whose id is sent, once it's drawn.
 const FOCUS: &str = "const id = await dioxus.recv();
 requestAnimationFrame(() => document.getElementById(id)?.focus());";
+
+/// Enter in the box whose id is sent: said back (`"enter"`) in place of
+/// a new line, which Shift+Enter still makes. A script, not `onkeydown`:
+/// only one can stop the line as the key goes down (the apps hear events
+/// after the fact), and iOS's keyboard sends its return as an input, with
+/// no Enter key to see (`beforeinput`). An IME's Enter, choosing what it
+/// composed, is left to it.
+const ENTER: &str = r#"const id = await dioxus.recv();
+let box = document.getElementById(id);
+while (!box) {
+    await new Promise((done) => requestAnimationFrame(done));
+    box = document.getElementById(id);
+}
+let shift = false;
+box.addEventListener("keydown", (event) => {
+    shift = event.shiftKey;
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        dioxus.send("enter");
+    }
+});
+box.addEventListener("keyup", (event) => { shift = event.shiftKey; });
+box.addEventListener("beforeinput", (event) => {
+    if ((event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") && !shift) {
+        event.preventDefault();
+        dioxus.send("enter");
+    }
+});
+await new Promise(() => {});"#;
+
+/// Puts the text sent second where the cursor is in the box whose id is
+/// sent first, as if typed (so `oninput` hears it).
+const INSERT: &str = r#"const id = await dioxus.recv();
+const text = await dioxus.recv();
+const box = document.getElementById(id);
+if (box) {
+    box.focus();
+    box.setRangeText(text, box.selectionStart, box.selectionEnd, "end");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+}"#;
+
+/// Puts `text` where the cursor is in the message box `input` (its id).
+pub(super) fn insert_text(input: &str, text: &str) {
+    let eval = document::eval(INSERT);
+    let _ = eval.send(input);
+    let _ = eval.send(text);
+}
 
 /// Empties the file picker whose id is sent, so picking the same file again
 /// still counts.
@@ -199,20 +248,45 @@ pub(super) fn Composer(
     let suggested = typed().map(|at| mention::candidates(&people, &at.query, me)).unwrap_or_default();
     drop(people);
     let picked_now = chosen().min(suggested.len().saturating_sub(1));
+    // The @name being typed made `username`'s.
+    let mut put_name = move |username: &str| {
+        let Some(at) = typed.take() else {
+            return;
+        };
+        let (text, caret) = mention::complete(&draft.peek(), &at, username);
+        draft.set(text);
+        mention::put_caret(input, caret);
+    };
     let mut mention = {
         let suggested = suggested.clone();
         move |i: usize| {
-            let (Some(at), Some(person)) = (typed.take(), suggested.get(i)) else {
-                return;
-            };
-            let Some(username) = person.username.as_deref() else {
-                return;
-            };
-            let (text, caret) = mention::complete(&draft.peek(), &at, username);
-            draft.set(text);
-            mention::put_caret(input, caret);
+            if let Some(username) = suggested.get(i).and_then(|person| person.username.as_deref()) {
+                put_name(username);
+            }
         }
     };
+    // Enter (`ENTER`): the name picked, while names are offered; else send.
+    let mut enter = move || {
+        let offered = typed
+            .peek()
+            .as_ref()
+            .map(|at| mention::candidates(&chat.mentionable.peek(), &at.query, me))
+            .unwrap_or_default();
+        let picked = (*chosen.peek()).min(offered.len().saturating_sub(1));
+        match offered.get(picked).and_then(|person| person.username.as_deref()) {
+            Some(username) => put_name(username),
+            None => send(),
+        }
+    };
+    use_future(move || async move {
+        let mut keys = document::eval(ENTER);
+        let _ = keys.send(input);
+        while keys.recv::<String>().await.is_ok() {
+            enter();
+        }
+    });
+    // The emoji picker, put in this box.
+    let emoji_for = try_use_context::<EmojiFor>().filter(|_| !cfg!(target_os = "ios"));
 
     let list = attached.read().clone();
     let uploading = list.iter().any(Attached::uploading);
@@ -256,7 +330,7 @@ pub(super) fn Composer(
                 // script's `click()` after it.
                 if can_act {
                     label { class: "ch-attach", title: "Attach files",
-                        Icon { paths: icon::PAPERCLIP, size: 18 }
+                        Icon { paths: icon::PAPERCLIP, size: 20 }
                         input {
                             id: "{file_input}",
                             class: "visually-hidden",
@@ -307,20 +381,29 @@ pub(super) fn Composer(
                         } else if choosing && evt.key() == Key::Named(NamedKey::ArrowUp) {
                             evt.prevent_default();
                             chosen.set((picked_now + suggested.len() - 1) % suggested.len());
-                        } else if choosing && plain && (evt.key() == Key::Named(NamedKey::Enter) || evt.key() == Key::Named(NamedKey::Tab)) {
+                        } else if choosing && plain && evt.key() == Key::Named(NamedKey::Tab) {
                             evt.prevent_default();
                             mention(picked_now);
                         } else if choosing && evt.key() == Key::Named(NamedKey::Escape) {
                             evt.prevent_default();
                             typed.set(None);
-                        } else if evt.key() == Key::Named(NamedKey::Enter) && plain {
-                            evt.prevent_default();
-                            send();
                         } else if evt.key() == Key::Named(NamedKey::ArrowUp) && draft.read().is_empty() && attached.read().is_empty() {
                             evt.prevent_default();
                             onup.call(());
                         }
                     },
+                }
+                if let Some(EmojiFor(mut target)) = emoji_for {
+                    button {
+                        class: "ch-attach ch-emoji",
+                        r#type: "button",
+                        title: "Add an emoji",
+                        "aria-label": "Add an emoji",
+                        disabled: sending() || !can_send || !hydrated(),
+                        "popovertarget": COMPOSE_EMOJI,
+                        onclick: move |_| target.set(Some(input)),
+                        Icon { paths: icon::SMILE, size: 20 }
+                    }
                 }
                 button {
                     class: "ch-send",
@@ -328,7 +411,7 @@ pub(super) fn Composer(
                     title: "Send",
                     "aria-label": "Send",
                     disabled: sending() || empty || uploading || !hydrated() || !can_send,
-                    Icon { paths: icon::SEND, size: 18 }
+                    Icon { paths: icon::SEND, size: 20 }
                 }
             }
         }

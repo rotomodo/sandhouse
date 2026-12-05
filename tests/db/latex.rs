@@ -126,8 +126,10 @@ async fn documents_and_their_files(pool: PgPool) {
     let counted = db::spaces::list(&pool, board, maya.id).await.unwrap();
     assert_eq!(counted.iter().find(|it| it.id == space).unwrap().count, 1);
 
-    // The trash: only editors and up; then nothing changes it.
-    forbidden(actions::space_docs::trash(&collaborator, board, doc.id).await);
+    // The trash: not for those who can't edit (who else may is
+    // `actions::what_only_you_have_worked_on_you_may_trash_without_delete`);
+    // then nothing changes it.
+    forbidden(actions::space_docs::trash(&viewer, board, doc.id).await);
     actions::space_docs::trash(&owner, board, doc.id).await.unwrap();
     not_found(actions::latex::write_file(&owner, board, doc.id, "a.tex", b"a".to_vec()).await);
     let trashed = crate::trashed(&pool, board, &LATEX, maya.id).await;

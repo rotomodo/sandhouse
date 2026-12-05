@@ -7,8 +7,9 @@
 //!   the overview shows.
 //! - Appearance (`appearance.rs`): its picture, tile color, theme and
 //!   background.
-//! - Members (`members.rs`): who's on the board in what role, and what
-//!   people who join start as.
+//! - Members: who's on the board in what role, Invite, and what people who
+//!   join start as: the members card (`board::members::Members`), as
+//!   `/boards/<id>/members` shows it to everyone else.
 //! - Roles (`roles.rs`): the built-in roles and the board's own, and what
 //!   each allows, IAM style.
 //! - Access (`access.rs`): who can see the board and how people join.
@@ -38,7 +39,6 @@ mod general;
 mod history;
 mod integrations;
 mod mcp;
-mod members;
 mod posts;
 mod roles;
 mod toggle;
@@ -156,8 +156,6 @@ impl Tab {
 #[derive(Clone, Copy)]
 pub(super) struct SettingsCtx {
     pub settings: Signal<BoardSettings>,
-    /// Who's looking, since nobody changes their own role.
-    pub me: Option<Uuid>,
     board: Uuid,
 }
 
@@ -210,14 +208,12 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
     }));
 
     let fetched = use_reloaded(use_reactive!(|id| async move {
-        let settings = api::boards::board_settings(id).await.map_err(|err| error_text(&err))?;
-        let me = api::current_user().await.ok().flatten().map(|user| user.id);
-        Ok::<_, String>((settings, me))
+        api::boards::board_settings(id).await.map_err(|err| error_text(&err))
     }))?;
 
     let body = match loaded(fetched, "load the settings") {
-        Ok((settings, me)) => rsx! {
-            Tabs { key: "{id}", settings, me, board: id, tab: current }
+        Ok(settings) => rsx! {
+            Tabs { key: "{id}", settings, board: id, tab: current }
         },
         Err(shown) => shown,
     };
@@ -250,13 +246,13 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
 
 /// Puts what was loaded where the tabs find it, and shows the one open.
 #[component]
-fn Tabs(settings: BoardSettings, me: Option<Uuid>, board: Uuid, tab: Tab) -> Element {
+fn Tabs(settings: BoardSettings, board: Uuid, tab: Tab) -> Element {
     let shared = use_signal(|| settings.clone());
-    use_context_provider(|| SettingsCtx { settings: shared, me, board });
+    use_context_provider(|| SettingsCtx { settings: shared, board });
     match tab {
         Tab::General => rsx! { general::General {} },
         Tab::Appearance => rsx! { appearance::Appearance {} },
-        Tab::Members => rsx! { members::Members {} },
+        Tab::Members => rsx! { MembersTab {} },
         Tab::Roles => rsx! { roles::Roles {} },
         Tab::Access => rsx! { access::Access {} },
         Tab::Posts => rsx! { posts::Posts {} },
@@ -264,6 +260,17 @@ fn Tabs(settings: BoardSettings, me: Option<Uuid>, board: Uuid, tab: Tab) -> Ele
         Tab::Integrations => rsx! { integrations::Integrations {} },
         Tab::History => rsx! { history::History {} },
         Tab::Danger => rsx! { danger::Danger {} },
+    }
+}
+
+/// The members card, in full, with what it changes reloading the
+/// settings the other tabs show (the roles' member counts).
+#[component]
+fn MembersTab() -> Element {
+    let board = use_board().board.read().clone();
+    let shared = use_settings();
+    rsx! {
+        super::members::Members { key: "{board.id}", board, on_change: move |_| shared.reload() }
     }
 }
 

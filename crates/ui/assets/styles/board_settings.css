@@ -63,15 +63,16 @@
 .bs-chip {
   padding: 2px 8px;
   border-radius: var(--radius-sm);
-  background: var(--layer);
+  background: var(--accent-soft);
   font-size: var(--fs-xs);
-  color: var(--text-2);
+  color: var(--accent);
 }
 .bs-role-editor { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
 .bs-role-editor label:not(.settings-check):not(.settings-default) { font-size: var(--fs-sm); font-weight: 500; }
 .bs-group { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: none; }
-.bs-group legend { margin-bottom: 4px; padding: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.bs-group legend { margin-bottom: 4px; padding: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
 .bs-permission { font-size: var(--fs-sm); }
+.bs-permission input { accent-color: var(--accent); }
 .bs-permission:has(input:disabled) { opacity: 0.6; }
 .bs-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bs-editor-actions .button { margin-top: 0; }
@@ -84,6 +85,8 @@
 .bs-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bs-upload .button { margin-top: 0; }
 .bs-upload-button { cursor: pointer; }
+/* Not .form-hint's margins, which lift it off the buttons' middle. */
+.bs-upload .bs-upload-hint { margin: 0; }
 /* Phones: the button is enough; the server says if a file won't do. */
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .bs-upload-hint { display: none; }

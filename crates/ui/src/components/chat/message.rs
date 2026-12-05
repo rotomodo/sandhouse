@@ -1,13 +1,14 @@
 //! One message and what's done to it: its text (Markdown, its @mentions
 //! marked out), pictures and files, reactions, pins, edits, and its
-//! replies' line. Reactions, as in Slack and Discord: hovering a message
-//! (tapping it, on a touch screen) shows a bar with a few emoji to react
-//! with in one click and a picker for the rest; under the message, each
+//! replies' line. Hovering a message (holding it, on a touch screen) shows
+//! its bar: a smile to react with (the picker), pin, make a work item,
+//! reply, and report, or edit and delete your own. Under the message, each
 //! emoji says how many gave it, and clicking one adds yours or takes it
-//! back. Each change shows at once, and goes back if the server says no.
+//! back. Each change shows at once, and goes back if the
+//! server says no.
 
 use chrono::{FixedOffset, Utc};
-use dioxus::prelude::*;
+use dioxus::{core::Task, prelude::*};
 use uuid::Uuid;
 
 use super::{ChatCtx, REACTION_PICKER, TO_ITEM, day_label};
@@ -19,6 +20,7 @@ use crate::{
         markdown::{Mentionable, to_chat_html},
     },
     error_text,
+    haptics::{self, Haptic},
     shell::use_me,
 };
 use models::{
@@ -29,8 +31,9 @@ use models::{
 /// The most room a picture takes in a message, in pixels: wide, tall.
 const IMAGE_BOX: (f64, f64) = (360.0, 280.0);
 
-/// What a message's bar offers to react with in one click.
-const QUICK_REACTIONS: &[&str] = &["👍", "❤️", "😂"];
+/// How long a finger rests on a message before its bar shows, in
+/// milliseconds: about iOS's own long press.
+const HOLD_MS: u32 = 450;
 
 /// The messages one list shows (the chat's, or a thread's) and what can
 /// be done to them, each change showing at once and put back if the server
@@ -222,16 +225,15 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
 
 /// One message in `list`, with a line above it when it's the first of a
 /// day. The first of a run (`head`) shows who wrote it; the rest are
-/// compact. Its bar (reactions, pinning it, making a work item of it
-/// (`onitem`), replying in a thread, and edit and delete for your own)
-/// shows on hover, or while it's `active` on a touch screen, where tapping
-/// it is `onselect`. In a chat that's still a message request, only your
+/// compact. Its bar (`MessageTools`) shows on hover, or while it's
+/// `active` on a touch screen, where holding it is `onhold`. In a chat that's still a message request, only your
 /// own edit and delete. `onpick` hears that the reaction picker was opened
 /// for it. `new` puts the "New" line above it. With `onthread`, it can be
 /// replied to in a thread, and its replies, if it has any, show under it
 /// (`thread_open` while they're open beside the chat); a thread's own rows
 /// have none. Where others' messages can be reported (`ChatCtx::reportable`),
-/// theirs has Report on its bar, which opens the form under it.
+/// theirs has Report on its bar, which opens the form under it. `fresh`
+/// slides it in: it came in while the chat was open.
 #[component]
 pub(super) fn MessageRow(
     message: ChannelMessage,
@@ -241,11 +243,12 @@ pub(super) fn MessageRow(
     list: MessageList,
     active: bool,
     onpick: EventHandler<Uuid>,
-    onselect: EventHandler<Uuid>,
+    onhold: EventHandler<Uuid>,
     onitem: Option<EventHandler<ChannelMessage>>,
     onthread: Option<EventHandler<Uuid>>,
     #[props(default)] thread_open: bool,
     #[props(default)] new: bool,
+    #[props(default)] fresh: bool,
 ) -> Element {
     let chat = list.chat;
     let can_act = (chat.can_act)();
@@ -263,6 +266,13 @@ pub(super) fn MessageRow(
     let id = message.id;
     let mut editing_signal = list.editing;
     let onitem = onitem.filter(|_| !message.deleted);
+    // A finger down on it: its bar shows if it stays a while, unmoved.
+    let mut holding = use_signal(|| None::<Task>);
+    let mut let_go = move || {
+        if let Some(task) = holding.take() {
+            task.cancel();
+        }
+    };
 
     // Its people's usernames, for its mentions; one of yours lights it up.
     let names = chat.usernames();
@@ -274,9 +284,16 @@ pub(super) fn MessageRow(
     let mut class = String::from("ch-msg");
     let pinned = message.pinned_at.is_some();
     let pinned_by = message.pinned_by.and_then(|by| if by == me { Some("you".to_owned()) } else { chat.name_of(by) });
-    for (on, name) in
-        [(head, " ch-msg-head"), (active, " ch-msg-on"), (mentions_me, " ch-msg-me"), (pinned, " ch-msg-pinned")]
-    {
+    // Yours rises from the box; someone else's comes in from the side.
+    let sent = fresh && author.id == me;
+    for (on, name) in [
+        (head, " ch-msg-head"),
+        (active, " ch-msg-on"),
+        (mentions_me, " ch-msg-me"),
+        (pinned, " ch-msg-pinned"),
+        (sent, " ch-msg-sent"),
+        (fresh && !sent, " ch-msg-arrived"),
+    ] {
         if on {
             class.push_str(name);
         }
@@ -343,10 +360,36 @@ pub(super) fn MessageRow(
             class,
             // Rows in the chat (not a thread's) can be jumped to.
             id: if onthread.is_some() { format!("ch-msg-{id}") },
-            // Not on to the chat's own click, which closes the bar.
+            // A tap elsewhere closes the bar (the chat's own click); one on
+            // the message whose bar is showing, on its bar say, doesn't.
             onclick: move |evt| {
-                evt.stop_propagation();
-                onselect.call(id);
+                if active {
+                    evt.stop_propagation();
+                }
+            },
+            onpointerdown: move |evt| {
+                if evt.pointer_type() != "touch" {
+                    return;
+                }
+                let_go();
+                holding.set(Some(spawn(async move {
+                    crate::sleep(HOLD_MS).await;
+                    holding.set(None);
+                    haptics::play(Haptic::Medium);
+                    onhold.call(id);
+                })));
+            },
+            onpointerup: move |_| let_go(),
+            // The finger moved off to scroll: the browser took it.
+            onpointercancel: move |_| let_go(),
+            // A long press's own menu (Android's) while one is being held:
+            // the bar instead. A right click keeps the browser's.
+            oncontextmenu: move |evt| {
+                if holding.peek().is_some() {
+                    evt.prevent_default();
+                    let_go();
+                    onhold.call(id);
+                }
             },
             if head && message.from_app {
                 // An app (a webhook) has no profile to go to.
@@ -388,10 +431,10 @@ pub(super) fn AppBadge() -> Element {
     rsx! { span { class: "ch-app-badge", title: "Posted by an app through a webhook", "App" } }
 }
 
-/// A message's bar: reactions, pinning it, making a work item of it,
-/// replying in a thread, reporting it (opening `reporting`'s form), and
-/// edit and delete for your own. Nothing, when none of those are open to
-/// you.
+/// A message's bar: the reaction picker, pinning it, making a work item
+/// of it, replying in a thread, reporting it (opening `reporting`'s form),
+/// and edit and delete for your own. Nothing, when none of those are open
+/// to you.
 #[component]
 fn MessageTools(
     message: ChannelMessage,
@@ -428,21 +471,6 @@ fn MessageTools(
         if (can_act && (!message.deleted || onthread.is_some())) || mine || reportable {
             div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
                 if can_act && !message.deleted {
-                    for emoji in QUICK_REACTIONS {
-                        button {
-                            key: "{emoji}",
-                            class: "ch-tool ch-tool-emoji",
-                            r#type: "button",
-                            title: "React with {emoji}",
-                            "aria-label": "React with {emoji}",
-                            "aria-pressed": reacted(&message, emoji, me),
-                            onclick: {
-                                let on = !reacted(&message, emoji, me);
-                                move |_| list.react(id, (*emoji).to_owned(), on)
-                            },
-                            "{emoji}"
-                        }
-                    }
                     IconButton {
                         class: "ch-tool",
                         label: "Add a reaction",
@@ -451,8 +479,6 @@ fn MessageTools(
                         "popovertarget": REACTION_PICKER,
                         onclick: move |_| onpick.call(id),
                     }
-                }
-                if can_act && !message.deleted {
                     IconButton {
                         class: "ch-tool",
                         label: if pinned { "Unpin message" } else { "Pin message" },

@@ -15,6 +15,8 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::Pools;
 
+mod wiki_links;
+
 /// A data move, by the version of the SQL migration that made room for it.
 pub struct DataMigration {
     pub version: i64,
@@ -22,19 +24,26 @@ pub struct DataMigration {
 }
 
 /// Every data move, oldest first. Each is a module here, with a `needed`
-/// and a `run` that the two functions below call by version. The last
-/// ones (spaces' content into documents) went with the tables they read
+/// and a `run` that the two functions below call by version. The ones
+/// before (spaces' content into documents) went with the tables they read
 /// (`migrations/20261211000001_drop_old_document_tables.sql`).
-pub const ALL: &[DataMigration] = &[];
+pub const ALL: &[DataMigration] =
+    &[DataMigration { version: 20261222000001, description: "what each page links to, for \"Linked from\"" }];
 
 /// Whether a move has anything to do.
-async fn needed(_migration: &DataMigration, _db: &mut sqlx::PgConnection) -> sqlx::Result<bool> {
-    Ok(false)
+async fn needed(migration: &DataMigration, db: &mut sqlx::PgConnection) -> sqlx::Result<bool> {
+    match migration.version {
+        20261222000001 => wiki_links::needed(db).await,
+        _ => Ok(false),
+    }
 }
 
 /// What a move did, in a line, for the log.
-async fn apply(migration: &DataMigration, _tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<String> {
-    anyhow::bail!("no data migration {}", migration.version)
+async fn apply(migration: &DataMigration, tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<String> {
+    match migration.version {
+        20261222000001 => wiki_links::run(tx).await,
+        version => anyhow::bail!("no data migration {version}"),
+    }
 }
 
 /// Postgres's advisory lock key for running them, so two at once wait.

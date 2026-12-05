@@ -189,7 +189,7 @@ fn MeetingsOff(id: Uuid) -> Element {
     rsx! {
         div { class: "mt-off", role: "status",
             Icon { paths: icon::CALENDAR, size: 16 }
-            span { class: "mt-off-text", "Meetings are off for this board, so they aren't in the side panel or on the overview." }
+            span { class: "mt-off-text", "Meetings are off for this board." }
             if ctx.can(Permission::Customize) {
                 Link { class: "button button-ghost button-small", to: Route::BoardSettingsPage { id, tab: "general".into() },
                     "Turn them on"

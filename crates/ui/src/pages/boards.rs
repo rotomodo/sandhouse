@@ -32,8 +32,7 @@ pub fn Boards() -> Element {
             div { class: "card boards-empty",
                 h2 { "Start a board" }
                 p {
-                    "A board is a place to collaborate: take notes, assign tasks, and more. You can start one "
-                    "without an account, and sign in later to sync across devices."
+                    "No account needed: sign in later to sync across devices."
                 }
                 div { class: "boards-empty-actions",
                     NewBoardLink { class: "button button-primary", "Start a board" }

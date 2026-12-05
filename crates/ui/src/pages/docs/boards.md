@@ -19,15 +19,22 @@ Under **Settings → Access**:
 - **People ask to join**: someone whose role lets people in says yes or no.
 - **Invite only**: only people a member invites can join.
 
-A private board is always invite only. People who ask to join show on the overview under **Asking to join**, with **Let in** and **Decline**. They aren't told if they're declined.
+A private board is always invite only. People who ask to join show in the members card under **Asking to join**, with **Let in** and **Decline**. They aren't told if they're declined.
 
-To invite someone, use **Invite to a board** on their profile, or in their **⋯** menu on Discover's **People**. On a public board, **Share** on its overview sends its link (with your phone's or computer's own share menu, or by copying it), so people can join or ask from there. Private boards have no link to share: only people you invite can join.
+To invite people, press **Invite** on the members card. From there you can:
 
-Under **Settings → Members**, **People who join** sets the role newcomers **Start as**. Each member can be given another role there, or removed. See [[Roles and permissions]].
+- invite your friends on SandHouse (they find it in their inbox),
+- **Copy invite link**: anyone with it can join, whatever the board's join setting, for 7 days. Each copy is a new link.
+- email an invite: its link works once, for 7 days, whether or not they have an account yet,
+- **Post on Discover** (public boards only).
+
+You can also use **Invite to a board** on someone's profile, or in their **⋯** menu on Discover's **People**. On a public board, **Share** on its overview sends the board's own link, so people can join or ask from there.
+
+If your role lets you manage members, **Manage members** on the overview opens **Settings → Members**: each member gets a role menu and **Remove**, and **People who join** sets the role newcomers **Start as**. Everyone else gets **See all members**, the full list. See [[Roles and permissions]].
 
 ## The overview
 
-The board's front page shows who started it, a **Chat** card, and a card for each project space, plus **New project space**. Its members are listed with their roles on the right, by role or by **Recent**; on a phone or a narrow window, the owner and admins show under the cards, and **Manage members** (or **All members**) opens the full list. Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
+The board's front page shows who started it, a **Chat** card, and a card for each project space, plus **New project space**. The first few members are listed on the right (under the cards on a phone or narrow window), with anyone asking to join and **Invite**; **See all members** opens the full list, sorted by role or by **Recent** (**Manage members** opens it in **Settings → Members**). Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
 
 ## Channels
 

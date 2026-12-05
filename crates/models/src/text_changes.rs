@@ -57,6 +57,31 @@ fn to_bytes(text: &str, units: impl IntoIterator<Item = usize>) -> Option<Vec<us
     Some(out)
 }
 
+/// UTF-16 position `unit` in `text` as a count of characters (Unicode
+/// scalar values, as Loro counts a text's positions); `None` if it's past
+/// the end or inside a character.
+pub fn unit_to_char(text: &str, unit: usize) -> Option<usize> {
+    let mut units = 0;
+    for (count, c) in text.chars().enumerate() {
+        if units >= unit {
+            return (units == unit).then_some(count);
+        }
+        units += c.len_utf16();
+    }
+    (units == unit).then(|| text.chars().count())
+}
+
+/// Character position `at` in `text` (`unit_to_char`'s count) in UTF-16
+/// units; `None` if it's past the end.
+pub fn char_to_unit(text: &str, at: usize) -> Option<usize> {
+    let mut chars = text.chars();
+    let mut units = 0;
+    for _ in 0..at {
+        units += chars.next()?.len_utf16();
+    }
+    Some(units)
+}
+
 /// `changes`' ranges in `text`, in bytes, if they fit.
 fn byte_ranges(text: &str, changes: &[Change]) -> Result<Vec<Range<usize>>, BadChange> {
     let mut last = 0;
@@ -186,6 +211,22 @@ mod tests {
         let mut text = "é🌊 sea\n".to_owned();
         apply(&mut text, &[change(0, 1, "e"), change(3, 4, "_"), change(7, 7, "s")]).unwrap();
         assert_eq!(text, "e🌊_seas\n");
+    }
+
+    #[test]
+    fn positions_cross_between_units_and_characters() {
+        // "🌊" is one character, two units.
+        let text = "a🌊b";
+        assert_eq!(unit_to_char(text, 0), Some(0));
+        assert_eq!(unit_to_char(text, 1), Some(1));
+        assert_eq!(unit_to_char(text, 2), None);
+        assert_eq!(unit_to_char(text, 3), Some(2));
+        assert_eq!(unit_to_char(text, 4), Some(3));
+        assert_eq!(unit_to_char(text, 5), None);
+        for (at, unit) in [(0, 0), (1, 1), (2, 3), (3, 4)] {
+            assert_eq!(char_to_unit(text, at), Some(unit));
+        }
+        assert_eq!(char_to_unit(text, 4), None);
     }
 
     #[test]

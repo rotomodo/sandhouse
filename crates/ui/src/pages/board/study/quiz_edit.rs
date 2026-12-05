@@ -21,7 +21,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        EmptyState, ErrorLine,
+        EmptyState, ErrorLine, SaveButton,
         download::sentence,
         icon::{self, Icon},
         use_mutation,
@@ -198,9 +198,7 @@ fn QuizEditor(
                         if count == 1 { "1 question" } else { "{count} questions" }
                     }
                     button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
-                    button { class: "button button-primary button-small", r#type: "submit",
-                        if existing.is_some() { "Save changes" } else { "Save quiz" }
-                    }
+                    SaveButton { busy: saving.busy(), small: true, label: if existing.is_some() { "Save changes" } else { "Save quiz" } }
                 }
             }
         }

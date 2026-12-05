@@ -2,9 +2,25 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{board::BoardSummary, post::Post, user::PublicUser};
+use super::{board::BoardSummary, post::Post, slug::slug_enum, user::PublicUser};
 
-/// The first page of Discover, signed in and unfiltered (see
+slug_enum! {
+    /// How Discover orders posts when nothing's searched for (a search is
+    /// best match first). In its URL as `sort=`, but for `New`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum PostSort {
+        #[default]
+        New = "new" { label: "New" },
+        /// Liked and answered lately (`api::posts::hot_posts`).
+        Hot = "hot" { label: "Hot" },
+        /// Near what you're into (`api::posts::recommended_posts`); the
+        /// newest, signed out.
+        Recommended = "recommended" { label: "Recommended" },
+    }
+}
+
+/// The first page of Discover sorted `Recommended` (see
 /// `api::posts::recommended_posts`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RecommendedPosts {

@@ -7,9 +7,10 @@
 //! The top bar's `SideLinks`, just before Messages, are the way between
 //! them at every width: a compass to Discover anywhere but Discover, and
 //! your boards anywhere but your boards, so a page in neither (a blog post,
-//! your account) has both. Visitors who aren't signed in get none on pages
-//! for reading (`Route::is_simple`): there it's just the page and its
-//! simple top bar.
+//! your account) has both. Visitors who aren't signed in and have no boards
+//! on this device get Create board instead of the boards icon. They get
+//! neither on pages for reading (`Route::is_simple`): there it's just the
+//! page and its simple top bar.
 //!
 //! Wide screens add a narrow `Rail` down the left, for the signed in, in
 //! either half and nowhere else: a tile per board, the same in both (what
@@ -19,8 +20,9 @@
 //! boards on phones.
 //!
 //! `/` picks between them (see the app's `site::home`): where you were last
-//! in your last board if you're on any, Discover if not. The boards icon
-//! goes there too.
+//! in your last board if you're on any, Discover if not. That counts a
+//! guest's boards, so someone who started one signed out comes back to it.
+//! The boards icon goes there too.
 //!
 //! The boards you're on are loaded once here and shared (`MyBoardsState`),
 //! for the rail, the board page's switcher and the boards list. So is who's
@@ -415,7 +417,8 @@ fn Notifications(me: Uuid) -> Element {
 /// (`components::TopBar`, `BoardBar`): the compass to Discover anywhere but
 /// Discover, your boards anywhere but your boards. The boards icon's dot:
 /// someone's asking to join one of them (the rail and the board switcher
-/// say which).
+/// say which). Signed out with no boards on this device, Create board in
+/// the boards icon's place, everywhere.
 #[component]
 pub(crate) fn SideLinks() -> Element {
     let state = use_my_boards();
@@ -424,13 +427,22 @@ pub(crate) fn SideLinks() -> Element {
     let pending = state.boards.read().as_ref().map_or(0, MyBoards::pending_count);
     let boards_label =
         if pending > 0 { format!("Your boards, {pending} asking to join") } else { "Your boards".into() };
+    // Signed out with no boards on this device: nothing to switch to yet,
+    // so a way to make one (kept as a guest's, `components::GuestNote`).
+    let nothing_yet =
+        use_me().is_none() && state.boards.read().as_ref().is_none_or(|mine| mine.boards.is_empty());
     rsx! {
         if side != Side::Discover {
             Link { class: "nav-icon side-link", to: Route::discover(), title: "Discover", "aria-label": "Discover",
                 Icon { paths: icon::COMPASS }
             }
         }
-        if side != Side::Boards {
+        if nothing_yet {
+            NewBoardLink { class: "button button-ghost side-new", title: "Create board",
+                Icon { paths: icon::PLUS, size: 16 }
+                span { class: "side-new-label", "Create board" }
+            }
+        } else if side != Side::Boards {
             Link { class: "nav-icon side-link", to: state.target(), title: "Your boards", "aria-label": boards_label,
                 Icon { paths: icon::BOARDS }
                 if pending > 0 {

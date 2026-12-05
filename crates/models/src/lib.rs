@@ -1,6 +1,8 @@
 //! Types that cross the wire between the server and the browser. Everything
 //! here compiles to wasm, so no sqlx, tokio or axum.
 pub mod account;
+// The admin page is the web app's only (see `ui::pages`).
+#[cfg(not(feature = "native"))]
 pub mod admin;
 pub mod app;
 pub mod app_version;
@@ -22,6 +24,7 @@ pub mod gateway;
 pub mod health;
 pub mod history;
 pub mod inbox;
+pub mod invite;
 pub mod matching;
 pub mod math;
 pub mod item;
@@ -39,6 +42,7 @@ pub mod person;
 pub mod post;
 pub mod push;
 pub mod safety;
+pub mod sketch;
 pub mod slides;
 pub mod slug;
 pub mod space;

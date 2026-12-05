@@ -1,18 +1,20 @@
 //! The gateway's server side: the triggers that announce changes (the
-//! `change_notices` migration), the bus that carries them between servers
-//! (`bus`), and who may hear about what (`gateway::allowed`).
+//! `change_notices` migration), the bus that carries them and carets between
+//! servers (`bus`), and who may hear about what (`gateway::allowed`).
 
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use backend::{
     bus::{self, Bus, Notice},
+    carets::CaretNotice,
     db::{boards, channels, diagrams, direct, pages, space_docs::WriteOpts, spaces, work_items},
     gateway, presence,
 };
 use models::{
     channel::ChannelKind,
+    collab::Bytes,
     diagram::{DiagramDoc, Shape, ShapeKind},
-    gateway::{MAX_TOPICS, Topic},
+    gateway::{Caret, MAX_TOPICS, Topic},
     space::SpaceKind,
     work_item::{WorkItemInput, WorkItemState},
 };
@@ -194,10 +196,30 @@ async fn the_bus_passes_notices_from_postgres_to_this_servers_connections(pool: 
         match tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap() {
             Notice::Changed(topic) => heard.insert(topic),
             Notice::Resync => panic!("no reason to resync"),
-            Notice::Edit { .. } | Notice::Missed { .. } => panic!("no document is open"),
+            Notice::Edit { .. } | Notice::Missed { .. } | Notice::Caret(_) => panic!("no document is open"),
         };
     }
     assert_eq!(heard, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));
+}
+
+#[sqlx::test]
+async fn carets_reach_only_the_servers_with_their_document_open(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let bus = Bus::start(pool.clone());
+    let mut notices = bus.subscribe();
+    let first = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap();
+    assert_eq!(first, Notice::Resync);
+
+    let (open, closed) = (Uuid::new_v4(), Uuid::new_v4());
+    bus.open_doc(open);
+    let caret = Caret { anchor: Bytes(vec![1, 2]), head: Bytes(vec![3]) };
+    for doc in [closed, open] {
+        let notice = CaretNotice { doc, user: maya.id, caret: Some(caret.clone()) };
+        backend::db::carets::announce(&pool, &serde_json::to_string(&notice).unwrap()).await.unwrap();
+    }
+    // In order: the one for the document nobody here has open never came.
+    let heard = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap();
+    assert_eq!(heard, Notice::Caret(Arc::new(CaretNotice { doc: open, user: maya.id, caret: Some(caret) })));
 }
 
 #[sqlx::test]

@@ -5,8 +5,8 @@
 // KaTeX, whose fonts go in markdown/katex/).
 // Run with `npm ci && npm run build` from this folder.
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +35,7 @@ await build({ ...common, entryPoints: [join(here, "src/latex/pdf.js")], outfile:
 await build({ ...common, entryPoints: [join(here, "src/voice/engine.js")], outfile: join(here, "../assets/voice/engine.js") });
 // Split, so a page only fetches the languages (and the diagram drawer) it
 // has; the two entries share CodeMirror's packages and code.js.
-await build({
+const markdown = await build({
   ...common,
   entryPoints: [join(here, "src/markdown/editor.js"), join(here, "src/markdown/reader.js")],
   outdir: md,
@@ -43,7 +43,32 @@ await build({
   chunkNames: "chunks/[name]-[hash]",
   // KaTeX's CSS, which math.js puts in the page itself.
   loader: { ".css": "text" },
+  // Its paths, below, relative to this folder wherever it's run from.
+  metafile: true,
+  absWorkingDir: here,
 });
+// What a page that shows the editor has the browser fetch from the start
+// (markdown/preload.txt, one path a line; `ui::components::markdown`): the
+// editor, what it imports, and what it needs before it draws (KaTeX's
+// chunk, its Rust). Not Mermaid or the code languages, which only some
+// pages have.
+{
+  const outputs = markdown.metafile.outputs;
+  const rel = (path) => relative(md, join(here, path)).split(sep).join("/");
+  const wanted = new Set();
+  const add = (out) => {
+    if (wanted.has(out)) return;
+    wanted.add(out);
+    for (const dep of outputs[out].imports) if (dep.kind === "import-statement") add(dep.path);
+  };
+  const byEntry = (entry) => Object.keys(outputs).find((out) => outputs[out].entryPoint === entry);
+  add(byEntry("src/markdown/editor.js"));
+  add(byEntry("src/markdown/reader.js"));
+  add(byEntry("src/markdown/math.js"));
+  const lines = [...wanted].map(rel).sort();
+  lines.push("core/ant_editor_core.js", "core/ant_editor_core_bg.wasm");
+  writeFileSync(join(md, "preload.txt"), lines.join("\n") + "\n");
+}
 // KaTeX's fonts, where math.js points its CSS: the woff2s only.
 const katex = join(here, "node_modules/katex");
 mkdirSync(join(md, "katex"));

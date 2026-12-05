@@ -18,14 +18,13 @@ use super::{
     PageView, PaneHeader, new_page,
     page::SpaceCrumb,
     page_trail::{PageTrail, ancestors, edited_byline},
-    refresh::use_refreshed,
     space::SpaceIcon,
     space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
-    cache::{Key, use_cached},
+    cache::{Key, use_cached, use_refreshed},
     components::{
         ErrorLine, LoadError, Loading, NotHere, PdfButton, PublicButton, Redirect, board_page_pdf,
         icon::{self, Icon},
@@ -92,16 +91,9 @@ fn EmptyWiki(space: Space) -> Element {
             div { class: "wk-empty",
                 span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
                 h2 { "No pages yet" }
-                p {
-                    "Wikis support large groups of pages that nest and link to each other by title: write [[Page title]], or [[Page title|other words]]. "
-                    "Wikis can be made public."
-                }
-                p {
-                    if space.is_public {
-                        "This wiki is public: anyone with its link can read it."
-                    } else {
-                        "Only the board can read it, unless it's made public from the wiki's settings (⋯)."
-                    }
+                p { "Link pages by title: [[Page title]], or [[Page title|other words]]." }
+                if space.is_public {
+                    p { "This wiki is public: anyone with its link can read it." }
                 }
                 if can_edit {
                     button { class: "button button-primary button-small", r#type: "button", onclick: start,
@@ -157,9 +149,7 @@ fn WikiPageReader(id: Uuid, page: Uuid) -> Element {
         Some(Err((true, _))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Wiki" } }
             div { class: "bw-scroll",
-                NotHere { icon: icon::WIKI, noun: "page", back: Route::BoardPage { id },
-                    hint: "It may have been deleted for good, along with the page or space it was in.",
-                }
+                NotHere { icon: icon::WIKI, noun: "page", back: Route::BoardPage { id } }
             }
         },
         Some(Err((false, err))) => rsx! {

@@ -72,13 +72,52 @@ button.dg-title:hover { background: var(--layer-hover); }
   box-sizing: border-box;
   text-align: center;
   line-height: 1.3;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   overflow: hidden;
 }
 .dg-text-top { align-items: flex-start; justify-content: flex-start; text-align: left; padding: 10px; }
 .dg-edge-label-box { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
-.dg-edge-label-box span { max-width: 100%; padding: 1px 4px; border-radius: 3px; background: var(--layer); font-size: 12px; line-height: 1.3; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dg-edge-label-text { max-width: 100%; padding: 1px 4px; border-radius: 3px; background: var(--layer); font-size: 12px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+/* Text in a shape or on an arrow: Markdown (canvas.rs RichText), as tight
+   as the box it's in. Sized in em, so it follows the shape's text size. */
+.dg-md { max-width: 100%; max-height: 100%; white-space: normal; }
+.dg-md > :first-child { margin-top: 0; }
+.dg-md > :last-child { margin-bottom: 0; }
+.dg-md :is(p, ul, ol, pre, blockquote, table) { margin: 0 0 0.4em; }
+.dg-md :is(h1, h2, h3, h4, h5, h6) { margin: 0 0 0.25em; font-weight: 600; line-height: 1.2; }
+.dg-md h1 { font-size: 1.5em; }
+.dg-md h2 { font-size: 1.3em; }
+.dg-md h3 { font-size: 1.15em; }
+.dg-md :is(h4, h5, h6) { font-size: 1em; }
+/* Lists and code read better from the left, even in a centred box. */
+.dg-md :is(ul, ol, pre, table) { text-align: left; }
+.dg-md :is(ul, ol) { padding-left: 1.3em; }
+.dg-md li > :is(p, ul, ol) { margin: 0; }
+.dg-md li:has(> input[type="checkbox"]) { list-style: none; }
+.dg-md li > input[type="checkbox"] { margin: 0 0.3em 0 -1.2em; vertical-align: -0.1em; accent-color: var(--accent); }
+.dg-md code { padding: 0 0.25em; border-radius: 3px; background: color-mix(in srgb, currentColor 10%, transparent); font: 0.88em/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+.dg-md math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", math; font-size: 1.15em; }
+.dg-md mtext { font-family: inherit; }
+.dg-md pre { padding: 0.4em 0.5em; border-radius: 4px; background: color-mix(in srgb, currentColor 8%, transparent); white-space: pre-wrap; }
+.dg-md pre code { padding: 0; background: none; }
+.dg-md blockquote { padding-left: 0.6em; border-left: 2px solid color-mix(in srgb, currentColor 35%, transparent); text-align: left; }
+.dg-md hr { margin: 0.4em 0; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+.dg-md table { border-collapse: collapse; }
+.dg-md :is(th, td) { padding: 0.15em 0.4em; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+.dg-md a { color: inherit; text-decoration: underline; }
+.dg-md img { max-width: 100%; height: auto; }
+.dg-md .md-math-block { display: block; margin: 0.2em 0; text-align: center; }
+.dg-md .md-math-block .katex-display { margin: 0; }
+/* WebKit draws KaTeX's positioned insides in the wrong place inside an
+   SVG's HTML (the canvas's pan and zoom aren't applied to them), so there
+   the MathML KaTeX keeps beside them shows instead (components::markdown
+   marks WebKit). Over KaTeX's own `.katex-display > .katex > .katex-html`.
+   Exports lift the mark while they measure (diagram/mod.rs EXPORT_JS):
+   it's only the drawing that's wrong, not where things are. */
+[data-webkit] .dg-md .katex > .katex-html { display: none; }
+[data-webkit] .dg-md :is(.katex, .katex-display) { position: static; }
+/* No box of its own: shown in place, as a box, it still isn't drawn. */
+[data-webkit] .dg-md .katex-mathml { display: contents; position: static; }
 
 .dg-selection { fill: none; stroke: var(--accent); pointer-events: none; }
 .dg-handle { fill: var(--surface); stroke: var(--accent); }
@@ -93,6 +132,7 @@ button.dg-title:hover { background: var(--layer-hover); }
    sits further in, a container's in its title bar. */
 .dg-text-roomy { padding: 10px; }
 .dg-text-header { padding: 0 10px; white-space: nowrap; text-overflow: ellipsis; }
+.dg-text-header .dg-md, .dg-text-header .dg-md > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dg-selection-locked { stroke: var(--muted); }
 .dg-group-box { fill: none; stroke: var(--accent); opacity: 0.6; pointer-events: none; }
 .dg-midpoint { fill: var(--surface); opacity: 0.8; }
@@ -108,25 +148,38 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-mark circle { fill: var(--surface); stroke: var(--border-strong); }
 .dg-mark text { fill: var(--text-2); }
 
+/* The box being written in (view.rs TextBox): the Markdown editor, at the
+   shape's text size (--le-size) and alignment, scrolling once it's full. */
 .dg-text-input {
   position: absolute;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   min-width: 60px;
   min-height: 28px;
   padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 2px solid var(--accent);
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   color: var(--text);
-  font-family: inherit;
   line-height: 1.3;
-  text-align: center;
-  resize: none;
-  outline: none;
+  cursor: text;
   user-select: text;
   -webkit-user-select: text;
 }
+.dg-text-input .le { width: 100%; }
+.dg-text-input .le-code .cm-editor { line-height: 1.3; }
+.dg-text-input .le-code .cm-scroller { line-height: inherit; }
+.dg-text-input .le-code .cm-content { min-height: 0; padding: 0; }
+.dg-text-input .le-code .cm-line { text-align: inherit; }
+.dg-text-input .le-code :is(.cm-md-hang, .cm-md-codeblock, .cm-md-quote, .cm-md-table) { text-align: left; }
+.dg-text-input .le-code .cm-md-h1 { font-size: 1.5em; padding: 0; }
+.dg-text-input .le-code .cm-md-h2 { font-size: 1.3em; padding: 0; }
+.dg-text-input .le-code .cm-md-h3 { font-size: 1.15em; padding: 0; }
+.dg-text-input .le-code :is(.cm-md-h4, .cm-md-h5, .cm-md-h6) { font-size: 1em; padding: 0; }
 
 .dg-hint {
   position: absolute;
@@ -253,27 +306,6 @@ button.dg-title:hover { background: var(--layer-hover); }
 }
 .dg-editor:has(.dg-minimap) .dg-panel { max-height: calc(100% - 200px); }
 
-/* Nothing drawn on screen: the way back, in the middle. */
-.dg-back {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 3;
-  transform: translate(-50%, -50%);
-  padding: 8px 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  box-shadow: var(--shadow-raised);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-.dg-back:hover { border-color: var(--accent); color: var(--accent); }
-.dg-back:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
-
 /* Over the canvas, in screen pixels (editor/overlays.rs). */
 .dg-menu, .dg-flyout, .dg-sheet, .dg-notice {
   position: absolute;
@@ -320,6 +352,9 @@ button.dg-title:hover { background: var(--layer-hover); }
 
 /* Beside the toolbar: more shapes, bringing a drawing in, a link. */
 .dg-flyout { top: 12px; left: 64px; width: 260px; max-height: calc(100% - 24px); overflow: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+/* The icons' page, and the arrows that turn it (overlays.rs ShapesFlyout). */
+.dg-icons-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 4px; }
+.dg-icons-head .dg-panel-label { margin: 0; }
 .dg-flyout-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
 .dg-flyout-grid .dg-tool { width: 100%; }
 .dg-flyout-upload { align-self: flex-start; margin-top: 4px; cursor: pointer; }
@@ -369,7 +404,8 @@ button.dg-title:hover { background: var(--layer-hover); }
 /* Others' pointers, with their names. */
 .dg-pointer { position: absolute; z-index: 2; pointer-events: none; transition: left var(--dur) linear, top var(--dur) linear; }
 .dg-pointer svg { display: block; }
-.dg-pointer span { position: absolute; left: 14px; top: 14px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--who); color: white; font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; }
+/* Its card (presence.css) while the mouse is over it (`pointer_under`). */
+.dg-pointer .presence-card { position: absolute; left: 14px; top: 14px; }
 
 .dg-notice { left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: var(--fs-sm); }
 

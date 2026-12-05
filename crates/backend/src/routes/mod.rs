@@ -1,6 +1,7 @@
 //! Plain axum routes, for the endpoints that aren't server functions: the
 //! container healthcheck (needs a real 503) and `/isalive` (every
-//! service's health, `isalive`), the sign-in redirects and forms,
+//! service's health, `isalive`), the sign-in redirects and forms (and
+//! signing in from an invite, `invites`),
 //! avatar uploads, serving uploaded files (`uploads`: post, board and card
 //! pictures, files sent in channels; avatars are `account`'s) and link
 //! icons, and the MCP endpoint (`backend::mcp`) and OAuth for its clients (`backend::oauth`), the logo mail apps show next to our
@@ -23,6 +24,7 @@ pub mod account;
 pub mod apple;
 pub mod auth;
 pub mod health;
+pub mod invites;
 pub mod isalive;
 pub mod latex;
 pub mod link_icons;
@@ -37,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/bimi.svg", get(bimi_logo))
         .nest("/api/auth", auth::router())
         .merge(account::router())
+        .merge(invites::router())
         .merge(uploads::router())
         .merge(link_icons::router())
         .merge(pdf::router())

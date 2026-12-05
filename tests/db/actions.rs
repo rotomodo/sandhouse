@@ -428,3 +428,49 @@ async fn every_boards_reach_is_read_at_once_and_answered_as_a_call_would_be(pool
     let access = actor.reach(on).await.unwrap();
     assert!(actor.may_change(&access).unwrap_err().message().contains("verify your email"));
 }
+
+#[sqlx::test]
+async fn what_only_you_have_worked_on_you_may_trash_without_delete(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let ines = user(&pool, "ines").await;
+    // Collaborators: they add and change things, but don't delete them.
+    let board = board_with(&pool, maya.id, &[jonah.id, ines.id]).await;
+    let space = notes(&pool, board).await;
+    let jonah_app = Actor::app(&state, &signed_in(jonah.clone()));
+    let ines_app = Actor::app(&state, &signed_in(ines.clone()));
+    let only_mine = "your role here can only delete what nobody else has changed";
+
+    // A page made by mistake: its maker clears it away, and can bring it
+    // back or delete it for good.
+    let oops = crate::new_page(&jonah_app, board, space, None, "", "").await.unwrap();
+    actions::space_docs::trash(&jonah_app, board, oops).await.unwrap();
+    actions::space_docs::restore(&jonah_app, board, oops).await.unwrap();
+    actions::space_docs::trash(&jonah_app, board, oops).await.unwrap();
+    actions::space_docs::delete(&jonah_app, board, oops).await.unwrap();
+
+    // Not someone else's, and not his once someone else has changed it.
+    let page = crate::new_page(&jonah_app, board, space, None, "Level ideas", "Ice world.").await.unwrap();
+    assert!(forbidden(actions::space_docs::trash(&ines_app, board, page).await).starts_with(only_mine));
+    let read = actions::space_docs::read(&ines_app, board, page).await.unwrap();
+    let mut file = read.value.clone();
+    file["body"] = "Ice world, and a lava one.".into();
+    actions::space_docs::write(&ines_app, board, page, Some(&read.version), file).await.unwrap();
+    assert!(forbidden(actions::space_docs::trash(&jonah_app, board, page).await).starts_with(only_mine));
+
+    // Nor his page with hers under it, which would go too.
+    let parent = crate::new_page(&jonah_app, board, space, None, "Worlds", "").await.unwrap();
+    crate::new_page(&ines_app, board, space, Some(parent), "Lava", "").await.unwrap();
+    assert!(forbidden(actions::space_docs::trash(&jonah_app, board, parent).await).starts_with(only_mine));
+
+    // The rest is as the role says: the owner trashes anything.
+    let maya_app = Actor::app(&state, &signed_in(maya.clone()));
+    actions::space_docs::trash(&maya_app, board, page).await.unwrap();
+
+    // Who can't add documents is told they can't delete them.
+    boards::set_role(&pool, board, ines.id, RoleRef::Builtin(Role::Viewer)).await.unwrap();
+    let ines_app = Actor::app(&state, &signed_in(ines.clone()));
+    let hers = crate::new_page(&maya_app, board, space, None, "Owner's", "").await.unwrap();
+    assert_eq!(forbidden(actions::space_docs::trash(&ines_app, board, hers).await), Permission::Delete.refusal());
+}

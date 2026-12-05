@@ -152,12 +152,12 @@ slug_enum! {
         #[default]
         Public = "public" {
             label: "Public",
-            description: "Anyone can see the board's name, description and members, and you can post about it on Discover. What's inside stays for members.",
+            description: "The board overview page can be posted on discover and indexed by search engines.",
         },
         /// Only its members and people invited onto it.
         Private = "private" {
             label: "Private",
-            description: "Only members and people you invite know it's there. Nobody can ask to join, and it can't be posted about.",
+            description: "Only members and invitees can see the board overview.",
         },
     }
 }
@@ -171,18 +171,18 @@ slug_enum! {
         /// Anyone signed in joins at once, in the default role.
         Open = "open" {
             label: "Anyone can join",
-            description: "Whoever wants to join is in straight away, in the role people who join start with.",
+            description: "Users who see the board overview can join with the default role.",
         },
         /// They ask, and someone who lets people in answers.
         #[default]
         Request = "request" {
             label: "People ask to join",
-            description: "People ask, and someone whose role lets people in says yes or no.",
+            description: "Board members with elevated permissions can accept or deny requests.",
         },
         /// Only people invited.
         Invite = "invite" {
             label: "Invite only",
-            description: "Only people a member with that permission invites can join.",
+            description: "Board members with elevated permissions can invite members.",
         },
     }
 }

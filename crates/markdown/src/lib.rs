@@ -37,13 +37,19 @@
 //! A picture in a message is a link to it: chat never loads one from
 //! another site.
 //!
+//! Pages shown through the editor are sent by the server as the editor
+//! draws them (`editor_html`), so nothing moves when it takes over.
+//!
 //! Code blocks come out as `<pre><code class="language-…">`; in the
 //! browser, `ui::components::markdown::start_markdown` then highlights
 //! them and draws Mermaid diagrams (`crates/ui/js/src/markdown/reader.js`).
 
+mod editor;
 #[cfg(feature = "mathml")]
 pub mod math;
 pub mod table;
+
+pub use editor::editor_html;
 
 use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html as cmark_html};
 
@@ -135,6 +141,20 @@ pub fn to_chat_html(source: &str, people: Mentionable<'_>, glyph: &str) -> Strin
     let events = item_links(parse(source), None);
     let mut out = String::new();
     cmark_html::push_html(&mut out, chat_events(events, people, glyph).into_iter());
+    out
+}
+
+/// A diagram's text, in a shape or on an arrow (`ui`'s diagram canvas): as
+/// `to_html`, links to other things as their words, but each line break
+/// kept, as the box it's typed in shows it (the editor: a line is a line).
+/// What was written before boxes took Markdown, plain lines, reads as it
+/// did.
+pub fn to_diagram_html(source: &str) -> String {
+    let events = cell_checks(item_links(parse(source), None))
+        .into_iter()
+        .map(|event| if event == Event::SoftBreak { Event::HardBreak } else { event });
+    let mut out = String::new();
+    cmark_html::push_html(&mut out, events);
     out
 }
 
@@ -711,6 +731,29 @@ mod tests {
         assert!(html.contains("&lt;b&gt;"), "{html}");
         assert!(!html.contains("javascript"));
         assert!(!to_chat_html_plain("[x](javascript:alert(1))").contains("javascript"));
+    }
+
+    #[test]
+    fn diagram_text_keeps_its_lines_and_takes_markdown() {
+        // Plain lines, as boxes held before, read as they did.
+        assert_eq!(to_diagram_html("Load balancer\nport 443"), "<p>Load balancer<br />\nport 443</p>\n");
+        let html = to_diagram_html("**API** gateway\n- one\n- two\n\n$E = mc^2$");
+        assert!(html.contains("<strong>API</strong>"), "{html}");
+        assert!(html.contains("<li>one</li>"), "{html}");
+        assert!(html.contains(r#"<span class="md-math" data-tex="E = mc^2">"#), "{html}");
+        let html = to_diagram_html("$$\n\\frac{a}{b}\n$$");
+        assert!(html.contains("md-math md-math-block"), "{html}");
+        // As safe as pages: no raw HTML, no script addresses, and links to
+        // other things only as their words.
+        let html = to_diagram_html(
+            "<img src=x onerror=a()> [x](javascript:a()) [](item:page/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f)",
+        );
+        assert!(html.contains("&lt;img"), "{html}");
+        assert!(!html.contains("javascript"), "{html}");
+        assert!(!html.contains("item:"), "{html}");
+        assert!(!html.contains(EMBED_MARK), "{html}");
+        let html = to_diagram_html("![](item:diagram/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f)");
+        assert!(!html.contains(EMBED_MARK) && !html.contains("item:"), "{html}");
     }
 
     #[test]

@@ -27,8 +27,9 @@ use crate::{
         open_menu, use_mutation,
     },
     device_docs::{DeviceDocs, use_device_docs},
+    history,
 };
-use models::{board::Permission, space::Space, space_doc::Kind, sync::DocMeta};
+use models::{space::Space, space_doc::Kind, sync::DocMeta};
 
 /// One kind of document in a space, as on this device: what its page
 /// lists.
@@ -93,9 +94,9 @@ pub(super) fn rename_doc(docs: DeviceDocs, board: Uuid, doc: Uuid, title: String
 }
 
 /// Leaves a document's page for its space (or the board, if that's gone),
-/// once it's been trashed or moved.
+/// once it's been trashed or moved, in its place, so Back skips it.
 pub(super) fn back_to_space(ctx: BoardCtx, space: Uuid) {
-    navigator().push(match ctx.space(space) {
+    history::leave_for(match ctx.space(space) {
         Some(space) => space_route(&space),
         None => Route::BoardPage { id: ctx.id() },
     });
@@ -221,7 +222,7 @@ pub(super) fn DocMenu(
     let board = ctx.id();
     let docs = ctx.docs;
     let can_edit = ctx.can_change_in(space, trashed);
-    let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
+    let can_delete = ctx.can_bin_id(space, doc) && !trashed;
     let head = place == "head";
     let has_extra = extra.is_some();
 

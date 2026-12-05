@@ -86,5 +86,6 @@ a post's author can close or reopen theirs there.
 ## Deleting it
 
 The owner only, typing its name (`api::boards::delete_board`). Everything
-in the board cascades; posts about it stay, without it (`ON DELETE SET
-NULL`).
+in the board cascades, posts about it too (`posts.board_id` is `ON DELETE
+CASCADE`), with their comments, likes and responses. To keep a post, unlink
+it first.

@@ -31,6 +31,17 @@ export function follows(event, showing, readOnly = false) {
   return showing && (readOnly || !coarse());
 }
 
+// A link in what the renderer made (`FOLLOWS`) follows or not on mousedown,
+// so the click after it never does: else one that followed would open twice (a second tab, or this
+// one going there too), and one that didn't would follow anyway. Listens
+// on the editor's own element; the apps' `native::links` leaves these
+// links alone for the same reason.
+export function keepClicks(dom) {
+  dom.addEventListener("click", (event) => {
+    if (event.target.closest?.(`.${FOLLOWS} a[href]`)) event.preventDefault();
+  });
+}
+
 // For HTML the app's renderer made (a piece, a table cell not being
 // typed in): if `event` is a mousedown on an `<a>` in it that `follows`,
 // follows it and says so; the caller leaves the click alone otherwise.

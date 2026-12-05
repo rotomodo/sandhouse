@@ -255,10 +255,9 @@ fn ConversationList(list: Vec<ConversationSummary>, me: Uuid, folder: Folder, sh
         ShownIn::Page { open } => (open, true),
         ShownIn::Panel { .. } => (None, false),
     };
-    let empty = match (folder, on_page) {
-        (Folder::Requests, _) => "No message requests.",
-        (_, true) => "No conversations yet. Message someone from their profile.",
-        (_, false) => "No conversations yet.",
+    let empty = match folder {
+        Folder::Requests => "No message requests.",
+        _ => "No conversations yet.",
     };
     let tab = move |to: Folder| {
         let class = if to == folder { "dm-tab dm-tab-active" } else { "dm-tab" };
@@ -293,7 +292,7 @@ fn ConversationList(list: Vec<ConversationSummary>, me: Uuid, folder: Folder, sh
         }
         if on_page && folder == Folder::Requests {
             p { class: "dm-side-note",
-                "From people you're not friends with. Each can send one message until you accept or reply."
+                "From people you're not friends with."
             }
         }
         if rows.is_empty() {
@@ -392,19 +391,11 @@ pub fn Friends() -> Element {
 /// `/messages`: the Messages folder, nothing open.
 #[component]
 pub fn Inbox() -> Element {
-    rsx! {
-        div { class: "dm-placeholder",
-            p { "Pick a conversation, or a friend to message." }
-        }
-    }
+    rsx! {}
 }
 
 /// `/messages/requests`: the Requests folder, nothing open.
 #[component]
 pub fn Requests() -> Element {
-    rsx! {
-        div { class: "dm-placeholder",
-            p { "Open a request to read it. Accept it to move it to your messages; decline it to hide it." }
-        }
-    }
+    rsx! {}
 }

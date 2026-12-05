@@ -14,7 +14,7 @@ use models::{
 };
 use crate::{
     components::{
-        ConfirmAction, ErrorLine,
+        ConfirmAction, ErrorLine, SaveButton,
         icon::{self, Icon},
         use_mutation,
     },
@@ -87,11 +87,8 @@ pub(super) fn Roles() -> Element {
     rsx! {
         section { class: "card settings-section",
             h2 { "Roles" }
-            p { class: "settings-hint",
-                "A role is a set of permissions. Edit built-in roles or add custom roles. "
-                if !mine.is_owner() {
-                    "You can only edit roles of a lower permission class."
-                }
+            if !mine.is_owner() {
+                p { class: "settings-hint", "You can only edit roles of a lower permission class." }
             }
         }
         section { class: "card settings-section",
@@ -271,6 +268,8 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
     let mut permissions = use_signal(|| which.as_ref().map_or(Permissions::NONE, Which::permissions));
     let saving = use_mutation();
     let field = which.as_ref().map_or_else(|| "new".to_owned(), Which::key);
+    let starting = use_hook(|| (name.peek().clone(), description.peek().clone(), *permissions.peek()));
+    let dirty = which.is_none() || (name(), description(), permissions()) != starting;
 
     let submit = {
         let which = which.clone();
@@ -379,8 +378,8 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
             }
             ErrorLine { error: saving.error() }
             div { class: "bs-editor-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(),
-                    if which.is_none() { "Create role" } else { "Save" }
+                SaveButton { busy: saving.busy(), dirty, small: true,
+                    label: if which.is_none() { "Create role" } else { "Save" },
                 }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
             }

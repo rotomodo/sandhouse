@@ -73,8 +73,9 @@ const REFRESH_PREFIX: &str = "sh_ort_";
 /// Client ids we hand out.
 const CLIENT_PREFIX: &str = "sh_client_";
 
-/// Holds the `/oauth/authorize` URL someone arrived at signed out, so
-/// signing in (any way) brings them back to it. See `take_return`.
+/// Holds the `/oauth/authorize` URL someone arrived at signed out, or the
+/// invite they were opening (`routes::invites`), so signing in (any way)
+/// brings them back to it. See `take_return`.
 pub const RETURN_COOKIE: &str = "ant_oauth_return";
 
 /// How many clients may register an hour, all together. Registering is
@@ -382,16 +383,23 @@ async fn authorize(
     }
 }
 
-/// Takes the `/oauth/authorize` URL someone was on before signing in, if
-/// any, so the sign-in routes send them back there instead of home.
+/// Takes the `/oauth/authorize` URL or invite someone was on before
+/// signing in, if any, so the sign-in routes send them back there instead
+/// of home.
 pub fn take_return(jar: CookieJar) -> (CookieJar, Option<String>) {
     let back = jar
         .get(RETURN_COOKIE)
         .map(|cookie| cookie.value().to_owned())
-        // Only ever our own authorize page, so it can't be an open redirect.
-        .filter(|path| path.starts_with("/oauth/authorize?"));
+        // Only ever our own authorize page or an invite, so it can't be an
+        // open redirect.
+        .filter(|path| is_return(path));
     let jar = if jar.get(RETURN_COOKIE).is_some() { jar.remove(Cookie::build(RETURN_COOKIE).path("/")) } else { jar };
     (jar, back)
+}
+
+/// Whether `path` is somewhere sign-in may send people back to.
+fn is_return(path: &str) -> bool {
+    path.starts_with("/oauth/authorize?") || path.strip_prefix("/invite/").is_some_and(models::invite::is_code)
 }
 
 /// `uri` with these query parameters added, plus `iss` (RFC 9207), as a
@@ -713,6 +721,17 @@ fn error_page(message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_goes_back_only_to_authorize_or_an_invite() {
+        let code = "a".repeat(models::invite::CODE_CHARS);
+        assert!(is_return("/oauth/authorize?client_id=x"));
+        assert!(is_return(&format!("/invite/{code}")));
+        assert!(!is_return(&format!("/invite/{code}/../../evil")));
+        assert!(!is_return("/invite/short"));
+        assert!(!is_return("//evil.example/oauth/authorize?"));
+        assert!(!is_return("/boards"));
+    }
 
     #[test]
     fn redirect_uris_are_https_loopback_or_an_apps_own_scheme() {

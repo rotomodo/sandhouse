@@ -4,9 +4,11 @@
 //! - `use_mutation` and `Mutation::run`: busy meanwhile, then what to do
 //!   with the answer, or the error, ready for an `ErrorLine`.
 //! - `ErrorLine`: that error under the form, if there is one.
+//! - `SaveButton`: a form's Save, saying "Saved" (faint, off) while
+//!   there's nothing to save.
 //! - `FormStatus`, `StatusLine` and `SubmitButton`: for forms that also
-//!   say when they've saved (the account pages); `FormStatus::run` sends
-//!   their call.
+//!   say what happened ("Email changed."); `FormStatus::run` sends their
+//!   call.
 //! - `PasswordField`: a password's label, box and hint.
 //!
 //! Not Dioxus's `use_action`: it turns errors into `CapturedError`, losing
@@ -224,6 +226,15 @@ impl FormStatus {
             }
         });
     }
+
+    /// Why it failed, if it did: for an `ErrorLine` under a form whose
+    /// `SaveButton` says when it's saved.
+    pub fn error(&self) -> Option<String> {
+        match self {
+            FormStatus::Failed(message) => Some(message.clone()),
+            _ => None,
+        }
+    }
 }
 
 /// "Saved" or why not, under a form with a `FormStatus`.
@@ -250,6 +261,53 @@ pub fn SubmitButton(status: Signal<FormStatus>, disabled: bool, label: &'static 
     }
 }
 
+/// The button that saves a form: "Saving…" while `busy`, and faint and off,
+/// saying "Saved", while there's nothing to save (`dirty` false). In place
+/// of a "Saved" line beside it: failures still go in an `ErrorLine`.
+/// A submit button, unless it has an `onclick`.
+#[component]
+pub fn SaveButton(
+    #[props(default)] busy: bool,
+    /// Something's changed since it was last saved. Forms that make
+    /// something new leave it on.
+    #[props(default = true)]
+    dirty: bool,
+    /// Off for another reason too.
+    #[props(default)]
+    disabled: bool,
+    #[props(into, default = "Save".to_owned())] label: String,
+    #[props(into, default = "Saving…".to_owned())] busy_label: String,
+    #[props(default)] small: bool,
+    onclick: Option<EventHandler<MouseEvent>>,
+) -> Element {
+    let saved = !dirty && !busy;
+    let class = match (small, saved) {
+        (false, false) => "button button-primary",
+        (false, true) => "button button-primary button-saved",
+        (true, false) => "button button-primary button-small",
+        (true, true) => "button button-primary button-small button-saved",
+    };
+    rsx! {
+        button {
+            class,
+            r#type: if onclick.is_some() { "button" } else { "submit" },
+            disabled: busy || saved || disabled,
+            onclick: move |event| {
+                if let Some(onclick) = onclick {
+                    onclick.call(event);
+                }
+            },
+            if busy {
+                "{busy_label}"
+            } else if saved {
+                "Saved"
+            } else {
+                "{label}"
+            }
+        }
+    }
+}
+
 /// A password's label and box, and `hint` under it (tied to it for screen
 /// readers). `new` for one being chosen (at least `PASSWORD_MIN_CHARS`,
 /// and the browser offers to make one up); the current one otherwise.
@@ -260,6 +318,9 @@ pub fn PasswordField(
     id: &'static str,
     #[props(into)] label: String,
     #[props(default)] new: bool,
+    /// Can be left empty (there's another way to confirm).
+    #[props(default)]
+    optional: bool,
     name: Option<&'static str>,
     hint: Option<String>,
     value: Option<Signal<String>>,
@@ -276,7 +337,7 @@ pub fn PasswordField(
             minlength: new.then(|| PASSWORD_MIN_CHARS.to_string()),
             maxlength: "{PASSWORD_MAX_CHARS}",
             "aria-describedby": described,
-            required: true,
+            required: !optional,
             value: value.map(|value| value()),
             oninput: move |event| {
                 if let Some(mut value) = value {

@@ -2,6 +2,9 @@
 #[cfg(not(feature = "native"))]
 mod about;
 mod account;
+// The admin page: the web app's only, never built into the apps, which
+// stand in for it like the website's pages (`website`).
+#[cfg(not(feature = "native"))]
 mod admin;
 #[cfg(not(feature = "native"))]
 mod blog;
@@ -20,6 +23,7 @@ mod download;
 mod features;
 mod feed;
 mod inbox;
+mod invite;
 mod messages;
 mod new_board;
 mod new_post;
@@ -41,11 +45,12 @@ mod website;
 #[cfg(not(feature = "native"))]
 pub use about::About;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, MatchSettings, Preferences};
+#[cfg(not(feature = "native"))]
 pub use admin::Admin;
 #[cfg(not(feature = "native"))]
 pub use blog::{Blog, BlogArticle};
 pub use board::{
-    BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, EditQuiz, NewQuiz, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, EditQuiz, SketchPage, NewQuiz, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
     PresentPage, PresentationPage, QuizPage,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
@@ -62,6 +67,7 @@ pub(crate) use docs::slugs as help_slugs;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
 pub use inbox::InboxPage;
+pub use invite::InvitePage;
 pub(crate) use inbox::InboxFeedView;
 pub use messages::{DirectThread, Friends, Inbox, MessagesLayout, NewMessage, Requests, Thread};
 pub(crate) use messages::{MessagesPanel, try_use_inbox};
@@ -74,10 +80,10 @@ pub use post::PostPage;
 pub use privacy::Privacy;
 pub use profile::Profile;
 pub use public_items::{PublicDeckPage, PublicDiagramPage, PublicSlidesPage};
-pub use public_wiki::{PublicWiki, PublicWikiPage};
+pub use public_wiki::{PublicWiki, PublicWikiFrame, PublicWikiPage};
 pub use support::Support;
 pub use terms::Terms;
 #[cfg(feature = "native")]
-pub use website::{About, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
+pub use website::{About, Admin, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;

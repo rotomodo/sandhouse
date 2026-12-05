@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE space_docs d SET wiki_links = ARRAY(SELECT jsonb_array_elements_text(m.links::jsonb))\n         FROM unnest($1::uuid[], $2::text[]) AS m(id, links)\n         WHERE d.id = m.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f20ee871bfdeeefea1195401bb8963571f09f1470df36cc0c7e628a48a9655a"
+}

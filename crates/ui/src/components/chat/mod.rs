@@ -20,17 +20,21 @@
 //! - threads, as in Slack (`thread`): any message can be replied to in a
 //!   pane beside the chat; under a message with replies, who replied last
 //!   and how many;
-//! - its pinned messages (`pins`), and a "New" line above your first
-//!   unread message.
+//! - its pinned messages (`pins`), searching it (`search`), both listed
+//!   alike (`listed`), and a "New" line above your first unread message;
+//! - messages that come in while it's open (`Arrivals`) slide in: yours
+//!   up from the box, others' in from the side.
 //!
 //! Times are in the browser's time zone once the page is live; the server
 //! doesn't know it, so its render (and the first one in the browser, which
 //! must match) use UTC.
 
 mod composer;
+mod listed;
 mod mention;
 mod message;
 mod pins;
+mod search;
 mod thread;
 mod typing;
 
@@ -52,10 +56,12 @@ use models::{
     user::PublicUser,
 };
 
-use composer::Composer;
+use composer::{Composer, insert_text};
 use message::{MessageList, MessageRow};
 pub(crate) use pins::PinsButton;
 use pins::PinsDialog;
+pub(crate) use search::SearchButton;
+use search::SearchDialog;
 use thread::ThreadPane;
 use typing::TypingLine;
 
@@ -69,6 +75,15 @@ const POLL_MS: u32 = 3_000;
 /// Messages from one person at most this far apart run together under one
 /// name.
 const RUN_GAP: TimeDelta = TimeDelta::minutes(7);
+
+/// The emoji picker for the message boxes (`composer`), one for the chat's
+/// and the open thread's. Not in iOS, whose keyboard has its own.
+const COMPOSE_EMOJI: &str = "ch-compose-emoji";
+
+/// Which message box (its id) the emoji picker puts its emoji in: the
+/// one whose button opened it.
+#[derive(Clone, Copy)]
+struct EmojiFor(Signal<Option<&'static str>>);
 
 /// What the reaction picker suggests before you search.
 const REACTION_CHOICES: &[&str] = &[
@@ -142,11 +157,62 @@ const KEEP_PLACE: &str = scroller_js!(
 const JUMP_TO: &str =
     "document.getElementById(await dioxus.recv())?.scrollIntoView({ block: 'center', behavior: 'smooth' });";
 
-/// A tap on `message`: shows its bar (touch screens), or hides it if it
-/// was showing.
-fn toggle(mut active: Signal<Option<Uuid>>, message: Uuid) {
-    let next = (*active.peek() != Some(message)).then_some(message);
-    active.set(next);
+/// Puts the page before the oldest message shown above it, keeping your
+/// place, and notes whether there's more before that.
+async fn prepend_older(
+    chat: Uuid,
+    mut messages: Signal<Vec<ChannelMessage>>,
+    mut has_older: Signal<bool>,
+) -> Result<(), String> {
+    let Some((before, before_id)) = messages.peek().first().map(|message| (message.created_at, message.id)) else {
+        has_older.set(false);
+        return Ok(());
+    };
+    let page = chat_messages(chat, Some(before), Some(before_id)).await.map_err(|err| error_text(&err))?;
+    has_older.set(page.len() as i64 == PAGE_SIZE);
+    let older: Vec<ChannelMessage> = {
+        let shown = messages.peek();
+        page.into_iter().rev().filter(|message| !shown.iter().any(|seen| seen.id == message.id)).collect()
+    };
+    if !older.is_empty() {
+        document::eval(NOTE_PLACE);
+        messages.write().splice(0..0, older);
+    }
+    Ok(())
+}
+
+/// What came into a list after it was first shown, sent here or by
+/// someone else, so its row can slide in: not what the list opened with,
+/// nor older pages loaded above it. `Copy`, for rows to hold.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Arrivals {
+    /// The newest message's time when the list was first shown (`None`
+    /// inside when it was empty); `None` until then.
+    since: Signal<Option<Option<DateTime<Utc>>>>,
+}
+
+impl Arrivals {
+    /// Whether `message` came in while the list was open.
+    pub fn fresh(self, message: &ChannelMessage) -> bool {
+        matches!(*self.since.read(), Some(since) if since.is_none_or(|since| message.created_at > since))
+    }
+}
+
+/// Marks where `messages` stood once it's first shown, which is once
+/// `ready` says so (a thread loads after its pane opens).
+pub(super) fn use_arrivals(messages: Signal<Vec<ChannelMessage>>, ready: ReadSignal<bool>) -> Arrivals {
+    let mut since = use_signal(|| None);
+    use_effect(move || {
+        if ready() && since.peek().is_none() {
+            since.set(Some(messages.peek().last().map(|message| message.created_at)));
+        }
+    });
+    Arrivals { since }
+}
+
+/// `message` held (touch screens): its bar shows, in place of any other's.
+fn hold(mut active: Signal<Option<Uuid>>, message: Uuid) {
+    active.set(Some(message));
 }
 
 /// Runs `script`, sending it `value`.
@@ -246,8 +312,8 @@ pub(crate) fn ChatView(
     let (id, me) = (chat.channel, chat.me);
     let offset = use_local_offset();
     // Oldest first, as shown.
-    let mut messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
-    let mut has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
+    let messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
+    let has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
     let mut loading_older = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let gone = use_signal(Vec::<Uuid>::new);
@@ -255,6 +321,8 @@ pub(crate) fn ChatView(
     let list = MessageList { list: messages, gone, editing, error, chat };
     // The message the reaction picker is open for, and the list it's in.
     let mut picking = use_signal(|| None::<(Uuid, MessageList)>);
+    // The box the emoji picker is open for.
+    let emoji_for = use_context_provider(|| EmojiFor(Signal::new(None)));
     // The message last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
     // The thread open beside the chat; a link to another opens that.
@@ -269,33 +337,23 @@ pub(crate) fn ChatView(
     }));
 
     use_scroll_follow(messages, me);
+    // Shown from the cache, what came while you were away is taken in by
+    // the first fetch; only what comes after that slides in.
+    let caught_up = use_signal(|| !stale);
+    let arrivals = use_arrivals(messages, caught_up.into());
     // A line above the first message from someone else since you last read
     // it, until you write.
     let mut new_since = use_signal(|| if stale { None } else { read_at });
-    use_kept_fresh(id, stale, messages, gone, has_older, new_since);
+    use_kept_fresh(id, stale, messages, gone, has_older, new_since, caught_up);
 
     let load_older = move |_| {
-        let Some((before, before_id)) = messages.read().first().map(|message| (message.created_at, message.id)) else {
+        if *loading_older.peek() {
             return;
-        };
+        }
         loading_older.set(true);
         spawn(async move {
-            match chat_messages(id, Some(before), Some(before_id)).await {
-                Ok(page) => {
-                    has_older.set(page.len() as i64 == PAGE_SIZE);
-                    let older: Vec<ChannelMessage> = {
-                        let shown = messages.peek();
-                        page.into_iter()
-                            .rev()
-                            .filter(|message| !shown.iter().any(|seen| seen.id == message.id))
-                            .collect()
-                    };
-                    if !older.is_empty() {
-                        document::eval(NOTE_PLACE);
-                        messages.write().splice(0..0, older);
-                    }
-                }
-                Err(err) => error.set(Some(error_text(&err))),
+            if let Err(err) = prepend_older(id, messages, has_older).await {
+                error.set(Some(err));
             }
             loading_older.set(false);
         });
@@ -311,17 +369,49 @@ pub(crate) fn ChatView(
         let mine = list.reacted(message, &emoji);
         list.react(message, emoji, !mine);
     };
-    // From the pinned messages: a reply opens its thread; a message is
-    // brought into view, if it's loaded.
+    // An emoji for a message box goes where its cursor was.
+    let put_emoji = move |emoji: Option<String>| {
+        popover::hide(COMPOSE_EMOJI);
+        let mut target = emoji_for.0;
+        if let (Some(emoji), Some(input)) = (emoji, target.take()) {
+            insert_text(input, &emoji);
+        }
+    };
+    // From the pinned messages or a search: a reply opens its thread; a
+    // message is brought into view, the pages before what's shown loaded
+    // until it's among them.
     let jump = move |message: ChannelMessage| {
         if let Some(thread) = message.thread_id {
             open_thread.set(Some(thread));
-        } else if messages.peek().iter().any(|seen| seen.id == message.id) {
+            return;
+        }
+        let shown = move || messages.peek().iter().any(|seen| seen.id == message.id);
+        let mut go = move || {
             active.set(Some(message.id));
             eval_with(JUMP_TO, format!("ch-msg-{}", message.id));
-        } else {
-            error.set(Some("That message is further back: show earlier messages to reach it.".to_owned()));
+        };
+        if shown() {
+            go();
+            return;
         }
+        if *loading_older.peek() {
+            return;
+        }
+        loading_older.set(true);
+        spawn(async move {
+            while !shown() && *has_older.peek() {
+                if let Err(err) = prepend_older(id, messages, has_older).await {
+                    error.set(Some(err));
+                    break;
+                }
+            }
+            loading_older.set(false);
+            if shown() {
+                go();
+            } else if error.peek().is_none() {
+                error.set(Some("That message is gone.".to_owned()));
+            }
+        });
     };
     // Closing a thread opened by its link goes back to the chat's own.
     let route = use_route::<Route>();
@@ -341,6 +431,7 @@ pub(crate) fn ChatView(
 
     rsx! {
         PinsDialog { offset, onjump: jump }
+        SearchDialog { offset, onjump: jump }
         div { class: if open_thread().is_some() { "ch-wrap ch-wrap-thread" } else { "ch-wrap" },
             // A tap anywhere in the chat but on a message closes the bar.
             div { class: "ch", onclick: move |_| active.set(None),
@@ -371,10 +462,11 @@ pub(crate) fn ChatView(
                                 list,
                                 active: active() == Some(message.id),
                                 onpick: move |message| picking.set(Some((message, list))),
-                                onselect: move |message| toggle(active, message),
+                                onhold: move |message| hold(active, message),
                                 onitem,
                                 onthread: can_act.then_some(EventHandler::new(move |message| open_thread.set(Some(message)))),
                                 thread_open: open_thread() == Some(message.id),
+                                fresh: arrivals.fresh(message),
                             }
                         }
                     }
@@ -411,6 +503,13 @@ pub(crate) fn ChatView(
                     EmojiPicker { current: None, reset: String::new(), suggested: REACTION_CHOICES, onpick: picked }
                 }
             }
+            if !cfg!(target_os = "ios") {
+                PopoverDialog { id: COMPOSE_EMOJI, class: "space-dialog", title: "Add an emoji",
+                    div { class: "form space-form",
+                        EmojiPicker { current: None, reset: String::new(), suggested: REACTION_CHOICES, onpick: put_emoji }
+                    }
+                }
+            }
         }
     }
 }
@@ -440,8 +539,9 @@ fn use_scroll_follow(messages: Signal<Vec<ChannelMessage>>, me: Uuid) {
 }
 
 /// Fetches chat `id` again when the gateway says it changed (at once when
-/// it was shown `stale`, from the cache), taking in what's new but what was
-/// deleted here (`gone`), and keeps its newest page in the cache.
+/// it was shown `stale`, from the cache, then setting `caught_up`), taking
+/// in what's new but what was deleted here (`gone`), and keeps its newest
+/// page in the cache.
 fn use_kept_fresh(
     id: Uuid,
     stale: bool,
@@ -449,6 +549,7 @@ fn use_kept_fresh(
     gone: Signal<Vec<Uuid>>,
     mut has_older: Signal<bool>,
     mut new_since: Signal<Option<DateTime<Utc>>>,
+    mut caught_up: Signal<bool>,
 ) {
     // Shown from the cache: straight away, then when the gateway says.
     // Each fetch is the chat as it opens, so it's read; the first after
@@ -481,6 +582,11 @@ fn use_kept_fresh(
                 if let Some(merged) = merged {
                     messages.set(merged);
                 }
+            }
+            // With the same render as what it took in, so none of that
+            // counts as arriving.
+            if !*caught_up.peek() {
+                caught_up.set(true);
             }
         }
     });

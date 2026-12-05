@@ -30,6 +30,11 @@ see **Admin** in the settings sidebar after their next page load, and the
 page is at `/admin`. Everyone else gets nothing there; the admin endpoints
 answer non-admins with 404 or `None` (see `crates/api/src/admin.rs`).
 
+The page is only in the web app. The desktop and iOS apps are built
+without it (its page, styles, server functions and types; see
+[the workspace](workspace.md#features)), and show "This is on the
+SandHouse website" at `/admin` instead, with a button to open it there.
+
 To take it away, set `is_superuser = false` the same way. An account whose
 verified email is still at `ADMIN_EMAIL_DOMAIN` would get it straight back on
 its next request, so for those also clear `email_verified`: they'd have to

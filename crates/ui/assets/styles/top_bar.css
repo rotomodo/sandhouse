@@ -44,9 +44,14 @@
 .verify-note .contact-intro { margin: 0; }
 .verify-note strong { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 
-/* Narrow phones: keep the brand and buttons on one row. */
+/* Create board, for the signed out with no boards here (`shell::SideLinks`). */
+.side-new { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Narrow phones: keep the brand and buttons on one row; Create board is
+   just its plus. */
 @media (max-width: 480px) {
   .nav-account { gap: 4px; }
+  .side-new-label { display: none; }
 }
 
 /* Wide screens: the bar has a fixed height, for sticky things to sit

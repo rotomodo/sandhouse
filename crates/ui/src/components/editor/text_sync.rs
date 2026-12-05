@@ -18,13 +18,21 @@
 //! moves `rev` on here and brings a fresh offer. So only one offer is ever
 //! out, and changes always land on the text they were made for.
 //!
+//! Carets cross as Loro cursors (`caret`, `place`), which stay where they
+//! are through others' edits, but only while the editor shows the document
+//! as it is: positions in a text it's about to change would land wrong.
+//!
 //! No Dioxus in here, so it's tested on its own.
 
-use loro::{ExportMode, Frontiers, LoroDoc};
+use loro::{
+    ContainerTrait, ExportMode, Frontiers, LoroDoc,
+    cursor::{Cursor, Side},
+};
 use serde::Serialize;
 
 use models::{
-    collab::{TextAt, edit_text, find_text},
+    collab::{Bytes, TextAt, edit_text, find_text},
+    gateway::Caret,
     text_changes::{self, Change},
 };
 
@@ -220,6 +228,46 @@ impl DocSync {
         Some(Offer { seq: self.seq, rev: self.rev, changes })
     }
 
+    /// Whether the editor's text is the document's as it is now: nothing of
+    /// others' it hasn't taken in, nothing of its own held back.
+    pub(crate) fn shows_now(&self, doc: &LoroDoc) -> bool {
+        self.exact && !self.behind && self.out.is_none() && self.base == doc.oplog_frontiers()
+    }
+
+    /// The editor's selection at `rev` (`anchor` and `head`, UTF-16 units
+    /// of `text()`), for others: `None` unless it shows the document as it
+    /// is now (`shows_now`) at that `rev`.
+    pub(crate) fn caret(&self, doc: &LoroDoc, rev: u64, anchor: usize, head: usize) -> Option<Caret> {
+        if rev != self.rev || !self.shows_now(doc) {
+            return None;
+        }
+        let text = find_text(doc, self.at)?;
+        let cursor = |unit| {
+            let at = text_changes::unit_to_char(&self.mine, unit)?;
+            text.get_cursor(at, Side::Middle).map(|cursor| Bytes(cursor.encode()))
+        };
+        Some(Caret { anchor: cursor(anchor)?, head: cursor(head)? })
+    }
+
+    /// Where someone else's `caret` is in the editor's text, in UTF-16
+    /// units (anchor, head): `None` if it's in another text or in edits not
+    /// here yet, or the editor doesn't show the document as it is now.
+    pub(crate) fn place(&self, doc: &LoroDoc, caret: &Caret) -> Option<(usize, usize)> {
+        if !self.shows_now(doc) {
+            return None;
+        }
+        let text = find_text(doc, self.at)?;
+        let place = |bytes: &Bytes| {
+            let cursor = Cursor::decode(&bytes.0).ok()?;
+            if cursor.container != text.id() {
+                return None;
+            }
+            let at = doc.get_cursor_pos(&cursor).ok()?.current.pos;
+            text_changes::char_to_unit(&self.mine, at)
+        };
+        Some((place(&caret.anchor)?, place(&caret.head)?))
+    }
+
     /// The editor took in offer `seq`: typing from here on is into what it
     /// made. False if that isn't the offer that's out (it can't be: the
     /// editor only takes one made for its `rev`).
@@ -373,6 +421,30 @@ mod tests {
         assert_eq!(body(&device), "short\n", "not written");
         sync.typed(&device, r + 1, &[change(5, 14, "er")], limit).unwrap();
         assert_eq!(body(&device), "shorter\n");
+    }
+
+    #[test]
+    fn a_caret_stays_by_its_words_through_others_typing() {
+        let (server, a) = page("Hello 🌊 sea\n");
+        let b = space_doc::load(&server.export(ExportMode::Snapshot).unwrap()).unwrap();
+        let mut mine = DocSync::open(&a, BODY).unwrap();
+        let mut theirs = DocSync::open(&b, BODY).unwrap();
+        // B's caret before "sea" (unit 9: the wave is two), "sea" selected.
+        let caret = theirs.caret(&b, theirs.rev(), 9, 12).unwrap();
+        assert_eq!(theirs.caret(&b, theirs.rev() + 1, 9, 12), None, "at a rev that isn't the editor's");
+        assert_eq!(mine.place(&a, &caret), Some((9, 12)));
+        // A types at the start; B's caret moves along with "sea".
+        let r = mine.rev();
+        mine.typed(&a, r, &[change(0, 0, "Oh, ")], ok).unwrap();
+        assert_eq!(mine.place(&a, &caret), Some((13, 16)));
+        // Others' typing not yet taken in: no place, until it is.
+        let t = theirs.rev();
+        theirs.typed(&b, t, &[change(0, 0, ">")], ok).unwrap();
+        send(&b, &a);
+        let offer = mine.heard(&a).unwrap();
+        assert_eq!(mine.place(&a, &caret), None);
+        assert!(mine.took(offer.seq));
+        assert_eq!(mine.place(&a, &caret), Some((14, 17)));
     }
 
     #[test]

@@ -80,6 +80,10 @@ The root `ant` package keeps the features `dx` and the docs use: `web`,
 `backend`; `mobile`, `desktop` and `native` turn on the same in `ui`. The
 crates pass them down again: `ui/server` turns on `api/server`, which pulls
 in `backend`, which always builds `models` with its `server` feature.
+`ui/native` also turns on `api/native` and `models/native`, which leave
+out what only the web app has: the admin page's server functions and
+types (`api::admin`, `models::admin`), as `#[cfg(not(feature = "native"))]`
+leaves the page itself and its stylesheet out of `ui`.
 
 `backend` is only ever built for the server, and has one feature,
 `dioxus`, which `api/server` turns on. It compiles `backend::server_fns`:

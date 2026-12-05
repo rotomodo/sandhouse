@@ -115,8 +115,7 @@ pub async fn push(actor: &Actor<'_>, board: Uuid, docs: &[PushDoc]) -> ActionRes
                 continue;
             }
         };
-        let may_remove = new.is_some()
-            || (edits && actor.within(board, Holder::SpaceDoc(doc.id), Need::Write(Permission::Delete)).await.is_ok());
+        let may_remove = new.is_some() || (edits && actor.may_bin(board, doc.id).await.is_ok());
         // A move or the trash goes once the document's on the server.
         let mut unmoved = None;
         let mut place = None;

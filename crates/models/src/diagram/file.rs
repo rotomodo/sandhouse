@@ -43,7 +43,8 @@ pub const DIAGRAM_GUIDE: &str = "A diagram (.sdiag): {title, shapes, edges}, box
 Shapes: {id, kind, x, y, w, h, text}, where id is any short name you pick (\"api\", \"db\"), kind one of rect, rounded, ellipse, diamond (decisions), \
 parallelogram (input/output), cylinder (databases), hexagon, triangle, document, cloud, actor (a person, text underneath), note (a sticky note), \
 text (no outline), container (a titled box drawn behind what's in it; what's wholly inside moves with it: for groups, swimlanes, boundaries; \
-list it before what's inside) or icon (src names which: server, database, user, lock, …; text underneath), \
+list it before what's inside) or icon (src names which: server, database, user, lock, atom, flask, wrench, chip, calendar, money, star, warning, …; text underneath), \
+text is Markdown (**bold**, lists, `code`) with LaTeX equations between $…$, a line break a line break; \
 and x, y the top left in pixels, y going down; w and h are optional (each kind has a default, about 140 by 70). \
 Optional: fill and stroke as #rrggbb (light fills read best), text_size small, medium or large, bold, align and valign, width (thin, normal, thick, heavy), \
 dashed, rotation, link (item:<kind>/<id> or https://…), group. \

@@ -265,10 +265,12 @@ impl Board {
             trashed_at: None,
             head: 0,
             updated_at: chrono::Utc::now(),
-            // The server's list says, once it's gone up.
+            // The server's list says, once it's gone up; till then it's
+            // yours alone.
             created_by: None,
             updated_by: None,
             trashed_by: None,
+            others_edited: false,
             number: None,
         });
         held.new = Some(new);

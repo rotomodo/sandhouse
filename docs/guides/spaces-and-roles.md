@@ -16,6 +16,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | wiki  | Wiki       | pages, as a pages space's, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | decks and their quizzes, as space documents (`space_docs`; [Flash cards](#flash-cards)), plus notes (pages) | `board/study/`, `pages/public_items.rs` |
 | diagram | Diagrams | diagrams, each a canvas of shapes and arrows, as space documents (`space_docs`; [Diagram spaces](#diagram-spaces)) | `board/diagram/`, `pages/public_items.rs` |
+| draw | Draw | sketches, each freehand pen and highlighter strokes on lined, squared, dotted or blank paper, as space documents (`space_docs`; [Draw spaces](#draw-spaces)) | `board/draw/` |
 | slides | Slides | presentations, each a deck of slides presented live, as space documents (`space_docs`; [Slide spaces](#slide-spaces)) | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
 | latex | LaTeX | LaTeX documents, each a space document of its text files (`models::latex::LATEX`) with its uploads beside it, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
@@ -201,6 +202,40 @@ MCP clients write `.sdiag` files, where shapes take any id the assistant
 likes (`"api"`, `"db"`) and arrows point at those
 (`models::diagram::file`).
 
+## Draw spaces
+
+A draw space holds sketches (`models::sketch`), each a space document
+(`SKETCH`, `SketchFile`, a `.ssketch` file to MCP): a title, the paper
+(blank, lined, squared, dotted) and strokes, each a pen's or a
+highlighter's line through its points (flat, `[x0, y0, x1, y1, …]`). The
+editor is `board/draw/editor.rs`; drawing, shared with the thumbnails,
+is `canvas.rs`. Things to keep true:
+
+- **Strokes are whole.** One is only ever added or rubbed out entirely
+  (the eraser takes the strokes it touches), never changed, so changes
+  merge stroke by stroke (`SketchDoc::merge`, via `models::merge`), and a
+  stroke is a plain value in the document, not an object of its own.
+- **Changes merge** as diagrams' do: the editor writes to the device's
+  copy and holds others' changes back while a stroke is under way.
+- **The browser makes the ids** (`Uuid::new_v4`), as for diagrams.
+- **One check for both sides.** `SketchDoc::validate` (counts, colors as
+  `#rrggbb`, widths, finite points within bounds) runs on the device
+  before writing and on the server before writing.
+- **The paper is always paper-white**, in every theme, so ink reads the
+  same to everyone and in downloads (PNG, from the canvas).
+- **With a stylus, fingers move the paper**, so a resting palm doesn't
+  draw; two fingers pinch to zoom. Shift, Ctrl, Cmd or Space held while
+  dragging moves it too, and `BackToContent` (shared with diagrams,
+  `components::canvas`) brings back a sketch scrolled out of sight.
+- **Any color, any width.** Pens and highlighters have a few preset
+  colors and a `ColorWheel` for the rest, and a slider for their width
+  (`MIN_WIDTH` to `MAX_WIDTH` in the document).
+- **Who may:** any member looks; `Permission::Edit` draws, renames and
+  copies; `Permission::Delete` trashes, restores and deletes.
+
+Not yet: public sketches, links to them (`ItemKind`), others' pointers,
+text and shapes on the page, pressure.
+
 ## Slide spaces
 
 A slide space holds presentations (`models::slides`),
@@ -334,6 +369,13 @@ Each comes from their **role**: one of the built-in roles
 Everyone on a board can read it, chat, talk in voice, study and answer
 meetings; those need no permission.
 
+Without `Delete`, `Edit` still trashes, restores and deletes a document
+(a page, diagram, deck, folder…) that only you have worked on: you made
+it and everything under it, and nobody else has changed any of them
+(`space_docs.others_edited`, kept by a trigger from `updated_by`;
+`Actor::may_bin`). So a page made by mistake needs no admin to clear it.
+Work items and spaces still need `Delete`.
+
 The built-in roles' default sets (`Role::default_permissions`, and
 `builtin_role_permissions()` in the migration, which a database test keeps
 equal):
@@ -383,7 +425,9 @@ keep their set as it was, without the new permission, so think about
 whether to add it to their `board_role_permissions` rows too.
 
 The settings page (`board/settings/`) lists the roles and their sets in its
-Roles tab, and members in its Members tab.
+Roles tab, and members (their roles, the default role and Invite) in its
+Members tab: the members card (`board/members.rs`), which
+`/boards/<id>/members` also shows to those without that tab.
 
 ## Seed
 

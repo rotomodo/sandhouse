@@ -359,7 +359,7 @@ fn ConnectedApps() -> Element {
                 None => rsx! { p { class: "form-hint", LoadingInline {} } },
                 Some(Err(err)) => rsx! { p { class: "form-error", role: "alert", "Couldn't load your apps: {err}" } },
                 Some(Ok(())) if apps.read().is_empty() => rsx! {
-                    p { class: "form-hint", "None yet. Apps you connect by signing in show here." }
+                    p { class: "form-hint", "None yet." }
                 },
                 Some(Ok(())) => rsx! {
                     ul { class: "token-list",

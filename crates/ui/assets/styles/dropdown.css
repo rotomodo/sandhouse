@@ -30,20 +30,11 @@
   backdrop-filter: var(--popover-filter);
   color: var(--text);
   box-shadow: var(--sheen), var(--popover-shadow);
-  opacity: 1;
-  transform: none;
-  transition: opacity var(--dur-fast) ease, transform var(--dur-fast) ease;
 }
 /* Open but not yet placed: out of sight rather than in the browser's
    default spot, mid-window. */
 .dropdown-menu:popover-open:not([data-placed]) { visibility: hidden; }
-@starting-style {
-  .dropdown-menu[data-placed] { opacity: 0; transform: translateY(-4px); }
-  .dropdown-menu[data-placed="above"] { transform: translateY(4px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dropdown-menu { transition: none; }
-}
+/* Its fade in is the placing script's (dropdown.rs). */
 
 .dropdown-label {
   margin: 4px 8px;

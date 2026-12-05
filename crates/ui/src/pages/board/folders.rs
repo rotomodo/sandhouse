@@ -232,7 +232,7 @@ pub(super) fn FolderMenu(
     let ctx = use_board();
     let id = folder.id;
     let space = folder.space_id;
-    let can_delete = ctx.can_in(space, Permission::Delete);
+    let can_delete = ctx.can_bin_id(space, id);
     let open = match use_route::<Route>() {
         Route::PageView { page, .. } | Route::WikiReader { page, .. } => Some(page),
         _ => None,

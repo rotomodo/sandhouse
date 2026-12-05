@@ -264,6 +264,9 @@ change it.
   written again by names finds the same shapes; sizes may be left out
   (the kind's own); an arrow's ends are a shape's id or `{x, y}`.
   `read_file` gives it in that form, with the real ids.
+- A sketch is `.ssketch` (`models::sketch::SketchFile`: title, paper,
+  and strokes, each a tool, a color, a width and flat points); a stroke's
+  id may be left out.
 - A presentation is `.sslides` (`models::slides::PresentationFile`:
   title, theme, and slides each with an id, a layout, a title, Markdown
   `body` and `aside`, and `notes`).
@@ -337,7 +340,8 @@ There's no tool to rename: writing a new `title` does it.
 
 Each goes through `actions::space_docs`: reading (and the history)
 takes what reading the space does, writing and moving `Edit`, taking
-things out (cards) and the trash `Delete`.
+things out (cards) and the trash `Delete`, or `Edit` for a file only the
+caller has worked on (`Actor::may_bin`).
 Pictures on pages, cards and slides are uploaded with `upload_image`
 (`page_id`, `deck_id`, `presentation_id`) and written into the Markdown.
 

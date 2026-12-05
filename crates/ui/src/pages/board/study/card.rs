@@ -18,7 +18,7 @@ use super::super::use_board;
 use crate::components::download::sentence;
 use crate::{
     components::{
-        ErrorLine, IconButton, Markdown,
+        ErrorLine, IconButton, Markdown, SaveButton,
         editor::LiveEditor,
         icon::{self, Icon},
         pictures::{PictureTarget, use_pictures},
@@ -368,9 +368,7 @@ pub(super) fn CardDialog(
                             "Save and add another"
                         }
                     }
-                    button { class: "button button-primary button-small", r#type: "button", disabled: saving.busy(), onclick: move |_| save(false),
-                        if saving.busy() { "Saving…" } else if is_new { "Add card" } else { "Save" }
-                    }
+                    SaveButton { busy: saving.busy(), small: true, label: if is_new { "Add card" } else { "Save" }, onclick: move |_| save(false) }
                 }
             }
         }

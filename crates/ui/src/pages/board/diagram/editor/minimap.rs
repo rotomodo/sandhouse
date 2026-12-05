@@ -6,6 +6,7 @@
 use dioxus::prelude::*;
 
 use super::{Ed, View, capture_in, focus_canvas};
+use crate::components::canvas::seen;
 use crate::pages::board::diagram::canvas::fill_of;
 use models::diagram::{Rect, ShapeKind};
 
@@ -94,18 +95,6 @@ pub(super) fn Minimap(ed: Ed) -> Element {
     }
 }
 
-/// What's on screen, on the canvas, from the view and the canvas's frame
-/// (`Ed::frame`); `None` before it's been measured.
-pub(super) fn seen(view: View, frame: (f64, f64, f64, f64)) -> Option<Rect> {
-    let (_, _, width, height) = frame;
-    (width > 0.0 && height > 0.0).then(|| (view.x, view.y, width / view.zoom, height / view.zoom))
-}
-
-/// Whether two rectangles share any of their area.
-pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
-    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
-}
-
 fn union(a: Rect, b: Rect) -> Rect {
     let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
     let (x1, y1) = ((a.0 + a.2).max(b.0 + b.2), (a.1 + a.3).max(b.1 + b.3));
@@ -140,19 +129,5 @@ mod tests {
         let tall = map_area((0.0, 0.0, 10.0, 500.0));
         assert!((tall.2 / tall.3 - MAP_W / MAP_H).abs() < 1e-9);
         assert!((tall.0 + tall.2 / 2.0 - 5.0).abs() < 1e-9, "about its middle");
-    }
-
-    #[test]
-    fn only_shared_area_overlaps() {
-        assert!(overlaps((0.0, 0.0, 10.0, 10.0), (5.0, 5.0, 10.0, 10.0)));
-        assert!(!overlaps((0.0, 0.0, 10.0, 10.0), (10.0, 0.0, 10.0, 10.0)), "touching edges don't");
-        assert!(!overlaps((0.0, 0.0, 10.0, 10.0), (0.0, 50.0, 10.0, 10.0)));
-    }
-
-    #[test]
-    fn nothing_is_seen_before_the_canvas_is_measured() {
-        let view = View { x: 10.0, y: 20.0, zoom: 2.0 };
-        assert_eq!(seen(view, (0.0, 0.0, 0.0, 0.0)), None);
-        assert_eq!(seen(view, (5.0, 5.0, 400.0, 300.0)), Some((10.0, 20.0, 200.0, 150.0)));
     }
 }

@@ -22,6 +22,7 @@ use models::{
 
 mod activity;
 mod discover;
+pub mod invite_links;
 mod members;
 mod roles;
 mod settings;
@@ -318,8 +319,8 @@ pub(crate) async fn hold_board(tx: &mut Transaction<'_, Postgres>, board: Uuid) 
     Ok(())
 }
 
-/// Deletes the board, with everything in it, if `owner` owns it. Posts
-/// about it stay, without it.
+/// Deletes the board, with everything in it and the posts about it, if
+/// `owner` owns it.
 pub async fn delete(db: &PgPool, board: Uuid, owner: Uuid) -> sqlx::Result<bool> {
     sqlx::query!("DELETE FROM boards WHERE id = $1 AND owner_id = $2", board, owner).one(db).await
 }

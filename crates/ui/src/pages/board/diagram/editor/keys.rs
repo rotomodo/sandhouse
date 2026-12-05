@@ -39,6 +39,7 @@ pub(super) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("R, O, D, N, T, C", "Rectangle, ellipse, decision, note, text, container"),
             ("Double-click", "Write in a shape, or add a box"),
             ("Enter or F2", "Write in what's selected"),
+            ("Esc or Ctrl + Enter", "Finish writing"),
             ("Alt + drag", "Don't snap to the grid or other shapes"),
         ],
     ),

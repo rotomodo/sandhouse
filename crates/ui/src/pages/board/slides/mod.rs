@@ -120,8 +120,6 @@ pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
                         NewButton { label: "New presentation", onclick: add }
                     }
                 },
-                "Make slide decks together: pick a layout for each slide and write it in Markdown. "
-                "Then present it, and the board can follow along on their own screens."
             }
         }
     } else {
@@ -269,7 +267,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         }
     };
     let can_edit = ctx.can_change(&found);
-    let can_delete = ctx.can_in(found.space, Permission::Delete);
+    let can_delete = ctx.can_bin(&found);
     let title = found.title.clone();
     let presentation_id = presentation;
     let space_id = found.space;

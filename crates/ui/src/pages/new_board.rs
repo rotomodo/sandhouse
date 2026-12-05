@@ -33,7 +33,6 @@ pub fn NewBoard() -> Element {
         document::Title { "New board · SandHouse" }
         main { class: "compose-page look-glass",
             h1 { "New board" }
-            p { class: "compose-intro", "A board is a place to collaborate: take notes, assign tasks, and more." }
             match (signed_in, unconfirmed) {
                 (false, _) => rsx! {
                     GuestBoardForm {}

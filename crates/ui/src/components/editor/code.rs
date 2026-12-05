@@ -34,20 +34,21 @@ use self::menus::{Edit, Kind, Menu, Menus, Offers, Place};
 use super::{
     PLACEHOLDER,
     format::Format,
-    shared_text::{Hooks, SharedText},
+    shared_text::{Hooks, People, Placed, SharedText, ShownCaret},
     table::{TABLE_OPS, TableOp},
     templates::TemplateSource,
 };
 use crate::{
     components::{
         item_links::LinkSource,
-        markdown::{ItemLinks, to_html, to_wiki_html, use_item_links},
+        markdown::{ItemLinks, editor_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
         take_picked_files,
     },
     sleep,
 };
 use models::{
+    gateway::CARET_REFRESH_SECS,
     item::LinkTarget,
     text_changes::{self, Change},
 };
@@ -56,8 +57,9 @@ const BRIDGE: &str = include_str!("cm_bridge.js");
 // `dx serve` copies this folder when it builds the app, not when what's in
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
 // bundle from its next rebuild (a change to Rust code, or a restart). It
-// also bundles each script's chunks back into it, so a path relative to a
-// chunk can't be counted on (see `math.js`'s fonts). The app loads its
+// also bundles each script's chunks back into it (release builds undo that:
+// `build/includes/split-markdown.sh`), so a path relative to a chunk can't
+// be counted on (see `math.js`'s fonts). The app loads its
 // `reader.js` and `editor.js` as it starts (`markdown::start_markdown`).
 pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
 /// How long typing in the link picker pauses before it searches, in
@@ -91,6 +93,10 @@ enum ToJs<'a> {
         items: Option<&'a ItemLinks>,
         /// The table menu: `[slug, label]` each.
         ops: Vec<(&'static str, &'static str)>,
+        /// How often to say where the caret is while it hasn't moved, in
+        /// ms; never, for a text not shared.
+        #[serde(rename = "caretEvery")]
+        caret_every: Option<u32>,
     },
     /// Others' changes to the text as of `rev`, to take in unless there's
     /// typing it hasn't sent (`text_sync::Offer`).
@@ -133,6 +139,11 @@ enum ToJs<'a> {
     Anchors {
         list: &'a [String],
     },
+    /// Others' carets, all of them, in the text as of `rev`.
+    Carets {
+        rev: u64,
+        list: Vec<ShownCaret>,
+    },
     Start,
     Destroy,
 }
@@ -152,6 +163,12 @@ enum FromJs {
     /// Offer `seq` taken in.
     Shown {
         seq: u64,
+    },
+    /// Where the selection is, `[anchor, head]` in the text at `rev`;
+    /// none: focus left it.
+    Caret {
+        rev: u64,
+        sel: Option<(usize, usize)>,
     },
     Open {
         href: String,
@@ -197,13 +214,7 @@ pub(super) fn CodeEditor(
     autofocus: bool,
     shared: Option<SharedText>,
 ) -> Element {
-    // The box's id, this editor's own: one closing as another opens with
-    // the same `id` (another page) can still be on the page as this one's
-    // bridge looks for its box, in the apps (see `cm_bridge.js`).
-    let mount = use_hook(|| {
-        static MOUNTS: AtomicU64 = AtomicU64::new(0);
-        format!("{id}-cm{}", MOUNTS.fetch_add(1, Ordering::Relaxed))
-    });
+    let mount = use_hook(|| mount_id(&id));
     let mut js = use_signal(|| None::<Eval>);
     // The token `shared.attach` gave, to detach with.
     let mut attached = use_signal(|| 0u64);
@@ -266,9 +277,20 @@ pub(super) fn CodeEditor(
                 let _ = js.send(ToJs::Reset { text: &text, rev });
             }
         });
+        // Others' carets, with who they are, where the board says.
+        let people = try_use_context::<People>();
+        let carets = use_callback(move |(rev, placed): (u64, Vec<Placed>)| {
+            if let (Some(js), Some(people)) = (*js.peek(), people) {
+                let _ = js.send(ToJs::Carets { rev, list: people.show(placed) });
+            }
+        });
         use_hook(move || {
             let (text, at, token) = match shared {
-                Some(shared) => shared.attach(Hooks { opened: Some(reset), offer: Some(offer) }),
+                Some(shared) => shared.attach(Hooks {
+                    opened: Some(reset),
+                    offer: Some(offer),
+                    carets: people.is_some().then_some(carets),
+                }),
                 None => (text, 0, 0),
             };
             attached.set(token);
@@ -288,6 +310,7 @@ pub(super) fn CodeEditor(
                     .filter(|op| **op != TableOp::AsMarkdown)
                     .map(|op| (op.slug(), op.label()))
                     .collect(),
+                caret_every: shared.map(|_| CARET_REFRESH_SECS * 1000),
             });
             js.set(Some(eval));
             if let Some(shared) = shared {
@@ -315,6 +338,11 @@ pub(super) fn CodeEditor(
                         FromJs::Shown { seq } => {
                             if let Some(shared) = shared {
                                 shared.took(seq);
+                            }
+                        }
+                        FromJs::Caret { rev: at, sel } => {
+                            if let Some(shared) = shared {
+                                shared.caret(at, sel);
                             }
                         }
                         FromJs::Menu { seq, kind, place } => menus::menu_for(lists, eval, seq, kind, place),
@@ -437,6 +465,7 @@ pub(super) fn CodeEditor(
     use_drop(move || {
         if let Some(shared) = shared {
             shared.detach(*attached.peek());
+            shared.caret(0, None);
         }
         if let Some(js) = *js.peek() {
             let _ = js.send(ToJs::Destroy);
@@ -449,13 +478,14 @@ pub(super) fn CodeEditor(
             // sight until its first look is in (or that's slow and it's
             // in its box: then as it is), but laid out, so it can draw
             // itself and the page keeps its height. Rendered on the
-            // server, it holds the text as HTML for whatever reads pages
-            // without running them (search engines), never shown: the
-            // bridge empties it.
+            // server, it holds the text as the editor draws it
+            // (`markdown::editor_html`), showing from the start: the
+            // editor takes its place once it's drawn the same (the
+            // bridge), and hydrating keeps the server's class.
             div {
                 id: "{mount}",
-                class: if ready() || (slow() && mounted()) { "le-code-mount markdown" } else { "le-code-mount le-code-waiting markdown" },
-                dangerous_inner_html: server_html(&source, wiki_links.as_deref()),
+                class: if cfg!(feature = "server") || ready() || (slow() && mounted()) { "le-code-mount markdown" } else { "le-code-mount le-code-waiting markdown" },
+                dangerous_inner_html: server_html(&source, wiki_links.as_deref(), items.as_ref(), read_only),
             }
             if pictures.is_some() {
                 // `/image`'s file box, opened by the editor.
@@ -489,15 +519,33 @@ pub(super) fn CodeEditor(
     }
 }
 
-/// The text as HTML in the editor's box, rendered on the server, for what
-/// reads pages without running them; in the browser and the apps, nothing
-/// (the editor draws it).
-fn server_html(source: &str, wiki: Option<&[(String, String)]>) -> String {
+/// The id of the editor's box, which the bridge finds it by.
+///
+/// On the server and in the browser, `{id}-cm`: the same on both sides,
+/// because hydrating keeps the server's attributes. An id the two worked
+/// out apart (a counter) leaves the bridge looking for a box that isn't
+/// there, and server-rendered text (a public wiki) hidden for good.
+///
+/// In the apps, it's unique to this editor. Dioxus sends the page's changes
+/// by another way than it runs the bridge, so the box of an editor that just
+/// closed (the page before, its editor with the same `id`) can still be on
+/// the page, let go of, when the next one's bridge looks for its own. Found
+/// by a shared id, the new editor drew into the box about to go, and its own
+/// stayed empty: moving quickly between pages showed none of their text.
+fn mount_id(id: &str) -> String {
+    if cfg!(feature = "native") {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        format!("{id}-cm-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+    } else {
+        format!("{id}-cm")
+    }
+}
+
+/// The text in the editor's box, rendered on the server, as the editor
+/// draws it; in the browser and the apps, nothing (the editor draws it).
+fn server_html(source: &str, wiki: Option<&[(String, String)]>, items: Option<&ItemLinks>, read_only: bool) -> String {
     if !cfg!(feature = "server") {
         return String::new();
     }
-    match wiki {
-        Some(links) => to_wiki_html(source, links, None),
-        None => to_html(source, None),
-    }
+    editor_html(source, wiki, items, read_only)
 }

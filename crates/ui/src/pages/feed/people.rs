@@ -6,22 +6,22 @@
 
 use dioxus::prelude::*;
 
-use super::FeedQuery;
-use models::{
-    friend::Friendship,
-    matching::{FindPeople, Listed, You},
-};
+use super::{FeedQuery, discover_key};
 use crate::{
     Route,
-    cache::loaded,
+    cache::{use_cached, use_refreshed},
     components::{
         Avatar, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, FriendAction, InviteItems,
-        LoadingBoundary,
+        LoadError, Loading, LoadingBoundary,
         icon::{self, Icon},
         use_mutation,
     },
     error_text,
     shell::use_my_boards,
+};
+use models::{
+    friend::Friendship,
+    matching::{FindPeople, Listed, You},
 };
 
 /// Who's found. Only the list waits for them: the bar and heading above
@@ -31,20 +31,18 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
     rsx! { LoadingBoundary { FoundPeople { query } } }
 }
 
+/// Seen before, they show at once, from the cache, while they're fetched
+/// again.
 #[component]
 fn FoundPeople(query: FeedQuery) -> Element {
-    let found = {
-        let query = query.clone();
-        use_server_future(move || {
-            let (kind, search) = (query.kind, query.search());
-            async move { api::people::find_people(kind, search).await.map_err(|err| error_text(&err)) }
-        })?
-    };
+    let loaded = use_cached(query.clone(), discover_key, |_| true, fetch_people)?;
+    let shown = use_refreshed(&loaded, query.clone(), |_| false, fetch_people);
     let signed_in = use_my_boards().boards.read().is_some();
 
-    let FindPeople { people, ranked, filtered, you } = match loaded(found, "load people") {
-        Ok(found) => found,
-        Err(shown) => return shown,
+    let FindPeople { people, ranked, filtered, you } = match shown.result {
+        Some(Ok(found)) => found,
+        Some(Err(err)) => return rsx! { LoadError { what: "load people", err } },
+        None => return rsx! { Loading {} },
     };
 
     rsx! {
@@ -237,4 +235,8 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
             }
         }
     }
+}
+
+async fn fetch_people(query: FeedQuery) -> Result<FindPeople, String> {
+    api::people::find_people(query.kind, query.search()).await.map_err(|err| error_text(&err))
 }

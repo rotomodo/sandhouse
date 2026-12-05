@@ -103,7 +103,7 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
                             p { "Start a conversation with {name}." }
                         } else {
                             p { "You and {name} aren't friends, so this goes to their message requests." }
-                            p { "You can send one message until they accept it, so make it count: say who you are and why you're writing." }
+                            p { "You can send one message until they accept it." }
                         }
                     }
                 }

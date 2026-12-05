@@ -16,7 +16,7 @@ from the browser.
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`).
 - An iOS simulator runtime matching Xcode (Xcode → Settings → Components).
 - The dx CLI at the version in `build/dev/Dockerfile.app`:
-  `cargo install dioxus-cli --version 0.8.0-alpha.3 --locked`
+  `cargo install dioxus-cli --version 0.8.0-alpha.4 --locked`
 - Rust's iOS targets: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
 
 ## Building and running
@@ -67,7 +67,7 @@ Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
 libxdo-dev libssl-dev pkg-config`. On NixOS, wrap each command below in:
 
 ```sh
-nix-shell -p dioxus-cli pkg-config webkitgtk_4_1 gtk3 libsoup_3 xdotool openssl --run '…'
+nix-shell -p dioxus-cli pkg-config webkitgtk_4_1 gtk3 libsoup_3 xdotool openssl dbus --run '…'
 ```
 
 | What | Command |

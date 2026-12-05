@@ -32,19 +32,23 @@ pub async fn connect(options: WebSocketOptions) -> Result<Websocket<ToGateway, F
 #[cfg(feature = "server")]
 async fn serve(state: AppState, me: Uuid, mut socket: TypedWebsocket<ToGateway, FromGateway>) {
     let mut open = std::collections::HashSet::new();
-    talk(&state, me, &mut socket, &mut open).await;
+    let mut carets = backend::carets::Carets::new(me);
+    talk(&state, me, &mut socket, &mut open, &mut carets).await;
     backend::presence::moved(&state, me, &open, &Default::default()).await;
+    carets.leave(&state).await;
 }
 
 /// `serve`'s back and forth. Open documents' edits (`backend::doc_stream`)
 /// go out one message at a time between the rest, so a big paste holds
-/// nothing else up.
+/// nothing else up. Carets said here are noted in `carets`, to take back
+/// when it ends.
 #[cfg(feature = "server")]
 async fn talk(
     state: &AppState,
     me: Uuid,
     socket: &mut TypedWebsocket<ToGateway, FromGateway>,
     open: &mut std::collections::HashSet<Uuid>,
+    carets: &mut backend::carets::Carets,
 ) {
     use std::{collections::HashSet, time::Duration};
 
@@ -81,6 +85,14 @@ async fn talk(
                         FromGateway::Subscribed { topics: allowed }
                     }
                     Ok(ToGateway::Docs { open: docs_open }) => docs.set(docs_open).await,
+                    Ok(ToGateway::HearCarets) => {
+                        docs.hear_carets();
+                        continue;
+                    }
+                    Ok(ToGateway::Caret { doc, caret }) => {
+                        carets.say(state, &docs, doc, caret).await;
+                        continue;
+                    }
                     Ok(ToGateway::Ping) => {
                         if noted.elapsed() >= presence::REFRESH {
                             presence::still(state, me, open).await;

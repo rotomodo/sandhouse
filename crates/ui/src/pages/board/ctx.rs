@@ -7,7 +7,12 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{channel_dialog::PeopleFor, space_dialog::IconFor, templates::TemplateFor, work_items::ItemsCtx};
-use crate::{Route, components::DialogSlot, device_docs::DeviceDocs, stored};
+use crate::{
+    Route,
+    components::{DialogSlot, Person},
+    device_docs::DeviceDocs,
+    stored,
+};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
@@ -17,11 +22,18 @@ use models::{
     work_item::WorkItemState,
 };
 
+/// Each person's color where others see them (diagram pointers, carets in
+/// text), by where they are among the board's members.
+const PERSON_COLORS: [&str; 8] =
+    ["#e5484d", "#3e63dd", "#30a46c", "#f76b15", "#8e4ec6", "#0090ff", "#d6409f", "#12a594"];
+
 /// The open board and its side panel's contents, for everything inside it.
 /// Only exists for members.
 #[derive(Clone, Copy)]
 pub(crate) struct BoardCtx {
     pub board: Signal<Board>,
+    /// Who's signed in (`shell::use_me`), for what's theirs alone.
+    pub me: Option<Uuid>,
     pub nav: Signal<BoardNav>,
     /// The board's documents on this device (`device_docs`).
     pub docs: DeviceDocs,
@@ -169,6 +181,22 @@ impl BoardCtx {
         self.can_change_in(doc.space, doc.trashed_at.is_some())
     }
 
+    /// Whether you may put document `doc` in the trash, take it out or
+    /// delete it for good: what your role allows, or, if you may add
+    /// documents, one that only you have worked on. The server also checks
+    /// what's under it (`Actor::may_bin`).
+    pub fn can_bin(self, doc: &DocMeta) -> bool {
+        // One made here and not sent yet has no maker on it.
+        let mine = doc.created_by.is_none_or(|by| Some(by) == self.me);
+        self.can_in(doc.space, Permission::Delete)
+            || (self.can_in(doc.space, Permission::Edit) && mine && !doc.others_edited)
+    }
+
+    /// `can_bin`, for document `id` in `space`, as this device has it.
+    pub fn can_bin_id(self, space: Uuid, id: Uuid) -> bool {
+        self.can_in(space, Permission::Delete) || self.docs.meta(self.id(), id).is_some_and(|doc| self.can_bin(&doc))
+    }
+
     /// `can_change`, for a document in `space` that's `trashed` or not.
     pub fn can_change_in(self, space: Uuid, trashed: bool) -> bool {
         self.can_in(space, Permission::Edit) && !trashed && self.space(space).is_some()
@@ -183,6 +211,22 @@ impl BoardCtx {
     pub fn member_name(self, id: Uuid) -> Option<String> {
         let board = self.board.read();
         board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
+    }
+
+    /// How someone shows to others where they're working (their pointer,
+    /// their caret): their username ("Someone" without one, or off the
+    /// board: never their email), avatar and color. Peeked, for the loops
+    /// that ask.
+    pub fn person(self, id: Uuid) -> Person {
+        let board = self.board.peek();
+        let place = board.members.iter().position(|member| member.id == id);
+        let member = place.map(|i| &board.members[i]);
+        Person {
+            id,
+            name: member.and_then(|member| member.username.clone()).unwrap_or_else(|| "Someone".to_owned()),
+            avatar_url: member.and_then(|member| member.avatar_url.clone()),
+            color: PERSON_COLORS[place.unwrap_or(0) % PERSON_COLORS.len()],
+        }
     }
 
     /// One of the board's spaces, as the side panel has it; `None` if it's

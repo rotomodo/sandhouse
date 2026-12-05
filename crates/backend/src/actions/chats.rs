@@ -23,7 +23,7 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult, Actor, Found, Via, invalid};
 use crate::db::{self, direct::Standing};
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, ChannelThread, ChatOpen, Reaction, too_many_pins},
+    channel::{Channel, ChannelKind, ChannelMessage, ChannelThread, ChatOpen, ChatSearch, Reaction, too_many_pins},
     notify::NotifyLevel,
     space::clean_emoji,
 };
@@ -280,6 +280,18 @@ pub async fn pin(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid, message: Uu
 pub async fn pins(actor: &Actor<'_>, on: Option<Uuid>, channel: Uuid) -> ActionResult<Vec<ChannelMessage>> {
     actor.chat(on, channel, ChatNeed::Read).await?.text()?;
     Ok(db::channels::pinned(&actor.state.db, channel).await?)
+}
+
+/// Its messages that match `text`, newest first (`db::channels::search`).
+pub async fn search(
+    actor: &Actor<'_>,
+    on: Option<Uuid>,
+    channel: Uuid,
+    text: &str,
+) -> ActionResult<Vec<ChannelMessage>> {
+    let text = ChatSearch::text(text)?;
+    actor.chat(on, channel, ChatNeed::Read).await?.text()?;
+    Ok(db::channels::search(&actor.state.db, channel, &text, ChatSearch::LIMIT).await?)
 }
 
 /// How much of it reaches them when they're not looking, set apart from

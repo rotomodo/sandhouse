@@ -34,6 +34,14 @@
 .button-ghost:hover { background: var(--button-ghost-hover); color: var(--text); }
 button.button { font-family: inherit; cursor: pointer; }
 .button:disabled { opacity: 0.5; cursor: default; }
+/* A Save with nothing to save (SaveButton): faint, saying "Saved". */
+.button-primary.button-saved {
+  opacity: 1;
+  border-color: color-mix(in oklch, var(--accent) 12%, transparent);
+  background: color-mix(in oklch, var(--accent-soft) 35%, transparent);
+  color: color-mix(in oklch, var(--accent) 55%, transparent);
+  box-shadow: none;
+}
 .button:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 /* Irreversible actions: account deletion. */
 .button-danger { border-color: var(--down); color: var(--down); background: var(--surface); }

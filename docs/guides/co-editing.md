@@ -15,7 +15,7 @@ Nobody's change replaces changes it never saw.
 | Work items' bodies | a space document each (`models::work_item::WORK_ITEM`, with the item's id), on the device as pages are: its description edited live as a page's body is; its title, checklists and sub-items are edits of it, merged by field and by id | as pages, and `db::work_items`, `db::subitems` (the server's changes) |
 | Work items' other fields | in the item's row, each field saved on its own (`WorkItemChange`), so changing one never touches the rest | `db::work_items::change`, `api::work_items::change_work_item` |
 | Decks and their saved quizzes | a space document each (Loro), kept on the device (`ui::device_docs`): the app writes changes there, and they go up as edits, merged by field and by card id, as assistants' whole files are; a quiz's questions change as a whole, so the last write of them wins | `models::space_doc`, `ui::device_docs`, `db::space_docs`, `actions::space_docs`, `actions::sync` |
-| Diagrams, presentations | a space document each, kept on the device as decks are: merged by shape and arrow id, or slide id. The editors write the whole drawing or deck of slides to the device's copy (below) | `ui::device_docs::use_synced`, `board/diagram/editor/save.rs`, `board/slides/editor.rs` |
+| Diagrams, sketches, presentations | a space document each, kept on the device as decks are: merged by shape and arrow id, stroke id, or slide id. The editors write the whole drawing or deck of slides to the device's copy (below) | `ui::device_docs::use_synced`, `board/diagram/editor/save.rs`, `board/draw/editor.rs`, `board/slides/editor.rs` |
 | Where a document sits, and the trash | its row's (`space_docs.parent_id`, `position`, `trashed_at`), changed by a device's push (`PushDoc::place`, `trash`) or MCP's file tools: the last to reach the server wins, and a device shows its own until the server has it | `ui::device_docs::pending`, `db::sync::push`, `actions::space_docs` |
 
 ### Diagram and slide editors
@@ -165,6 +165,27 @@ before can't land on it.
   `models::collab`, `models::text_changes`, `tests/db/space_docs.rs`, `tests/db/latex.rs`, a work
   item's in `tests/db/actions_files.rs`) walk through these cases; add
   one when you change the rules.
+
+### Carets
+
+Everyone else editing a text shows as a caret in their color with a flag
+atop it, which hovered shows their avatar and username
+(`components::PresenceCard`'s markup), and what they've selected tinted
+(`js/src/shared/carets.js`, both editors). Where a caret is goes as a pair of Loro cursors
+(`LoroText::get_cursor`, `models::gateway::Caret`), not offsets, so it
+stays by the same words through edits made before it arrives
+(`DocSync::caret`, `place`). Both ends work only while the editor shows
+the document as it is (`DocSync::shows_now`): the editor says where it
+is once its typing has gone, at that `rev` (the bridges' `sayCaret`), and
+others' are placed for it after it's taken in what's come
+(`SharedText::show_carets`), which it applies only if it's still at that
+`rev`; between, it moves those it has along with its own typing. A
+cursor names its text, so in a LaTeX document only the open file's show.
+They travel over the gateway ([The gateway](gateway.md)); who they are
+(`components::Person`: name, avatar and color) is the board's
+(`BoardCtx::person`, given to editors as `People`), as diagrams'
+pointers are, whose card shows while the mouse is near
+(`overlays::pointer_under`).
 
 ### A new kind of text to edit together
 

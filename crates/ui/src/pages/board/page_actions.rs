@@ -44,7 +44,7 @@ pub(super) fn PageActions(
         Route::PageView { page, .. } | Route::WikiReader { page, .. } => Some(page),
         _ => None,
     };
-    let can_delete = ctx.can_in(page.space_id, Permission::Delete);
+    let can_delete = ctx.can_bin_id(page.space_id, page.id);
     // A wiki's page that isn't its home yet, for those who change the
     // wiki's settings.
     let can_be_home = ctx.space(page.space_id).is_some_and(|space| {

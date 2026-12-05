@@ -34,10 +34,17 @@ ErrorLine { error: restore.error() }
 - Not Dioxus's `use_action`: it drops `HttpError::status`.
 - Rows of a list that report to one error line atop it (the trash) each
   make theirs from that signal: `Mutation { busy: use_signal(|| false), error }`.
-- Forms that also say "Saved" (the account pages) use `FormStatus`,
+- A form's Save is a `SaveButton { busy, dirty }`: "Saving…" while
+  `busy`, and faint, off and saying "Saved" while `dirty` is false
+  (nothing changed since the last save). No "Saved" line beside it;
+  failures still go in an `ErrorLine`. `label` ("Save profile", "Add
+  card"), `small`, and `onclick` for a plain button instead of submit.
+  Forms that make something new leave `dirty` at its default, `true`.
+- Forms that say what happened ("Email changed.") use `FormStatus`,
   `StatusLine` and `SubmitButton`, and send with `FormStatus::run(status,
-  call, |answer| "Saved.")`: `Saving` meanwhile, then `Saved` with what
-  `on_ok` returns, or `Failed` with why not.
+  call, |answer| "Email changed.")`: `Saving` meanwhile, then `Saved` with
+  what `on_ok` returns, or `Failed` with why not. With a `SaveButton`
+  instead, show only `status().error()` in an `ErrorLine`.
 - A password box is a `PasswordField { id, label }`: `new` for one being
   chosen (minimum length, `new-password`), `hint` under it, `name` in a
   form that posts, `value` (a `Signal<String>`) in one that sends from
@@ -126,6 +133,14 @@ Something small that loads on a page (a status pill, a count) uses
   step) and run it again, rather than editing them.
 - `EmptyState { icon, title, action, "the line" }`: `div.wk-empty`, or
   another `class` with its `{class}-icon`.
+- Back arrows: `BackButton { fallback }` (a page's "‹ Back"), `ScreenBar`
+  (phones' slim bar), or for other markup `BackLink { class, fallback,
+  label, children }`. They go Back like a swipe does, or replace the page
+  with `fallback` when Back would leave the app. Never a bare `Link` or
+  `navigator().push` for a way back: it adds a page, and Back from there
+  comes back here (a loop). Leaving a page whose thing is gone (trashed,
+  declined) is `history::leave_for(route)`, which replaces it so Back
+  skips it.
 - `NotHere { icon, noun, hint, back }`: "This {noun} isn't here", for a
   board's page whose thing was deleted. `.map_err(not_found)` on the loader
   gives the `(not found?, message)` it and `LoadError` need. Public pages
@@ -157,9 +172,9 @@ the opening, so each one starts with fresh signals.
 
 `DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy() }` is
 a dialog form's footer: the button that submits it and Cancel, which
-closes `dialog`. `busy_label` ("Saving…") while busy, `disabled` when
-there's nothing to save yet; `onclick` makes it a plain button that does
-that instead of submitting, `danger` a red one.
+closes `dialog`. `busy_label` ("Saving…") while busy, `saved` when
+there's nothing to save (it's a `SaveButton`); `onclick` makes it a plain
+button that does that instead of submitting, `danger` a red one.
 
 ## Spaces of documents
 
@@ -223,8 +238,8 @@ A screen people come back to loads through `use_cached`
 (`crates/ui/src/cache.rs`) instead of `use_server_future`, so coming back
 shows what it showed last time at once, with no loading screen, and the
 fresh copy follows. In the apps it's kept on disk too, so the app opens on
-it. The shell, the board's frame, and every space and page screen do;
-follow them:
+it. The shell, the board's frame, every space and page screen, Discover's
+views, posts and profiles do; follow them:
 
 1. **A `cache::Key`** for it, one per screen that loads as a whole. Import
    it as `Key as CacheKey` where Dioxus' keyboard `Key` is in use.
@@ -234,10 +249,9 @@ follow them:
    rendered on the server.
 3. **When it's `stale`** (shown from the cache), fetch it again at once.
    - A screen drawn straight from what it loaded: wrap it in
-     `use_refreshed` (`pages/board/refresh.rs`), which does that and shows
-     the fresh copy in place; its `refetch` is what a gateway loop or a
-     change made here calls (not `restart`, which brings the loading
-     screen back).
+     `cache::use_refreshed`, which does that and shows the fresh copy in
+     place; its `fresh` says what's shown came from the server this visit
+     (Discover reports what it showed only then).
    - A screen that copies what it loaded into signals: pass `stale` to that
      component and run its gateway loop once without waiting first.
 4. **Put back what's shown** (`Cache::put`, or `Cache::update` to change
@@ -267,11 +281,13 @@ its own header and `ChatView`:
   attach files, threads; not in a DM that's still a message request),
   `reportable` (a DM's Report on others' messages). Memos, so they follow
   what the page learns.
-- `ChatView`: the messages, the box, threads, pins. The page passes its
+- `ChatView`: the messages, the box, threads, pins, search. The page passes its
   `name`, `placeholder`, `start` (what's above the first message),
   `banner` (above the box: a DM's Accept/Decline), and `onitem` where a
   message can become a work item (a board's).
-- `PinsButton` goes in the page's header, under the same `ChatCtx`.
+- `SearchButton` and `PinsButton` go in the page's header, under the
+  same `ChatCtx`. What they open lists messages with `chat::listed`, so a
+  new list of messages looks the same.
 
 Everything goes through `api::chats`, which takes a chat's id wherever it
 is. Something new for chats goes in `components/chat/`, not in one page,
@@ -299,6 +315,21 @@ documents) puts `folders::FolderBar` atop them, shows only those whose
 `folders::MoveTo`; a document made there goes in it (`DeviceDocs::create`
 with the folder as its parent; the LaTeX list, not on the device yet,
 uses `folders::made_in`).
+
+## Canvases and colors
+
+A canvas you pan and zoom (diagrams, sketches) keeps what's on screen
+as `components::canvas::View`, fits a drawing with `canvas::fit`, and
+when `wandered_off` says nothing drawn is on screen, shows
+`BackToContent` over it, which should fit the drawing again.
+`capture_pointer` keeps a drag's moves coming to an element wherever the
+pointer goes. Shift, Ctrl, Cmd or Space held while dragging moves the
+sketch canvas, whatever the tool.
+
+A free choice of color is `ColorWheel` (hue, strength, brightness and a
+`#rrggbb` box), put inside a `Dropdown` opened by a swatch, beside a few
+preset swatches; choices from a short list (a paper, a layout) are a
+`Dropdown` of `DropdownItem`s, not a `select`.
 
 ## Links
 

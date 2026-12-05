@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use models::discovery::PostSort;
 
 use super::icon::{self, Icon};
 use crate::{
@@ -7,7 +8,7 @@ use crate::{
 };
 
 /// Discover's search field, in the bar under the top bar: searches posts,
-/// people or boards, whichever is showing, keeping the kind.
+/// people or boards, whichever is showing, keeping the kind and order.
 #[component]
 pub fn SearchBox(query: FeedQuery) -> Element {
     let mut text = use_signal(|| query.text.clone());
@@ -45,6 +46,10 @@ pub fn SearchBox(query: FeedQuery) -> Element {
             }
             if let Some(kind) = query.kind {
                 input { r#type: "hidden", name: "kind", value: kind.slug() }
+            }
+            // Kept for when the search is cleared; results are best match first.
+            if query.sort != PostSort::default() {
+                input { r#type: "hidden", name: "sort", value: query.sort.slug() }
             }
         }
     }

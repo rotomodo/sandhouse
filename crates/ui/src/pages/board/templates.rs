@@ -106,7 +106,7 @@ fn TemplateList(target: TemplateFor) -> Element {
         div { class: "form template-list",
             if groups.is_empty() {
                 p { class: "template-empty",
-                    "No templates yet. Mark any page as a template from its ⋯ menu, then make new pages from it here."
+                    "No templates yet. Mark any page as a template from its ⋯ menu."
                 }
             }
             for (space, templates) in groups {

@@ -8,7 +8,8 @@
 # --out-dir dist`, see .github/workflows/ci.yml) and this only packages it,
 # so the build cache stays in CI and the droplet just pulls the image.
 #
-# To build it locally, run the same dx bundle into dist/ and copy the
+# To build it locally, run the same dx bundle into dist/, then
+# `build/includes/split-markdown.sh dist/public/assets`, and copy the
 # worker and the two services in (`cargo build --release -p ant-worker -p
 # ant-pdf -p ant-latex`, then those three from target/release/ to dist/)
 # first, then:

@@ -12,14 +12,64 @@
 //! opens (`attach`). A new kind of text to edit together needs nothing
 //! here, only a `DocOf` variant with where its text is (`DocOf::text_at`).
 //!
+//! Carets cross the same way: the editor's selection goes to the others
+//! with the document open (`caret`), and theirs come back placed in the
+//! editor's text (`Hooks::carets`), through the gateway.
+//!
 //! See `docs/guides/co-editing.md`.
 
 use dioxus::prelude::*;
+use serde::Serialize;
 use uuid::Uuid;
 
 use super::text_sync::{DocSync, Offer, Refused};
-use crate::device_docs::{DeviceDocs, use_device_docs};
+use crate::{
+    components::{Person, insect_src},
+    device_docs::{DeviceDocs, use_device_docs},
+    gateway::{Gateway, try_use_gateway},
+};
 use models::{collab::DocOf, text_changes::Change};
+
+/// Who someone is, for their caret: their name, avatar and color.
+/// Whoever the editor's for provides it (a board: its members,
+/// `BoardCtx::person`); without it, others' carets don't show.
+#[derive(Clone, Copy)]
+pub(crate) struct People(pub Callback<Uuid, Person>);
+
+impl People {
+    /// `placed`, with who each is, for the editor to draw.
+    pub(crate) fn show(self, placed: Vec<Placed>) -> Vec<ShownCaret> {
+        placed
+            .into_iter()
+            .map(|Placed { user, anchor, head }| {
+                let Person { id, name, avatar_url, color } = self.0.call(user);
+                ShownCaret { anchor, head, name, color, photo: avatar_url, insect: insect_src(id) }
+            })
+            .collect()
+    }
+}
+
+/// Someone else's caret, as an editor draws it (js/src/shared/carets.js),
+/// with the card hovering it shows (`PresenceCard`'s markup).
+#[derive(Serialize)]
+pub(crate) struct ShownCaret {
+    anchor: usize,
+    head: usize,
+    name: String,
+    color: &'static str,
+    /// Their photo, if they have one.
+    photo: Option<String>,
+    /// Their insect: when there's no photo, or it fails to load.
+    insect: String,
+}
+
+/// Someone else's caret in the editor's text, in UTF-16 units.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Placed {
+    pub user: Uuid,
+    pub anchor: usize,
+    pub head: usize,
+}
 
 /// What an editor does with what happens to its text. Both optional.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -30,6 +80,9 @@ pub(crate) struct Hooks {
     /// Others' changes, to take in (`SharedText::took`) unless there's
     /// typing it hasn't sent.
     pub offer: Option<Callback<Offer>>,
+    /// Others' carets, all of them, in the text as of this rev: shown if
+    /// the editor's still at it with no typing waiting.
+    pub carets: Option<Callback<(u64, Vec<Placed>)>>,
 }
 
 /// One text being edited. `Copy`, so every handler can hold it.
@@ -53,6 +106,8 @@ pub(crate) struct SharedText {
     /// Where its editor hears from it, and which attaching set them (0:
     /// `use_shared_text`'s).
     hooks: CopyValue<(u64, Hooks)>,
+    /// Where carets come and go; none outside the shell.
+    gateway: Option<Gateway>,
 }
 
 /// `of` on `board`, shown as `text` until it's open. It opens as soon as
@@ -74,12 +129,20 @@ pub(crate) fn use_shared_text(board: Uuid, of: Option<DocOf>, text: &str, hooks:
         ready: use_signal(|| sync.peek().is_some()),
         error: use_signal(|| None),
         hooks: use_hook(|| CopyValue::new((0, hooks))),
+        gateway: try_use_gateway(),
     };
     // Opens it, and hears others' edits, as the device's copy changes.
     use_effect(move || {
         shared.docs.track();
         let of = *shared.of.read();
         shared.catch_up(of);
+    });
+    // Others' carets, as they move.
+    use_effect(move || {
+        if let (Some(gateway), Some(of)) = (shared.gateway, *shared.of.read()) {
+            gateway.carets_in(of.doc());
+            shared.show_carets();
+        }
     });
     shared
 }
@@ -128,8 +191,14 @@ impl SharedText {
     }
 
     /// Opens it if it isn't open and its document's here; else offers the
-    /// editor what's new in it.
+    /// editor what's new in it. Others' carets follow, placed in what it
+    /// shows.
     fn catch_up(self, of: Option<DocOf>) {
+        self.open_or_offer(of);
+        self.show_carets();
+    }
+
+    fn open_or_offer(self, of: Option<DocOf>) {
         let Some(of) = of else { return };
         let mut sync = self.sync;
         if sync.peek().is_none() {
@@ -149,6 +218,52 @@ impl SharedText {
             self.docs.peek_doc(self.board, of.doc(), |doc| sync.write().as_mut().and_then(|sync| sync.heard(doc)));
         if let Some(offer) = heard.flatten() {
             self.offer(offer);
+        }
+    }
+
+    /// The editor's selection at `rev`, `anchor` and `head` in UTF-16 units
+    /// (`None`: it's left the editor), for the others with the document
+    /// open. Not while the editor shows the document as it was (it's about
+    /// to change): it says again once it's caught up.
+    pub(crate) fn caret(self, rev: u64, selection: Option<(usize, usize)>) {
+        let (Some(gateway), Some(of)) = (self.gateway, self.of()) else { return };
+        let caret = match selection {
+            None => None,
+            Some((anchor, head)) => {
+                let sync = self.sync;
+                let made = self.docs.peek_doc(self.board, of.doc(), |doc| {
+                    sync.peek().as_ref().and_then(|sync| sync.caret(doc, rev, anchor, head))
+                });
+                let Some(caret) = made.flatten() else { return };
+                Some(caret)
+            }
+        };
+        gateway.say_caret(of.doc(), caret);
+    }
+
+    /// Gives the editor the others' carets, placed in what it shows. Not
+    /// while that's the document as it was: it keeps those it has, moved
+    /// along with its own typing, until then.
+    fn show_carets(self) {
+        let (Some(gateway), Some(of), Some(give)) = (self.gateway, self.of(), self.hooks().carets) else {
+            return;
+        };
+        let others = gateway.peek_carets(of.doc());
+        let sync = self.sync;
+        let placed = self.docs.peek_doc(self.board, of.doc(), |doc| {
+            let sync = sync.peek();
+            let sync = sync.as_ref().filter(|sync| sync.shows_now(doc))?;
+            let placed: Vec<Placed> = others
+                .iter()
+                .filter_map(|other| {
+                    let (anchor, head) = sync.place(doc, &other.caret)?;
+                    Some(Placed { user: other.user, anchor, head })
+                })
+                .collect();
+            Some((sync.rev(), placed))
+        });
+        if let Some(placed) = placed.flatten() {
+            give.call(placed);
         }
     }
 
@@ -226,9 +341,11 @@ impl SharedText {
                 sync.set(None);
                 ready.set(false);
                 self.catch_up(Some(of));
+                return;
             }
             None => self.set_error(Some(format!("this {} isn't on this device any more", of.kind().noun()))),
         }
+        self.show_carets();
     }
 
     /// The editor took in offer `seq`; whatever's come in since follows.

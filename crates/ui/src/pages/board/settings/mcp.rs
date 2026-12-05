@@ -44,7 +44,7 @@ fn Switch() -> Element {
         section { class: "card settings-section",
             h2 { "MCP" }
             p { class: "settings-hint",
-                "MCP (the Model Context Protocol) lets an AI assistant do work in the board. The agent's permissions are scoped to the user's."
+                "Lets an AI assistant work in the board, with permissions scoped to the user's."
             }
             SettingToggle {
                 checked: shared.settings.peek().mcp_enabled,
@@ -129,7 +129,6 @@ fn Connect() -> Element {
                         code { "claude mcp add --transport http sandhouse {url} --header \"Authorization: Bearer <token>\"" }
                     }
                 }
-                li { "The tool starts with list_boards, which says what it can do on each board." }
             }
             Link { class: "button button-ghost button-small", to: Route::AccessTokens {},
                 Icon { paths: icon::KEY, size: 14 }

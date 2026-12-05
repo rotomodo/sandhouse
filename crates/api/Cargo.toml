@@ -21,6 +21,9 @@ server = [
     "dep:tokio",
     "dep:tracing",
 ]
+# Built into the native apps (`ui`'s `native` turns it on): leaves out the
+# server functions only the web app calls, like the admin page's (`admin`).
+native = ["models/native"]
 
 [dependencies]
 models = { package = "ant-models", path = "../models" }

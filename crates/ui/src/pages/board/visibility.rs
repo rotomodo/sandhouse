@@ -60,24 +60,24 @@ pub(super) fn why_not(
     }
     let creator = space.is_none_or(|space| space.created_by.is_some() && space.created_by == me);
     if was == Some(Visibility::Public) && !ctx.can(Permission::Publish) {
-        return Some("Only members who can publish spaces can stop it being public.");
+        return Some("Changing visibility requires the Publish spaces permission.");
     }
     match to {
         Visibility::Private if !creator => Some("Only whoever added it can make it private."),
         Visibility::Members(_) if !creator && !ctx.can(Permission::Spaces) => {
-            Some("Choosing members takes the Manage spaces permission, unless you added it.")
+            Some("Choosing members requires the Manage spaces permission.")
         }
         Visibility::Board if !ctx.can(Permission::Spaces) => {
-            Some("Sharing with the whole board takes the Manage spaces permission.")
+            Some("Sharing with the whole board requires the Manage spaces permission.")
         }
         Visibility::Public if !kind.can_be_public() => Some("This kind of space can't be public."),
         Visibility::Public if !ctx.can(Permission::Publish) => {
-            Some("Making it public takes the Publish spaces permission.")
+            Some("Creating a public space requires the Publish spaces permission.")
         }
         Visibility::Public
             if !matches!(was, Some(Visibility::Board | Visibility::Public)) && !ctx.can(Permission::Spaces) =>
         {
-            Some("Making it public takes the Manage spaces permission too.")
+            Some("Creating a public space requires the Manage spaces permission.")
         }
         _ => None,
     }
@@ -87,7 +87,7 @@ pub(super) fn why_not(
 fn meaning(level: &Visibility, kind: SpaceKind) -> String {
     match level {
         Visibility::Private => "Only you can see it.".into(),
-        Visibility::Members(_) => "Only the members you choose, and you.".into(),
+        Visibility::Members(_) => "Only the members you choose can see it.".into(),
         Visibility::Board => "Every member sees it.".into(),
         Visibility::Public => {
             let what = match kind {
@@ -273,7 +273,7 @@ fn VisibilityForm(space: Space, to: Visibility) -> Element {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             VisibilityChoice { space: space.clone(), kind: space.kind, choice }
             ErrorLine { error: saving.error() }
-            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy(), disabled: unchanged }
+            DialogActions { dialog: DIALOG, label: "Save", busy: saving.busy(), saved: unchanged }
         }
     }
 }

@@ -18,11 +18,11 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cached},
     components::{
-        Avatar, ErrorLine, Loading,
-        chat::{ChatCtx, ChatPlace, ChatView, PinsButton},
+        Avatar, BackLink, ErrorLine, Loading,
+        chat::{ChatCtx, ChatPlace, ChatView, PinsButton, SearchButton},
         use_mutation,
     },
-    error_text, keyed,
+    error_text, history, keyed,
     shell::use_me,
 };
 use chrono::{DateTime, Utc};
@@ -147,7 +147,7 @@ fn DirectView(
     let decline = move |_| {
         answer.run(api::conversations::decline_request(id), move |()| {
             inbox.remove(id);
-            navigator().push(Route::Requests {});
+            history::leave_for(Route::Requests {});
         });
     };
 
@@ -188,7 +188,7 @@ fn DirectView(
     } else if current.request_pending {
         Some(rsx! {
             p { class: "dm-waiting",
-                "Message request sent. You can send more once {name} accepts it. Until then you can edit your message, or delete it to take the request back."
+                "Request sent. You can send more once {name} accepts."
             }
         })
     } else {
@@ -203,7 +203,10 @@ fn DirectView(
             with,
             friends: current.friends,
             back,
-            actions: (!current.is_request()).then(|| rsx! { PinsButton {} }),
+            actions: (!current.is_request()).then(|| rsx! {
+                SearchButton {}
+                PinsButton {}
+            }),
         }
         ChatView {
             name,
@@ -234,7 +237,7 @@ pub(super) fn ThreadHead(with: PublicUser, friends: bool, back: Route, actions: 
     let name = with.display_name().to_owned();
     rsx! {
         header { class: "dm-thread-head",
-            Link { class: "dm-back", to: back, "aria-label": "Back to the list", "‹" }
+            BackLink { class: "dm-back", fallback: back, label: "Back to the list", "‹" }
             Link { class: "dm-thread-who", to: Route::Profile { handle: with.handle() },
                 Avatar { user_id: with.id, url: with.avatar_url.clone(), size: 36 }
                 span { class: "dm-thread-name", "{name}" }

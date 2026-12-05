@@ -129,7 +129,7 @@ pub fn CommentBox(
                     title: "Send",
                     "aria-label": "Send",
                     disabled: !hydrated() || busy || draft.read().trim().is_empty(),
-                    Icon { paths: icon::SEND, size: 18 }
+                    Icon { paths: icon::SEND, size: 20 }
                 }
             }
         }

@@ -20,14 +20,21 @@ pub fn play(haptic: Haptic) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     match haptic {
         Haptic::Light | Haptic::Medium => {
-            let style = if haptic == Haptic::Light { UIImpactFeedbackStyle::Light } else { UIImpactFeedbackStyle::Medium };
+            let style =
+                if haptic == Haptic::Light { UIImpactFeedbackStyle::Light } else { UIImpactFeedbackStyle::Medium };
             UIImpactFeedbackGenerator::initWithStyle(UIImpactFeedbackGenerator::alloc(mtm), style).impactOccurred();
         }
-        Haptic::Selection => UISelectionFeedbackGenerator::init(UISelectionFeedbackGenerator::alloc(mtm)).selectionChanged(),
+        Haptic::Selection => {
+            UISelectionFeedbackGenerator::init(UISelectionFeedbackGenerator::alloc(mtm)).selectionChanged()
+        }
         Haptic::Success | Haptic::Error => {
-            let kind =
-                if haptic == Haptic::Success { UINotificationFeedbackType::Success } else { UINotificationFeedbackType::Error };
-            UINotificationFeedbackGenerator::init(UINotificationFeedbackGenerator::alloc(mtm)).notificationOccurred(kind);
+            let kind = if haptic == Haptic::Success {
+                UINotificationFeedbackType::Success
+            } else {
+                UINotificationFeedbackType::Error
+            };
+            UINotificationFeedbackGenerator::init(UINotificationFeedbackGenerator::alloc(mtm))
+                .notificationOccurred(kind);
         }
     }
 }

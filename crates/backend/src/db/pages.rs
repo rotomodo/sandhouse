@@ -31,7 +31,7 @@ use models::{
     page::{PAGE, Page, PageFile, PageSummary, TemplateFill},
     space::SpaceKind,
     space_doc::{self, Kind},
-    wiki::{self, WikiHit, link_targets, title_key},
+    wiki::{self, PublicWikiPage, PublicWikiView, WikiHit, title_key},
 };
 
 /// A page's file, from its document's JSON.
@@ -321,28 +321,66 @@ pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<V
     else {
         return Ok(Vec::new());
     };
-    if target.title.trim().is_empty() {
+    linking_to(db, target.space_id, page, &target.title).await
+}
+
+/// `linked_from` for a page already read: `page`, titled `title`, in
+/// `space`. One lookup in what each page links to (`space_docs.wiki_links`,
+/// `Kind::wiki_links`), however big the wiki.
+pub async fn linking_to(db: &PgPool, space: Uuid, page: Uuid, title: &str) -> sqlx::Result<Vec<PageSummary>> {
+    let key = title_key(title);
+    if key.is_empty() {
         return Ok(Vec::new());
     }
-    let key = title_key(&target.title);
     let rows = sqlx::query!(
         r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
-                  COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at, d.plain_text
+                  COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at
            FROM space_docs d
            WHERE d.space_id = $1 AND d.kind = $3 AND d.id <> $2 AND d.trashed_at IS NULL
-             AND d.plain_text LIKE '%[[%'
+             AND d.wiki_links @> ARRAY[$4::text]
            ORDER BY d.position, d.created_at, d.id"#,
-        target.space_id,
+        space,
         page,
         PAGE.name(),
+        key,
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .filter(|row| link_targets(body_in(&row.title, &row.plain_text)).contains(&key))
-        .map(|row| summary!(row))
-        .collect())
+    Ok(rows.into_iter().map(|row| summary!(row)).collect())
+}
+
+/// A public space and the page open in it, for anyone: `page`, or a
+/// wiki's home page when that's `None` (a diagram, slides or study space
+/// opens at its own index, with no page). `None` unless the space is
+/// public and out of the trash, and the page is one of its pages out of
+/// the trash. Who wrote the page is left out.
+pub async fn public_wiki_view(db: &PgPool, space: Uuid, page: Option<Uuid>) -> sqlx::Result<Option<PublicWikiView>> {
+    let Some(wiki) = super::spaces::public_wiki(db, space).await? else {
+        return Ok(None);
+    };
+    let home = || {
+        (wiki.space.kind == SpaceKind::Wiki)
+            .then(|| wiki::home(&wiki.pages, wiki.space.home_page).map(|home| home.id))
+            .flatten()
+    };
+    let Some(open) = page.or_else(home) else {
+        return Ok(Some(PublicWikiView { wiki, page: None }));
+    };
+    // Its pages are those out of the trash, in this space.
+    if !wiki.pages.iter().any(|listed| listed.id == open) {
+        return Ok(None);
+    }
+    let Some(mut found) = find(db, wiki.space.board_id, open).await? else {
+        return Ok(None);
+    };
+    if found.space_id != space || found.trashed_at.is_some() {
+        return Ok(None);
+    }
+    found.created_by = None;
+    found.updated_by = None;
+    let mut linked_from = linking_to(db, space, open, &found.title).await?;
+    wiki::sort_by_reading(&wiki.pages, &mut linked_from);
+    Ok(Some(PublicWikiView { wiki, page: Some(PublicWikiPage { page: found, linked_from }) }))
 }
 
 /// A page that matched a search, with a bit of its text around the match.

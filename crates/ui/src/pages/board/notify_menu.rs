@@ -33,7 +33,6 @@ pub(super) fn BoardNotifyMenu() -> Element {
             align_end: true,
             trigger: rsx! { Icon { paths, size: 16 } },
             NotifyChoices { channel: None }
-            p { class: "dropdown-hint", "What reaches your inbox and your devices." }
         }
     }
 }

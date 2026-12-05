@@ -25,7 +25,16 @@
   display: flex;
   flex-direction: column;
 }
-.ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 12px; }
+.ch-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
 /* Few messages sit at the bottom, by the box, as in Discord. Capped at
    --chat-width and centered, so lines stay readable on wide screens; the
    scroll bar stays at the pane's edge. */
@@ -46,18 +55,30 @@
 .ch-start h2 { font-size: 1.375rem; margin: 0 0 4px; }
 .ch-start p { margin: 0; font-size: var(--fs-md); color: var(--muted); }
 
-.ch-day { display: flex; align-items: center; gap: 8px; margin: 14px 20px 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+/* A day's line: its name in a pill on it, as in Slack. */
+.ch-day { display: flex; align-items: center; margin: 18px 20px 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .ch-day::before, .ch-day::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.ch-day span { padding: 2px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--ch-bg, var(--bg)); }
 
-/* One message. The gutter (56px) holds the photo on the first of a run,
-   and the time on hover on the rest. */
-.ch-msg { position: relative; display: flex; padding: 1px 20px 1px 0; }
+/* One message, inset from the sides and rounded where it lights up. The
+   gutter (48px, which with the inset lines up with the day's line) holds
+   the photo on the first of a run, and the time on hover on the rest. */
+.ch-msg {
+  position: relative;
+  display: flex;
+  margin: 0 8px;
+  padding: 2px 12px 2px 0;
+  border-radius: var(--radius);
+  transition: background-color var(--dur-fast) ease-out;
+}
 .ch-msg:hover, .ch-msg:focus-within { background: var(--layer); }
-.ch-msg-head { margin-top: 12px; padding-top: 3px; padding-bottom: 3px; }
-.ch-msg-avatar { flex: none; width: 56px; display: flex; justify-content: center; padding-top: 2px; }
+.ch-msg-head { margin-top: 14px; padding-top: 4px; padding-bottom: 4px; }
+.ch-msg-avatar { flex: none; width: 48px; display: flex; justify-content: center; padding-top: 2px; }
+.ch-msg-avatar .avatar-img { transition: transform var(--dur) var(--ease-out); }
+.ch-msg-avatar:hover .avatar-img { transform: scale(1.06); }
 .ch-msg-gutter {
   flex: none;
-  width: 56px;
+  width: 48px;
   padding-top: 1px;
   font-size: var(--fs-2xs);
   line-height: 1.375rem;
@@ -69,7 +90,7 @@
 .ch-msg:hover .ch-msg-gutter, .ch-msg:focus-within .ch-msg-gutter { visibility: visible; }
 .ch-msg-main { flex: 1; min-width: 0; }
 .ch-msg-meta { display: flex; align-items: baseline; gap: 8px; line-height: 1.375rem; }
-.ch-msg-name { font-size: var(--fs-base); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-msg-name { font-size: var(--fs-base); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-msg-name:hover { text-decoration: underline; }
 .ch-msg-app:hover { text-decoration: none; }
 /* Beside an app's name: a webhook's messages. */
@@ -130,8 +151,10 @@
 .ch-edit-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .ch-edit-link:hover { text-decoration: underline; }
 
-/* Its bar, on hover: a few reactions, the picker, and delete for your own.
-   Over the top right corner, as in Discord. */
+/* Its bar, on hover (held, on touch screens): the reaction picker, pin,
+   work item, reply, report, and edit and delete for your own
+   (chat::message's MessageTools). Over the top right corner, as in
+   Discord. */
 .ch-msg-tools {
   position: absolute;
   top: -16px;
@@ -143,12 +166,15 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  box-shadow: var(--shadow-raised);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
   opacity: 0;
+  transform: translateY(3px) scale(0.97);
+  transition: opacity var(--dur-fast) ease-out, transform var(--dur) var(--ease-out);
   pointer-events: none;
 }
 .ch-msg-head .ch-msg-tools { top: -14px; }
-.ch-msg:hover .ch-msg-tools, .ch-msg:focus-within .ch-msg-tools { opacity: 1; pointer-events: auto; }
+.ch-msg:hover .ch-msg-tools, .ch-msg:focus-within .ch-msg-tools { opacity: 1; transform: none; pointer-events: auto; }
 /* Not over a day's line. */
 .ch-day + .ch-msg .ch-msg-tools { top: 2px; }
 .ch-tool {
@@ -166,8 +192,6 @@
 .ch-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
 .ch-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .ch-tool:disabled { opacity: 0.5; cursor: default; }
-.ch-tool-emoji { font-size: 1.0625rem; line-height: 1; }
-.ch-tool-emoji[aria-pressed="true"] { background: var(--accent-soft); }
 .ch-tool-delete:hover:not(:disabled) { color: var(--down); }
 
 /* Reactions under a message: each emoji with its count; yours outlined. */
@@ -185,8 +209,10 @@
   font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
+  transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out, transform var(--dur) var(--ease-out);
 }
 .ch-reaction:hover { border-color: var(--border-strong); }
+.ch-reaction:active { transform: scale(0.92); }
 .ch-reaction:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-reaction-mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .ch-reaction-mine:hover { border-color: var(--accent); }
@@ -222,24 +248,27 @@
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  padding: 4px;
+  padding: 6px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: var(--radius-lg);
+  /* A shade off the messages' ground, in either theme; no ring while
+     typing in it. */
+  background: var(--layer);
+  box-shadow: var(--shadow-raised);
 }
-.ch-box:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .ch-input {
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  /* The buttons' height, its one line centered between them. */
+  min-height: 36px;
   max-height: 200px;
-  padding: 6px 0;
+  padding: 6px 4px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--fs-base);
-  line-height: 1.375rem;
+  font-size: var(--fs-lg);
+  line-height: 1.5rem;
   resize: none;
   field-sizing: content;
 }
@@ -250,28 +279,31 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
+  /* A plain icon, as the paperclip: the arrow's color says it can send. */
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--accent);
+  color: var(--text);
   cursor: pointer;
 }
-.ch-send:hover:not(:disabled) { background: var(--accent-soft); }
-.ch-send:focus-visible { outline: var(--focus-outline); }
+.ch-send:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.ch-send:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .ch-send:disabled { color: var(--placeholder); cursor: default; }
 /* The box for a comment (components::CommentBox): no paperclip, so it
    starts with the text. */
 .comment-box .ch-input { padding-left: 8px; }
+/* Editing a message in place: the message's own size, not the box's. */
+.ch-input.ch-edit-input { font-size: var(--fs-base); line-height: 1.375rem; }
 .ch-attach {
   position: relative;
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -284,6 +316,11 @@
 .ch-attach:hover:not(:has(:disabled)) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
 .ch-attach:has(:focus-visible) { outline: var(--focus-outline); }
 .ch-attach:has(:disabled) { color: var(--placeholder); cursor: default; }
+/* The emoji picker's smile (a button, not a label). Not on iOS, whose
+   keyboard has emoji (the app leaves it out; this, Safari). */
+.ch-emoji:focus-visible { outline: var(--focus-outline); }
+.ch-emoji:disabled { color: var(--placeholder); cursor: default; }
+@supports (-webkit-touch-callout: none) { .ch-emoji { display: none; } }
 
 /* Files attached to the message being written, above the box. */
 .ch-attached { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
@@ -323,8 +360,10 @@
 
 /* Files sent with a message: pictures shown, the rest to download. */
 .ch-files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 4px 0 2px; }
-.ch-image { display: block; max-width: 100%; border-radius: var(--radius-sm); overflow: hidden; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.ch-image { display: block; max-width: 100%; border-radius: var(--radius); overflow: hidden; background: color-mix(in srgb, var(--text) 5%, transparent); }
 .ch-image img { display: block; max-width: min(100%, 360px); max-height: 280px; height: auto; object-fit: contain; }
+.ch-image img { transition: filter var(--dur-fast) ease-out; }
+.ch-image:hover img { filter: brightness(0.94); }
 .ch-image:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .ch-file {
   display: flex;
@@ -339,6 +378,7 @@
   color: var(--text);
   text-decoration: none;
 }
+.ch-file { border-radius: var(--radius); transition: border-color var(--dur-fast) ease-out; }
 .ch-file:hover { border-color: var(--accent); }
 .ch-file:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-file-icon { flex: none; color: var(--accent); display: grid; }
@@ -599,9 +639,11 @@
 .ch-thread-count-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .ch-thread-gone { margin: 16px 20px; font-size: var(--fs-md); color: var(--muted); }
 
-/* Above the first message since you last read the channel. */
-.ch-new { display: flex; align-items: center; gap: 8px; margin: 10px 20px 4px; font-size: var(--fs-2xs); font-weight: 700; color: var(--down); text-transform: uppercase; letter-spacing: 0.04em; }
+/* Above the first message since you last read the channel: a red line
+   ending in a "New" pill, as in Discord. */
+.ch-new { display: flex; align-items: center; margin: 12px 20px 4px; font-size: var(--fs-2xs); font-weight: 700; color: var(--on-accent); text-transform: uppercase; letter-spacing: 0.04em; }
 .ch-new::before { content: ""; flex: 1; height: 1px; background: var(--down); }
+.ch-new span { padding: 1px 6px; border-radius: var(--radius-xs); background: var(--down); }
 .ch-new + .ch-msg .ch-msg-tools { top: 2px; }
 
 /* Who's typing (chat::typing): a row of its own between the last message
@@ -628,11 +670,30 @@
 @keyframes ch-typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .ch-typing-dots span { animation: none; } }
 
+/* Messages that come in while the chat is open (chat::Arrivals): yours
+   rises from the box and settles; someone else's
+   slides in from the side. Transform and opacity only, so the list's
+   height (and the scroll to the end) is right from the start. */
+.ch-msg-sent { animation: ch-sent 0.28s var(--ease-out); }
+.ch-msg-arrived { animation: ch-arrived 0.26s var(--ease-out); }
+@keyframes ch-sent {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ch-arrived {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch-msg-sent, .ch-msg-arrived { animation: none; }
+  .ch-msg, .ch-msg-tools, .ch-box, .ch-reaction, .ch-msg-avatar .avatar-img { transition: none; }
+}
+
 /* Pinned messages (chat::pins): marked in the channel, listed from the
    header's pin. */
 .ch-msg-pinned { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
 .ch-msg-pin { display: flex; align-items: center; gap: 4px; margin: 0 0 2px; font-size: var(--fs-2xs); font-weight: 600; color: var(--muted); }
-.ch-pins-button {
+.ch-head-button {
   display: grid;
   place-items: center;
   width: 30px;
@@ -643,22 +704,27 @@
   color: var(--muted);
   cursor: pointer;
 }
-.ch-pins-button:hover { background: var(--layer-hover); color: var(--text); }
-.ch-pins-button:focus-visible { outline: var(--focus-outline); }
-.ch-pins-dialog { width: min(520px, calc(100vw - 32px)); }
-.ch-pins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 560px); overflow-y: auto; }
-.ch-pin { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
-.ch-pin-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.ch-pin-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
-.ch-pin-by { flex: 1; font-size: var(--fs-xs); color: var(--muted); }
-.ch-pins-empty { margin: 0; font-size: var(--fs-md); color: var(--muted); }
+.ch-head-button:hover { background: var(--layer-hover); color: var(--text); }
+.ch-head-button:focus-visible { outline: var(--focus-outline); }
+/* Messages listed apart from the chat: pinned ones, and a search's. */
+.ch-list-dialog { width: min(520px, calc(100vw - 32px)); }
+.ch-listed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 560px); overflow-y: auto; }
+.ch-listed-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.ch-listed-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ch-listed-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.ch-listed-note { flex: 1; font-size: var(--fs-xs); color: var(--muted); }
+.ch-listed-empty { margin: 0 0 10px; font-size: var(--fs-md); color: var(--muted); }
+.ch-search { display: flex; gap: 8px; margin-bottom: 12px; }
+.ch-search input { flex: 1; min-width: 0; }
 
 /* Making a work item of a message (channel_to_item). */
 .ch-item-made { margin: 0 0 12px; font-size: var(--fs-md); }
 
-/* No hover on touch screens: tapping a message shows its bar, and "Add a
+/* No hover on touch screens: holding a message shows its bar (in place
+   of the text selection and callout iOS would give it), and "Add a
    reaction" stays in its row. */
 @media (hover: none) {
+  .ch-msg { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .ch-msg:hover .ch-msg-tools { opacity: 0; pointer-events: none; }
   .ch-msg.ch-msg-on .ch-msg-tools { opacity: 1; pointer-events: auto; }
   .ch-msg-on { background: var(--layer); }
@@ -676,8 +742,8 @@
   .ch-members-word { display: none; }
   .ch-start, .ch-day { margin-left: 12px; margin-right: 12px; }
   .ch-start { padding-left: 12px; padding-right: 12px; }
-  .ch-msg { padding-right: 12px; }
-  .ch-msg-avatar, .ch-msg-gutter { width: 52px; }
+  .ch-msg { margin: 0 4px; padding-right: 8px; }
+  .ch-msg-avatar, .ch-msg-gutter { width: 48px; }
   /* An open thread takes the channel's place. */
   .ch-wrap-thread > .ch { display: none; }
   .ch-thread { width: 100%; border-left: 0; }

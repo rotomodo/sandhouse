@@ -22,7 +22,8 @@
 //!   system's handler.
 //!
 //! Other links Dioxus made with a handler (`Link`, `DownloadLink`) are
-//! theirs.
+//! theirs, and so are the Markdown editor's, which it follows on mousedown
+//! (`js/src/markdown/links.js`).
 //!
 //! `window.open` goes nowhere in a web view either, and the Markdown
 //! editor opens a link to another site with it (`js/src/markdown/editor.js`),
@@ -56,7 +57,10 @@ if (!window.__sandhouseLinks) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target instanceof Element ? event.target : event.target?.parentElement;
     const link = target?.closest("a[href]");
-    if (!link) return;
+    // The Markdown editor's: it follows them on mousedown itself (through
+    // `window.open`, below, for another site), so this click would be a
+    // second tab (`cm-md-follows`: `js/src/markdown/links.js`).
+    if (!link || link.closest(".cm-md-follows")) return;
     const href = link.getAttribute("href") ?? "";
     if (href === "" || href.startsWith("#")) return;
     let url;

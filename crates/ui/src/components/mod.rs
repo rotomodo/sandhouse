@@ -3,10 +3,13 @@
 mod access_fields;
 mod avatar;
 mod back_button;
+mod back_link;
 mod block_button;
 mod board_tile;
 mod brand;
+pub mod canvas;
 pub mod chat;
+mod color_wheel;
 mod comment_box;
 mod confirm;
 mod contact;
@@ -32,6 +35,7 @@ pub mod markdown;
 mod pdf_button;
 pub mod pictures;
 pub mod popover;
+mod presence;
 mod post_card;
 mod post_form;
 mod profile_card;
@@ -52,9 +56,12 @@ mod website;
 
 pub(crate) use access_fields::{AccessFields, BoardsPick};
 pub use avatar::Avatar;
+pub(crate) use avatar::insect_src;
 pub use back_button::BackButton;
+pub use back_link::BackLink;
 pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
+pub use color_wheel::ColorWheel;
 pub use brand::{Brand, DESCRIPTION, LOGO, TAGLINE, TITLE};
 pub use comment_box::{CommentBox, CommentRow, EditBox};
 pub use confirm::{ConfirmAction, TrashedBanner};
@@ -68,7 +75,7 @@ pub use dropped_files::{take_dropped_files, take_picked_files};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};
 pub use footer::Footer;
 pub use form::{
-    ErrorLine, FormStatus, Mutation, PasswordField, StatusLine, SubmitButton, fit_to_text, use_mutation,
+    ErrorLine, FormStatus, Mutation, PasswordField, SaveButton, StatusLine, SubmitButton, fit_to_text, use_mutation,
 };
 pub use friend_button::FriendButton;
 pub(crate) use friend_button::FriendAction;
@@ -78,9 +85,10 @@ pub use icon_button::IconButton;
 pub use invite_menu::InviteItems;
 pub use join_button::JoinButton;
 pub use link_icon::LinkIcon;
-pub use markdown::Markdown;
+pub use markdown::{Markdown, PreloadEditor};
 pub use pdf_button::{PdfButton, PdfMenuItem, board_page_pdf, public_wiki_page_pdf};
 pub use popover::{DialogActions, DialogSlot, PopoverDialog, use_dialog_slot};
+pub use presence::{Person, PresenceCard};
 pub use post_card::{PostCard, ago};
 pub use post_form::PostForm;
 pub use profile_card::{ProfileCard, ProfileLinks, joined};
@@ -91,7 +99,7 @@ pub use website::WebsiteLink;
 pub use reader::{PagerLink, ReaderFrame, toc_headings};
 pub use redirect::{Redirect, RequireSignIn};
 pub use report_button::ReportButton;
-pub(crate) use save_status::SaveStatusBadge;
+pub(crate) use save_status::{SaveStatusBadge, is_urgent, use_settled};
 pub use screen_bar::ScreenBar;
 pub use search_box::SearchBox;
 #[cfg(not(feature = "native"))]

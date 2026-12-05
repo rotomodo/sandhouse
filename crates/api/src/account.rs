@@ -166,10 +166,12 @@ pub const DELETE_SIGN_IN_MINUTES: i32 = 10;
 /// Deletes the signed-in account and everything in it, for good. Only the
 /// account's own session can, and it has to prove it's still its owner:
 /// `confirm_email` must be the account's email (so it can't happen by
-/// accident), and the password must be given when there is one. Accounts
-/// that sign in with Google or Apple only must have signed in within
-/// `DELETE_SIGN_IN_MINUTES` instead, so a session left open on a shared
-/// computer isn't enough.
+/// accident), and either its password is given or it signed in within
+/// `DELETE_SIGN_IN_MINUTES`, so a session left open on a shared computer
+/// isn't enough. Signing in again only stands in for the password when the
+/// account has none, or signs in with Google or Apple too: someone who
+/// signed up with a password and later linked Google may never have known
+/// it or long forgotten it.
 ///
 /// Apple's refresh tokens are revoked afterwards, as App Review requires
 /// (`revoke_apple`).
@@ -183,16 +185,22 @@ pub async fn delete_account(confirm_email: String, current_password: Option<Stri
         return Err(bad_request("type your account's email to confirm"));
     }
 
-    if db::account::has_password(&state.db, user.id).await.or_internal()? {
-        confirm_password(&state, user.id, current_password).await?;
-    } else {
-        let recent = db::sessions::is_recent(&state.db, &session.hash, DELETE_SIGN_IN_MINUTES).await.or_internal()?;
-        if !recent {
-            return Err(HttpError::new(
-                StatusCode::FORBIDDEN,
-                "for your security, sign out and sign in again, then delete your account",
-            ));
+    let has_password = db::account::has_password(&state.db, user.id).await.or_internal()?;
+    let linked = db::account::has_identity(&state.db, user.id, "google").await.or_internal()?
+        || db::account::has_identity(&state.db, user.id, apple::PROVIDER).await.or_internal()?;
+    match current_password.filter(|typed| !typed.is_empty()) {
+        Some(typed) if has_password => confirm_password(&state, user.id, Some(typed)).await?,
+        _ if !has_password || linked => {
+            let recent =
+                db::sessions::is_recent(&state.db, &session.hash, DELETE_SIGN_IN_MINUTES).await.or_internal()?;
+            if !recent {
+                return Err(HttpError::new(
+                    StatusCode::FORBIDDEN,
+                    "for your security, sign out and sign in again, then delete your account",
+                ));
+            }
         }
+        _ => return Err(HttpError::new(StatusCode::FORBIDDEN, "type your current password")),
     }
 
     // Read first: they go with the account.

@@ -14,9 +14,9 @@ Click a shape in the toolbar to drop it in the middle of the view, or drag it to
 | Text (T) | a label or a title |
 | Container (C) | a group of shapes: a swimlane, a service, a network |
 
-**More** (the grid button) has the rest: input / output, database, hexagon, triangle, document, cloud and person, plus icons (server, database, user, phone, lock and more) and **Add a picture…** to upload an image.
+**More** (the grid button) has the rest: input / output, database, hexagon, triangle, document, cloud and person, plus icons and **Add a picture…** to upload an image. The icons come in pages, turned with **‹** and **›**: system design (server, database, user, lock…), science (atom, flask, DNA, microscope…), engineering (wrench, gear, chip, valve…), business (calendar, money, chart, goal…) and misc (star, home, warning, book…). It opens on the page you turned to last.
 
-Double-click a shape to type in it (or press Enter with it selected). **Select** (V) moves and resizes shapes; the round handle above a selected shape turns it (in steps of 15°; hold Alt for any angle).
+Double-click a shape to type in it (or press Enter with it selected). The text is Markdown, as on pages: **bold**, *italic*, lists, `code`, and equations in LaTeX between `$…$` (or `$$…$$` on lines of their own), all shown as they'll look while you type, with **/** for the commands. Escape, Ctrl+Enter or a click elsewhere puts it in place. Arrow labels take Markdown too. **Select** (V) moves and resizes shapes; the round handle above a selected shape turns it (in steps of 15°; hold Alt for any angle).
 
 ## Move around
 
@@ -68,7 +68,7 @@ Make the diagrams space public (**⋯ → Visibility → Public**, see [[Spaces]
 
 ## Drawing together
 
-Diagrams save as you go, and other people's changes show up as soon as they're saved, merged with yours shape by shape. Everyone else's pointer shows on the canvas with their name. Diagrams don't keep a history of earlier versions, so use **Duplicate** before big changes you might want to undo.
+Diagrams save as you go, and other people's changes show up as soon as they're saved, merged with yours shape by shape. Everyone else's pointer shows on the canvas in their color; hover it to see who it is. Diagrams don't keep a history of earlier versions, so use **Duplicate** before big changes you might want to undo.
 
 ## Ask an assistant about a diagram
 

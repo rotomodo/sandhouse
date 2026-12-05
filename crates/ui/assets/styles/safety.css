@@ -1,4 +1,4 @@
-/* Reporting, blocking, and the admin page. */
+/* Reporting and blocking. The admin page's are in admin.css. */
 
 /* "Report": quiet until it's wanted. */
 .report-link {
@@ -43,46 +43,3 @@
 .blocked-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .blocked-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .blocked-who { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; color: var(--text); }
-
-/* Admin */
-.admin-page { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
-.admin-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.admin-head h1 { margin: 0; }
-.admin-report { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-.admin-report-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.admin-report-count { font-size: var(--fs-xs); font-weight: 600; color: var(--down); }
-.admin-excerpt {
-  margin: 0;
-  padding: 10px 12px;
-  border-left: 3px solid var(--border-strong);
-  background: var(--layer);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: var(--fs-md);
-  color: var(--text);
-}
-.admin-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
-.admin-suspended { margin-top: 16px; }
-
-/* Admin → Users */
-.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 0; }
-.admin-stat { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--layer); }
-.admin-stat dt { font-size: var(--fs-xs); color: var(--text-2); }
-.admin-stat dd { margin: 2px 0 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.admin-search { max-width: 360px; }
-/* Wide tables scroll inside themselves, never the page. */
-.admin-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.admin-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.admin-table th { text-align: left; font-weight: 600; color: var(--text-2); background: var(--layer); white-space: nowrap; }
-.admin-table th, .admin-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-.admin-table tbody tr:last-child td { border-bottom: none; }
-.admin-table td { color: var(--text); }
-.admin-num { text-align: right; font-variant-numeric: tabular-nums; }
-.admin-who { display: flex; gap: 10px; align-items: flex-start; min-width: 220px; }
-.admin-who .avatar-img { border-radius: 50%; flex: none; }
-.admin-who-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.admin-email { color: var(--text-2); overflow-wrap: anywhere; }
-.admin-badges { display: flex; gap: 4px; flex-wrap: wrap; }
-.admin-badges:empty { display: none; }
-.admin-bad { color: var(--down); }
-.admin-more { align-self: center; }

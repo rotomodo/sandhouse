@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM board_invite_links WHERE expires_at <= now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "63ba02076d8aaadb05990fd7f1e5156cde3d91b9ebbef26f0992b21a81b640d9"
+}

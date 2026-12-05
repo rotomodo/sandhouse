@@ -49,7 +49,8 @@ pub const DOCS: &str = "space_docs";
 
 /// What `export` leaves out of a document's row: Loro's bytes, and what's
 /// taken from the content.
-const DOC_DERIVED: &[&str] = &["snapshot", "folded", "head", "title", "plain_text", "item_ids", "size", "summary"];
+const DOC_DERIVED: &[&str] =
+    &["snapshot", "folded", "head", "title", "plain_text", "item_ids", "size", "summary", "wiki_links"];
 
 pub fn table(name: &str) -> Option<&'static Table> {
     TABLES.iter().find(|table| table.name == name)

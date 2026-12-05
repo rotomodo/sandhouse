@@ -64,7 +64,7 @@ pub(crate) fn FriendsSection() -> Element {
             h2 { class: "dm-friends-head", "Friends" }
             if friends.is_empty() {
                 p { class: "dm-friends-empty",
-                    "No friends yet. Add people from their profile or Discover's People; friends' messages skip your requests."
+                    "No friends yet."
                 }
             } else {
                 ul { class: "dm-friend-strip",

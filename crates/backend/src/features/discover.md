@@ -5,6 +5,7 @@ Most projects stall before they start because the right two or three people neve
 SandHouse is for non-monetary projects. People join because they want the thing to exist, not for a paycheck. Every post has a **Kind** (Passion project, Educational, Research, Startup, Game, Fandom, App or Other), a **Title**, and a **Description** explaining who they need.
 
 - **Search in your own words:** search understands meaning, not just exact keywords. Look for ambitions, skills or places, like "someone to make music for my indie game" or "robotics in Boston", and filter by kind of project.
+- **New, Hot or Recommended:** the feed shows the newest posts first. Switch to **Hot** for what people are liking and commenting on lately, or **Recommended** for posts close to your profile and what you've been reading.
 - **Clear join buttons:** posts link straight to a [board](/features/boards) and show how you get in: **Join** (straight in), **Ask to join** (someone on the board says yes or no), or **Invite only**.
 - **Talk to the author:** **Like** a post, comment on it, or **Message** its author directly. Once your group is full, close your post, and reopen it later if you need someone else.
 - **Shareable on the web:** public boards and their Discover posts can be found by search engines and shared as links anywhere.

@@ -7,11 +7,12 @@ use std::collections::HashSet;
 
 use dioxus::prelude::*;
 use serde::Deserialize;
+use uuid::Uuid;
 
-use super::{Ed, Overlay, Presence, ed::FLOWS, focus_canvas, keys::SHORTCUTS, panels::ShapeButton};
+use super::{Ed, Overlay, Presence, Pt, ed::FLOWS, focus_canvas, keys::SHORTCUTS, panels::ShapeButton};
 use crate::{
     components::{
-        ErrorLine,
+        ErrorLine, PresenceCard,
         icon::{self, Icon},
         take_picked_files, use_mutation,
     },
@@ -19,7 +20,7 @@ use crate::{
     pages::board::diagram::icons,
 };
 use models::{
-    diagram::{DrawioCell, ICONS, Shape, ShapeKind, from_drawio, from_mermaid, is_web_address},
+    diagram::{DrawioCell, Shape, ShapeKind, from_drawio, from_mermaid, is_web_address},
     item::{ItemRef, LinkTarget},
 };
 
@@ -177,6 +178,7 @@ pub(super) fn HelpSheet(ed: Ed) -> Element {
 /// More.
 #[component]
 pub(super) fn ShapesFlyout(ed: Ed) -> Element {
+    let group = icons::GROUPS[*ed.icon_group.read() % icons::GROUPS.len()];
     let mut uploading = use_signal(|| false);
     let upload = move |event: FormEvent| {
         take_picked_files(&event, move |files| {
@@ -212,9 +214,27 @@ pub(super) fn ShapesFlyout(ed: Ed) -> Element {
                     ShapeButton { key: "{kind:?}", ed, kind }
                 }
             }
-            p { class: "dg-panel-label", "Icons" }
+            div { class: "dg-icons-head",
+                button {
+                    class: "dg-icon-button",
+                    r#type: "button",
+                    title: "Previous icons",
+                    "aria-label": "Previous icons",
+                    onclick: move |_| ed.turn_icons(-1),
+                    Icon { paths: icon::CHEVRON_LEFT, size: 14 }
+                }
+                p { class: "dg-panel-label", "aria-live": "polite", "{group.title}" }
+                button {
+                    class: "dg-icon-button",
+                    r#type: "button",
+                    title: "Next icons",
+                    "aria-label": "Next icons",
+                    onclick: move |_| ed.turn_icons(1),
+                    Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
+                }
+            }
             div { class: "dg-flyout-grid",
-                for name in ICONS.iter().copied() {
+                for name in group.icons.iter().copied() {
                     button {
                         key: "{name}",
                         class: "dg-tool",
@@ -346,7 +366,8 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
                 if let Some(err) = read.error {
                     return Err(err);
                 }
-                from_drawio(&read.cells.unwrap_or_default()).map_err(|err| crate::components::download::sentence(&err.0))
+                from_drawio(&read.cells.unwrap_or_default())
+                    .map_err(|err| crate::components::download::sentence(&err.0))
             };
             reading.run(read, move |doc| {
                 ed.bring_in(doc);
@@ -380,7 +401,6 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
                 input { r#type: "file", accept: ".drawio,.xml,application/xml,text/xml", hidden: true, disabled: reading.busy(), onchange: read_drawio }
             }
             ErrorLine { error: reading.error(), class: "dg-import-error" }
-            p { class: "dg-sheet-note", "What comes in is added beside your drawing, selected, so you can move it or undo it." }
         }
     }
 }
@@ -498,20 +518,52 @@ pub(super) fn LinkChip(ed: Ed, link: String, at: (f64, f64)) -> Element {
     }
 }
 
-/// Where everyone else's pointer is, with their name.
+/// How far from a pointer's tip, in screen px, the mouse is over it: its
+/// 16px arrow, and a little around it.
+const POINTER_REACH: (f64, f64) = (-4.0, 20.0);
+
+/// Whose pointer is at `client` (the mouse), if anyone's. Worked out from
+/// where they are rather than by hovering them, which would keep the
+/// canvas under them from being clicked.
+pub(super) fn pointer_under(ed: Ed, client: Pt) -> Option<Uuid> {
+    let others = ed.others.peek();
+    if others.is_empty() {
+        return None;
+    }
+    let (left, top, _, _) = *ed.frame.peek();
+    let (mx, my) = (client.0 - left, client.1 - top);
+    let (from, to) = POINTER_REACH;
+    others
+        .iter()
+        .rev()
+        .find(|other| {
+            let (x, y) = ed.to_stage((other.x, other.y));
+            (x + from..=x + to).contains(&mx) && (y + from..=y + to).contains(&my)
+        })
+        .map(|other| other.person.id)
+}
+
+/// Where everyone else's pointer is, in their color, with their card
+/// while the mouse is over it (`hovered`, `pointer_under`).
 #[component]
-pub(super) fn Pointers(ed: Ed, others: Vec<Presence>) -> Element {
+pub(super) fn Pointers(ed: Ed, others: Vec<Presence>, hovered: Option<Uuid>) -> Element {
     let _ = ed.view.read();
     rsx! {
-        for (i, other) in others.into_iter().enumerate() {
+        for other in others {
             {
                 let (x, y) = ed.to_stage((other.x, other.y));
+                let shown = hovered == Some(other.person.id);
                 rsx! {
-                    div { key: "{i}", class: "dg-pointer", style: "left: {x}px; top: {y}px; --who: {other.color};",
+                    div {
+                        key: "{other.person.id}",
+                        class: "dg-pointer",
+                        style: "left: {x}px; top: {y}px; --who: {other.person.color};",
                         svg { width: "16", height: "16", view_box: "0 0 16 16", "aria-hidden": "true",
                             path { d: "M1 1l5 14 2-6 6-2Z", fill: "var(--who)", stroke: "white", stroke_width: "1" }
                         }
-                        span { "{other.name}" }
+                        if shown {
+                            PresenceCard { person: other.person.clone() }
+                        }
                     }
                 }
             }

@@ -4,7 +4,10 @@
 //!
 //! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
 //!   cards to the rest, ending with a + for a new project space.
-//! - `/boards/<id>/settings`: members' roles (`settings.rs`).
+//! - `/boards/<id>/members`: who's on it (`members.rs`), for those who
+//!   don't manage members; those who do, do it in the settings' Members
+//!   tab (with Invite, `invite.rs`).
+//! - `/boards/<id>/settings`: the board's settings (`settings/`).
 //! - `/boards/<id>/meetings`: meetings on now and coming up
 //!   (`meetings.rs`).
 //! - `/boards/<id>/c/<channel>`: a text channel (`channel.rs`).
@@ -65,8 +68,10 @@ mod ctx;
 mod diagram;
 mod dnd;
 mod doc_space;
+mod draw;
 mod folders;
 mod history;
+mod invite;
 mod item_comments;
 mod latex;
 mod meetings;
@@ -77,7 +82,6 @@ mod page;
 mod page_actions;
 mod page_trail;
 mod pages_space;
-mod refresh;
 mod settings;
 mod sidebar;
 mod slides;
@@ -96,6 +100,7 @@ mod work_items;
 
 pub use channel::{ChannelThread, TextChannel};
 pub use diagram::DiagramPage;
+pub use draw::SketchPage;
 pub use history::History;
 pub use latex::LatexDocPage;
 pub use meetings::MeetingsPage;
@@ -128,7 +133,8 @@ use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        Footer, IconButton, InboxLinks, LoadError, Loading, Missing, TopBar, capitalized,
+        Footer, IconButton, InboxLinks, LoadError, Loading, Missing, PreloadEditor, TopBar, capitalized,
+        editor::shared_text::People,
         icon::{self, Icon},
         not_found, use_dialog_slot, use_waiting,
     },
@@ -161,6 +167,7 @@ async fn sentence<T>(call: impl Future<Output = Result<T, HttpError>>) -> Result
 pub fn BoardLayout(id: Uuid) -> Element {
     // Its own boundary, so the shell stays up while another board loads.
     rsx! {
+        PreloadEditor {}
         SuspenseBoundary {
             fallback: |_| rsx! {
                 TopBar {}
@@ -264,8 +271,10 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     let template = use_dialog_slot(templates::DIALOG);
     let expanded = use_signal(HashMap::new);
     let renaming = use_signal(|| None);
+    let me = crate::shell::use_me().map(|me| me.id);
     let ctx = use_context_provider(|| BoardCtx {
         board,
+        me,
         nav,
         docs,
         pages,
@@ -282,6 +291,8 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         expanded,
         renaming,
     });
+    // Who others' carets in its text are.
+    use_context_provider(|| People(Callback::new(move |id| ctx.person(id))));
     // What its links lead to, fetched as the pointer rests on them.
     warm::use_warm_links();
     let my_boards = use_my_boards();

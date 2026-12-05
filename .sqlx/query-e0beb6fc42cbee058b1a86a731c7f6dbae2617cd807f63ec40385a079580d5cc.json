@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.board_id, l.created_by, l.email IS NOT NULL AS \"once!\"\n           FROM board_invite_links l\n           WHERE l.token_hash = $1 AND l.expires_at > now() AND l.used_at IS NULL\n             AND 'members.invite' = ANY (board_member_permissions(l.board_id, l.created_by))\n           FOR UPDATE OF l",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "once!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e0beb6fc42cbee058b1a86a731c7f6dbae2617cd807f63ec40385a079580d5cc"
+}

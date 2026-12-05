@@ -85,9 +85,6 @@ pub(super) fn PagesSpace(space: Space) -> Element {
                             }
                         }
                     },
-                    "Pages are for what should outlast the chat: plans, specs, how-tos and meeting notes. "
-                    "They're written in Markdown, everyone on the board can read them, and they nest, so a "
-                    "page can hold pages of its own."
                 }
             } else {
                 ul { class: "wk-list", "aria-label": "Pages",

@@ -165,19 +165,19 @@ jobs:
       # downloaded: Dioxus's prebuilt Linux dx needs glibc 2.39 and won't
       # start on 22.04. Building takes a while, so it's cached by version
       # (change both when bumping). Built with its own Rust, not the
-      # workspace's pin: 0.8.0-alpha.3's lockfile needs 1.94
-      # (cargo-util-schemas), whatever its rust-version says.
+      # workspace's pin: dx's lockfile has needed a newer Rust than its
+      # rust-version says (1.94 at alpha.3, for cargo-util-schemas).
       - id: dx-cache
         uses: actions/cache@v4
         with:
           path: ~/dx
-          key: dx-0.8.0-alpha.3-ubuntu-22.04
+          key: dx-0.8.0-alpha.4-ubuntu-22.04
 
       - name: Build dx
         if: steps.dx-cache.outputs.cache-hit != 'true'
         run: |
           rustup toolchain install 1.94.0 --profile minimal
-          cargo +1.94.0 install dioxus-cli --version 0.8.0-alpha.3 --locked --root ~/dx
+          cargo +1.94.0 install dioxus-cli --version 0.8.0-alpha.4 --locked --root ~/dx
 
       - name: Put dx on the PATH
         run: echo "$HOME/dx/bin" >> "$GITHUB_PATH"
@@ -259,7 +259,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: dioxus-cli@0.8.0-alpha.3
+          tool: dioxus-cli@0.8.0-alpha.4
 
       - name: Azure login
         if: env.AZURE_CLIENT_ID != ''
@@ -376,7 +376,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: dioxus-cli@0.8.0-alpha.3
+          tool: dioxus-cli@0.8.0-alpha.4
 
       # A keychain of its own for the certificate, gone with the runner;
       # the profile and notary key as files. Skipped without the

@@ -112,6 +112,8 @@
 }
 .wk-empty h2 { font-size: var(--fs-lg); }
 .wk-empty p { margin: 0 0 6px; font-size: var(--fs-md); color: var(--muted); }
+/* An EmptyState given no line. */
+.empty-state-line:empty { display: none; }
 .wk-empty-icon {
   display: grid;
   place-items: center;

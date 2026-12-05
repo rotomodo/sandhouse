@@ -48,9 +48,7 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
     let gone = rsx! {
         PaneHeader { span { class: "wk-crumb", "History" } }
         div { class: "bw-scroll",
-            NotHere { icon: icon::HISTORY, noun: "page", back: Route::BoardPage { id },
-                hint: "It may have been deleted for good, and its history with it.",
-            }
+            NotHere { icon: icon::HISTORY, noun: "page", back: Route::BoardPage { id } }
         }
     };
 

@@ -63,6 +63,7 @@ bundled=$(find "$work/bundle" -name '*.app' -type d -prune | head -1)
 app="$work/$name.app"
 ditto "$bundled" "$app"
 cp "$built/Contents/Info.plist" "$app/Contents/Info.plist"
+"$root/build/includes/split-markdown.sh" "$app/Contents/Resources/assets"
 # The menu bar's name; dx's is "Sandhouse".
 /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$app/Contents/Info.plist"
 # dx 0.7.10 scales every size in its .icns (up to 1024px) from the first PNG

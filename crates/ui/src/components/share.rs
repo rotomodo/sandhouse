@@ -1,6 +1,6 @@
 //! Sharing a link the platform's own way (`share`), and the Share button
-//! the board overview has (`ShareButton`); copying one (`copy_link`) or any
-//! text (`copy_text`), and
+//! the board overview has (`ShareButton`); copying one (`copy_link`, or
+//! `copy_link_shown` to show it too) or any text (`copy_text`), and
 //! the Public button atop a public wiki's pages (`PublicButton`). Sharing:
 //!
 //! - The iOS app: the share sheet (`UIActivityViewController`), with
@@ -90,20 +90,38 @@ async fn web_share(path: &str, title: &str) -> Shared {
 /// Copies `route`'s link, the website's, to the clipboard; whether it
 /// could.
 pub async fn copy_link(route: &Route) -> bool {
+    copy_link_shown(route).await.copied
+}
+
+/// What `copy_link_shown` did: the link, for showing beside the button
+/// (to select by hand when the clipboard refused), and whether it's
+/// copied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopiedLink {
+    pub link: String,
+    pub copied: bool,
+}
+
+/// `copy_link`, saying which link it was: the whole address, as whoever
+/// gets it opens it.
+pub async fn copy_link_shown(route: &Route) -> CopiedLink {
     // The app's own pages aren't at a web address; the website's are.
     #[cfg(feature = "native")]
     let link = format!("{}{route}", crate::native::server_url());
     #[cfg(not(feature = "native"))]
     let link = route.to_string();
     let eval = document::eval(
-        "const link = await dioxus.recv();
-         try { await navigator.clipboard.writeText(new URL(link, location.href).href); return true; }
-         catch (err) { return false; }",
+        "const link = new URL(await dioxus.recv(), location.href).href;
+         try { await navigator.clipboard.writeText(link); return [link, true]; }
+         catch (err) { return [link, false]; }",
     );
-    if eval.send(link).is_err() {
-        return false;
+    if eval.send(link.clone()).is_err() {
+        return CopiedLink { link, copied: false };
     }
-    eval.join::<bool>().await.unwrap_or(false)
+    match eval.join::<(String, bool)>().await {
+        Ok((link, copied)) => CopiedLink { link, copied },
+        Err(_) => CopiedLink { link, copied: false },
+    }
 }
 
 /// Copies `text` to the clipboard as it is; whether it could.

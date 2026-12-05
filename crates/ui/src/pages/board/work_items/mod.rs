@@ -65,6 +65,7 @@ use crate::{
     gateway::use_topic,
     keyed,
     shell::use_me,
+    viewport::use_phone_layout,
 };
 use models::{
     account::WorkItemsLayout,
@@ -88,6 +89,9 @@ const POLL_MS: u32 = 15_000;
 pub(super) fn WorkItems(space: Space, layout: String) -> Element {
     let id = space.board_id;
     let space_id = space.id;
+    // Phones always get the list: the kanban's columns don't fit, and the
+    // switch is hidden there (work_items.css).
+    let phone = use_phone_layout();
     // Rendered on the server, so a shared link arrives filled in, in the
     // right layout; a list seen before shows at once, from the cache, and
     // `ItemsView` fetches it again. Only the space is a dependency:
@@ -110,7 +114,7 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
         _ => WorkItemsLayout::default(),
     };
     let shown = WorkItemsLayout::from_slug(&layout).unwrap_or(remembered().unwrap_or(loaded_layout));
-    let kanban = shown == WorkItemsLayout::Kanban;
+    let kanban = shown == WorkItemsLayout::Kanban && !phone();
 
     match &loaded.result {
         None => rsx! {
@@ -482,7 +486,6 @@ fn ItemsView(
                             }
                         }
                     },
-                    "Work items are the to-do list: what needs doing, who's on it and how far along it is."
                 }
             }
         } else if kanban {

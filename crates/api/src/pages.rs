@@ -4,14 +4,15 @@
 //! (`api::sync`); copies and history are any document's
 //! (`api::space_docs`).
 //!
-//! Wiki pages are read with what links to them (`wiki_page`), and pages in
-//! a public wiki by anyone (`public_wiki_page`). A wiki is searched by its
-//! board (`search_wiki`) and, once public, by anyone (`search_public_wiki`).
+//! Wiki pages are read with what links to them (`wiki_page`), and a public
+//! wiki with its open page by anyone (`public_wiki_view`). A wiki is
+//! searched by its board (`search_wiki`) and, once public, by anyone
+//! (`search_public_wiki`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::wiki::{WikiHit, WikiPageView};
+use models::wiki::{PublicWikiView, WikiHit, WikiPageView};
 
 #[cfg(feature = "server")]
 use crate::boards::ensure_in;
@@ -63,20 +64,21 @@ pub async fn search_public_wiki(space: Uuid, query: String) -> Result<Vec<WikiHi
     db::pages::search_wiki(&state.db, space, None, &text, WIKI_HITS).await.or_internal()
 }
 
-/// A page of a public wiki, for anyone, signed in or not. 404 unless the
-/// wiki is public and the page is in it, out of the trash.
+/// A public wiki (or diagram, slides or study space) and its open page,
+/// for anyone, signed in or not: `page`, or a wiki's home page without
+/// one. One request, so the reader (rendered on the server) waits on one
+/// round trip. 404 unless the space is public and the page is in it, out
+/// of the trash.
+#[get("/api/wikis/{space}/view?page", state: Extension<AppState>)]
+pub async fn public_wiki_view(space: Uuid, page: Option<Uuid>) -> Result<PublicWikiView, HttpError> {
+    db::pages::public_wiki_view(&state.db, space, page).await.found_or("no such page")
+}
+
+/// A page of a public wiki, for anyone: `public_wiki_view` as apps from
+/// before it ask. Remove once `MIN_APP_VERSION` is past them (with
+/// `spaces::public_wiki`).
 #[get("/api/wikis/{space}/pages/{page}", state: Extension<AppState>)]
 pub async fn public_wiki_page(space: Uuid, page: Uuid) -> Result<WikiPageView, HttpError> {
-    let wiki = db::spaces::public_wiki(&state.db, space).await.found_or("no such page")?;
-    let found = db::pages::find(&state.db, wiki.space.board_id, page).await.or_internal()?;
-    // Its pages are those out of the trash.
-    let listed = wiki.pages.iter().any(|listed| listed.id == page);
-    let found = found.filter(|found| found.space_id == space && found.trashed_at.is_none() && listed);
-    let mut found = found.or_not_found("no such page")?;
-    // Readers outside the board don't need to know who wrote it.
-    found.created_by = None;
-    found.updated_by = None;
-    let mut linked_from = db::pages::linked_from(&state.db, wiki.space.board_id, page).await.or_internal()?;
-    wiki::sort_by_reading(&wiki.pages, &mut linked_from);
-    Ok(WikiPageView { page: found, pages: wiki.pages, linked_from })
+    let view = db::pages::public_wiki_view(&state.db, space, Some(page)).await.found_or("no such page")?;
+    view.view().or_not_found("no such page")
 }

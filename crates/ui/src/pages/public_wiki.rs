@@ -20,7 +20,7 @@ use crate::{
     cache::use_reloaded,
     components::{
         DESCRIPTION_CHARS, EmptyState, ErrorLine, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, PageIcon,
-        PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        PageMeta, PagerLink, PdfButton, PreloadEditor, ReaderFrame, TopBar,
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
@@ -35,69 +35,81 @@ use models::{
     wiki::{self, WikiPageView},
 };
 
-/// `/w/<space>`: the wiki's home page.
+/// Both public wiki addresses, as one layout: the reader, for the space
+/// and page in the address. The reader stays as you go from page to page
+/// (or from the wiki's own address to a page), and only the page's text
+/// changes; the routes themselves show nothing more.
 #[component]
-pub fn PublicWiki(space: Uuid) -> Element {
+pub fn PublicWikiFrame() -> Element {
+    let (space, page) = match use_route::<Route>() {
+        Route::PublicWiki { space } => (space, None),
+        Route::PublicWikiPage { space, page } => (space, Some(page)),
+        _ => return rsx! {},
+    };
     rsx! {
-        PublicReader { space, page: None }
-    }
-}
-
-/// `/w/<space>/<page>`.
-#[component]
-pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
-    rsx! {
-        PublicReader { space, page: Some(page) }
-    }
-}
-
-/// The wiki, and the page (`None` for its home, if it has any), rendered
-/// on the server so the page arrives filled in for readers and search
-/// engines alike.
-#[component]
-fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
-    rsx! {
+        PreloadEditor {}
         TopBar {}
         main { class: "wr-public", LoadingBoundary { ReaderLoader { space, page } } }
         Footer {}
     }
 }
 
+/// `/w/<space>`: the wiki's home page (`PublicWikiFrame` shows it).
+#[component]
+pub fn PublicWiki(space: Uuid) -> Element {
+    let _ = space;
+    rsx! {}
+}
+
+/// `/w/<space>/<page>` (`PublicWikiFrame` shows it).
+#[component]
+pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
+    let _ = (space, page);
+    rsx! {}
+}
+
+/// What `ReaderLoader` loads: the space, and its open page (none for a
+/// wiki with no pages, or another kind of space's own page). `true` with
+/// the error: it isn't there.
+type Loaded = Result<(Wiki, Option<WikiPageView>), (bool, String)>;
+
+/// The wiki, and the page (`None` for its home, if it has any), rendered
+/// on the server so the page arrives filled in for readers and search
+/// engines alike. While another page loads, the last one stays up (with
+/// the one asked for marked in the list), so nothing but the text
+/// changes once it's in.
 #[component]
 fn ReaderLoader(space: Uuid, page: Option<Uuid>) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(space, page)| async move {
-        let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
-        // A wiki opens at its home page; other spaces at their own.
-        let first = (wiki.space.kind == SpaceKind::Wiki)
-            .then(|| wiki::home(&wiki.pages, wiki.space.home_page).map(|home| home.id))
-            .flatten();
-        let page = page.or(first);
-        let view = match page {
-            Some(page) => Some(api::pages::public_wiki_page(space, page).await.map_err(not_found)?),
-            None => None,
-        };
-        Ok::<_, (bool, String)>((wiki, view))
-    }))?
-    else {
-        return rsx! { Loading {} };
-    };
+    // One request: the space and its open page (a wiki's home page when
+    // the address names none).
+    let loaded = use_reloaded(use_reactive!(|(space, page)| async move {
+        let found = api::pages::public_wiki_view(space, page).await.map_err(not_found)?;
+        let view = found.view();
+        Ok::<_, (bool, String)>((found.wiki, view))
+    }))?;
+    // Written during render, read only here: nothing listens to it.
+    let mut last = use_hook(|| CopyValue::new(None::<Loaded>));
+    if let Some(fresh) = loaded.and_then(|loaded| loaded.read().clone()) {
+        last.set(Some(fresh));
+    }
+    let shown = last.read().clone();
 
-    match &*loaded.read() {
+    match shown {
         None => rsx! { Loading {} },
         // A diagram, slides or study space's own page: what's in it.
         Some(Ok((wiki, None))) if wiki.space.kind != SpaceKind::Wiki => {
-            rsx! { PublicSpaceIndex { space: wiki.clone() } }
+            rsx! { PublicSpaceIndex { space: wiki } }
         }
-        Some(Ok((wiki, view))) => {
-            rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } }
-        }
+        Some(Ok((wiki, view))) => rsx! { PublicView { wiki, view, selected: page } },
         Some(Err((true, _))) => rsx! { Gone { what: "wiki", icon: icon::WIKI } },
         Some(Err((false, err))) => rsx! { LoadError { what: "open this wiki", err } },
     }
 }
 
+/// `selected`: the page the address names, marked in the list at once,
+/// before it's loaded.
 #[component]
-fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
+fn PublicView(wiki: Wiki, view: Option<WikiPageView>, selected: Option<Uuid>) -> Element {
     let space = wiki.space.id;
     let title = wiki.space.title.clone();
     let mut error = use_signal(|| None::<String>);
@@ -127,7 +139,7 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
                     && wiki::home(&wiki.pages, wiki.space.home_page).is_some_and(|home| home.id == view.page.id);
                 rsx! {
                     PageMeta { title: "{page_title} · {title}", description, path, kind: "article" }
-                    WikiReading { view, at: ReadAt::Public(space), byline, home }
+                    WikiReading { view, at: ReadAt::Public(space), byline, home, selected }
                 }
             }
             None => rsx! {
@@ -159,13 +171,58 @@ impl ReadAt {
 /// the left, the page in the middle, "On this page" on the right; where the
 /// pane is too narrow for those, they fold up above the page. `byline` goes
 /// under the title. The wiki's `home` page has a search box atop it.
+/// `selected` marks another page in the list than the one shown (one on
+/// its way). Given another page, the frame and the list stay, and only
+/// the page's text starts over (`PageText`).
 #[component]
 pub(crate) fn WikiReading(
     view: WikiPageView,
     at: ReadAt,
     #[props(default)] byline: Option<String>,
     #[props(default)] home: bool,
+    #[props(default)] selected: Option<Uuid>,
 ) -> Element {
+    let page = &view.page;
+    let id = page.id;
+    let current = selected.unwrap_or(id);
+    let (prev, next) = wiki::neighbors(&view.pages, id);
+    let pager = |page: &PageSummary| PagerLink { to: at.route(page.id), title: page.display_title().to_owned() };
+    let (prev, next) = (prev.map(pager), next.map(pager));
+    // Chapters opened or folded by hand, for both copies of the contents.
+    // Going to a page opens the way to it again.
+    let mut opened = use_signal(HashMap::<Uuid, bool>::new);
+    let path = wiki::path_to(&view.pages, current);
+    use_effect(use_reactive!(|path| {
+        opened.write().retain(|page, _| !path.contains(page));
+    }));
+
+    rsx! {
+        ReaderFrame {
+            // The same for every page of the wiki, as the frame stays.
+            root_id: "wr-{page.space_id}",
+            nav_label: "Pages in this wiki",
+            nav_name: "Pages",
+            nav: rsx! {
+                if home {
+                    WikiSearch { space: page.space_id, at, place: SearchPlace::Side }
+                }
+                p { class: "wr-side-head", "Pages" }
+                Contents { pages: view.pages.clone(), current, at, opened }
+            },
+            headings: toc_headings(&page.body),
+            pager_label: "Previous and next pages",
+            prev,
+            next,
+            {crate::keyed(rsx! { PageText { key: "{id}", view: view.clone(), at, byline, home } })}
+        }
+    }
+}
+
+/// The page itself, in the reader: its title, text and what links to it.
+/// Keyed by the page, so its links (and what they listen for) start over
+/// on each one.
+#[component]
+fn PageText(view: WikiPageView, at: ReadAt, byline: Option<String>, home: bool) -> Element {
     let page = &view.page;
     let id = page.id;
     let title = page.display_title().to_owned();
@@ -177,63 +234,37 @@ pub(crate) fn WikiReading(
     let public = matches!(at, ReadAt::Public(_));
     let item_links = use_link_source(page.board_id, ItemRef::new(ItemKind::Page, id), public);
     use_links_in(item_links, page.body.clone());
-    let (prev, next) = wiki::neighbors(&view.pages, id);
-    let pager = |page: &PageSummary| PagerLink { to: at.route(page.id), title: page.display_title().to_owned() };
-    let (prev, next) = (prev.map(pager), next.map(pager));
-    // Chapters opened or folded by hand, for both copies of the contents.
-    // Going to a page opens the way to it again.
-    let mut opened = use_signal(HashMap::<Uuid, bool>::new);
-    let path = wiki::path_to(&view.pages, id);
-    use_effect(use_reactive!(|path| {
-        opened.write().retain(|page, _| !path.contains(page));
-    }));
 
     rsx! {
-        ReaderFrame {
-            root_id: "wr-{id}",
-            nav_label: "Pages in this wiki",
-            nav_name: "Pages",
-            nav: rsx! {
-                if home {
-                    WikiSearch { space: page.space_id, at, place: SearchPlace::Side }
-                }
-                p { class: "wr-side-head", "Pages" }
-                Contents { pages: view.pages.clone(), current: id, at, opened }
-            },
-            headings: toc_headings(&page.body),
-            pager_label: "Previous and next pages",
-            prev,
-            next,
-            if home {
-                WikiSearch { space: page.space_id, at, place: SearchPlace::Top }
+        if home {
+            WikiSearch { space: page.space_id, at, place: SearchPlace::Top }
+        }
+        if let Some(emoji) = &page.emoji {
+            div { class: "wk-emoji wk-emoji-static", "aria-hidden": "true", "{emoji}" }
+        }
+        h1 { class: "wr-title", "{title}" }
+        if let Some(byline) = byline {
+            p { class: "wr-byline", "{byline}" }
+        }
+        div { class: "wr-body",
+            LiveEditor {
+                id: "wr-body-{id}",
+                source: page.body.clone(),
+                editable: false,
+                wiki_links: Some(links),
+                anchors: Some(anchors.clone()),
+                empty: "This page is empty.",
             }
-            if let Some(emoji) = &page.emoji {
-                div { class: "wk-emoji wk-emoji-static", "aria-hidden": "true", "{emoji}" }
-            }
-            h1 { class: "wr-title", "{title}" }
-            if let Some(byline) = byline {
-                p { class: "wr-byline", "{byline}" }
-            }
-            div { class: "wr-body",
-                LiveEditor {
-                    id: "wr-body-{id}",
-                    source: page.body.clone(),
-                    editable: false,
-                    wiki_links: Some(links),
-                    anchors: Some(anchors.clone()),
-                    empty: "This page is empty.",
-                }
-            }
-            if !view.linked_from.is_empty() {
-                section { class: "wr-backlinks",
-                    h2 { "Linked from" }
-                    ul {
-                        for from in view.linked_from.iter() {
-                            li { key: "{from.id}",
-                                Link { to: at.route(from.id),
-                                    PageIcon { emoji: from.emoji.clone(), size: 14 }
-                                    span { "{from.display_title()}" }
-                                }
+        }
+        if !view.linked_from.is_empty() {
+            section { class: "wr-backlinks",
+                h2 { "Linked from" }
+                ul {
+                    for from in view.linked_from.iter() {
+                        li { key: "{from.id}",
+                            Link { to: at.route(from.id),
+                                PageIcon { emoji: from.emoji.clone(), size: 14 }
+                                span { "{from.display_title()}" }
                             }
                         }
                     }

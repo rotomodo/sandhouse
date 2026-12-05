@@ -227,8 +227,22 @@ pub fn ShapeText(shape: Shape) -> Element {
     };
     rsx! {
         foreignObject { class: "dg-text-box", x, y, width: w.max(1.0), height: h.max(1.0),
-            div { class, style, "{shape.text}" }
+            div { class, style,
+                RichText { text: shape.text }
+            }
         }
+    }
+}
+
+/// A shape's text or an arrow's label as Markdown
+/// (`markdown::to_diagram_html`): its equations set by KaTeX once they show
+/// (`components::markdown::start_markdown`). Its own component, so moving
+/// or resizing the shape doesn't render the text again.
+#[component]
+pub fn RichText(text: String) -> Element {
+    let html = markdown::to_diagram_html(&text);
+    rsx! {
+        div { class: "dg-md", dangerous_inner_html: html }
     }
 }
 
@@ -418,7 +432,9 @@ pub fn EdgeLabel(at: Pt, edge: Edge) -> Element {
     rsx! {
         foreignObject { class: "dg-edge-label", x: x - w / 2.0, y: y - h / 2.0, width: w, height: h,
             div { class: "dg-edge-label-box",
-                span { style: "color: {color};", "{edge.label}" }
+                div { class: "dg-edge-label-text", style: "color: {color};",
+                    RichText { text: edge.label }
+                }
             }
         }
     }

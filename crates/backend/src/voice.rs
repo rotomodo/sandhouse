@@ -285,7 +285,9 @@ impl Config {
         let now = get_current_timestamp();
         // A little early, for a clock that's a little behind.
         let claims = Claims { iss: &self.key, sub: identity, nbf: now.saturating_sub(10), exp: now + secs, video };
-        Ok(encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(self.secret.as_bytes()))?)
+        // Never empty (`from_env`), which is all `from_secret` refuses.
+        let key = EncodingKey::from_secret(self.secret.as_bytes())?;
+        Ok(encode(&Header::new(Algorithm::HS256), &claims, &key)?)
     }
 }
 
@@ -336,7 +338,7 @@ mod tests {
         validation.set_required_spec_claims(&["exp", "nbf", "iss", "sub"]);
         let claims = decode::<serde_json::Value>(
             &ticket.token,
-            &DecodingKey::from_secret(b"a secret long enough to sign with"),
+            &DecodingKey::from_secret(b"a secret long enough to sign with").unwrap(),
             &validation,
         )
         .unwrap()

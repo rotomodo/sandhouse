@@ -103,5 +103,5 @@ button.rail-new { background: none; cursor: pointer; }
   :root { --bottom-h: var(--safe-bottom); }
   body { padding-bottom: var(--bottom-h); }
 
-  .topbar:has(.side-link) .brand-name { display: none; }
+  .topbar:has(.side-link, .side-new) .brand-name { display: none; }
 }

@@ -27,7 +27,7 @@ use models::{
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
-    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
+    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiFrame, PublicWikiPage, Requests, SketchPage,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -45,6 +45,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/buttons.css"),
     asset!("/assets/styles/forms.css"),
     asset!("/assets/styles/avatar.css"),
+    asset!("/assets/styles/presence.css"),
     asset!("/assets/styles/state.css"),
     asset!("/assets/styles/back_button.css"),
     asset!("/assets/styles/board_tile.css"),
@@ -62,6 +63,9 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/post_page.css"),
     asset!("/assets/styles/auth.css"),
     asset!("/assets/styles/safety.css"),
+    // The admin page is the web app's only (`pages::admin`).
+    #[cfg(not(feature = "native"))]
+    asset!("/assets/styles/admin.css"),
     asset!("/assets/styles/account.css"),
     asset!("/assets/styles/profile.css"),
     asset!("/assets/styles/compose.css"),
@@ -78,7 +82,9 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki.css"),
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
+    asset!("/assets/styles/canvas.css"),
     asset!("/assets/styles/diagrams.css"),
+    asset!("/assets/styles/draw.css"),
     asset!("/assets/styles/slides.css"),
     asset!("/assets/styles/apps.css"),
     asset!("/assets/styles/latex.css"),
@@ -150,6 +156,10 @@ enum Route {
         Boards {},
         #[route("/boards/new")]
         NewBoard {},
+        // Where an invite link or email leads: see the board, and join
+        // (`pages::invite`).
+        #[route("/invite/:code")]
+        InvitePage { code: String },
         // Inside a board: its side panel (channels and project spaces) and
         // what's open next to it. Non-members only ever see the overview.
         #[nest("/boards/:id")]
@@ -161,8 +171,9 @@ enum Route {
                 // (`settings::Tab`), the first when empty.
                 #[route("/settings?:tab")]
                 BoardSettingsPage { id: Uuid, tab: String },
-                // Everyone on it with their role: on phones and narrow
-                // windows, where the overview has no room for the list.
+                // Everyone on it with their role, for those who don't
+                // manage members (who do it in the settings' Members tab;
+                // `board::members`).
                 #[route("/members")]
                 BoardMembers { id: Uuid },
                 #[route("/c/:channel")]
@@ -224,6 +235,9 @@ enum Route {
                 // A diagram space's diagram, to draw on.
                 #[route("/diagrams/:diagram")]
                 DiagramPage { id: Uuid, diagram: Uuid },
+                // A draw space's sketch, to draw on.
+                #[route("/sketches/:sketch")]
+                SketchPage { id: Uuid, sketch: Uuid },
                 // A slide space's presentation, to edit; and presenting it:
                 // `view` "presenter" for the presenter's own window,
                 // "follow" for someone else's live presentation, anything
@@ -239,11 +253,15 @@ enum Route {
         #[end_nest]
         // A public space, for anyone with the link, signed in or not: a
         // wiki's first page, or what's in a diagram, slides or study space;
-        // and a page (a wiki's, or a study space's note).
-        #[route("/w/:space")]
-        PublicWiki { space: Uuid },
-        #[route("/w/:space/:page")]
-        PublicWikiPage { space: Uuid, page: Uuid },
+        // and a page (a wiki's, or a study space's note). One layout shows
+        // both (`PublicWikiFrame`), so going between them changes the page
+        // in place.
+        #[layout(PublicWikiFrame)]
+            #[route("/w/:space")]
+            PublicWiki { space: Uuid },
+            #[route("/w/:space/:page")]
+            PublicWikiPage { space: Uuid, page: Uuid },
+        #[end_layout]
         // What's in a public diagram, slides or study space, on its own
         // (`pages::public_items`).
         #[route("/diagrams/:diagram")]
@@ -338,6 +356,7 @@ impl Route {
             | Route::DeckProgress { .. }
             | Route::DeckQuizzes { .. }
             | Route::DiagramPage { .. }
+            | Route::SketchPage { .. }
             | Route::PresentationPage { .. }
             | Route::LatexDocPage { .. } => true,
             Route::BoardSettingsPage { .. }
@@ -376,6 +395,7 @@ impl Route {
                 | Route::EditQuiz { .. }
                 | Route::NewQuiz { .. }
                 | Route::DiagramPage { .. }
+                | Route::SketchPage { .. }
                 | Route::PresentationPage { .. }
                 | Route::PresentPage { .. }
                 | Route::LatexDocPage { .. }
@@ -436,6 +456,7 @@ impl Route {
             | Route::EditQuiz { id, .. }
             | Route::NewQuiz { id, .. }
             | Route::DiagramPage { id, .. }
+            | Route::SketchPage { id, .. }
             | Route::PresentationPage { id, .. }
             | Route::LatexDocPage { id, .. }
             | Route::PresentPage { id, .. } => Some(id),
@@ -762,14 +783,50 @@ fn keyed(node: Element) -> Element {
     rsx! { {node} }
 }
 
-/// What a server function's error says, for showing under a form.
+/// What a server function's error says, for showing under a form. One
+/// that never got an answer (the server restarting, the device offline)
+/// says so, not what the HTTP client said.
 fn error_text(err: &HttpError) -> String {
-    err.message.clone().unwrap_or_else(|| err.status.to_string())
+    match err.message.as_deref() {
+        Some(message) if never_answered(message) => UNREACHABLE.to_owned(),
+        Some(message) => message.to_owned(),
+        None => err.status.to_string(),
+    }
 }
+
+/// `error_text` for a request that never got an answer, in the server's
+/// lower case, as it follows "Couldn't …: ".
+const UNREACHABLE: &str = "couldn't reach SandHouse; check that you're online and try again";
+
+/// Whether `message` is how Dioxus words a request that never got an
+/// answer. It hands the client those as a 500 whose message is the
+/// `RequestError` itself, so its wording is all there is to go on.
+fn never_answered(message: &str) -> bool {
+    ["error sending request", "error timing out", "error upgrading connection"]
+        .iter()
+        .any(|start| message.starts_with(start))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::board_place;
+    use super::{UNREACHABLE, board_place, error_text};
+    use dioxus::fullstack::{HttpError, RequestError, http::StatusCode};
     use uuid::Uuid;
+
+    #[test]
+    fn requests_that_never_got_an_answer_say_so() {
+        // As the client turns a `RequestError` into the `HttpError` a
+        // server function returns.
+        let lost = |err: RequestError| HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, err.to_string());
+        let sending = RequestError::Request("error sending request for url (https://sandhouse.app/api/x)".into());
+        assert_eq!(error_text(&lost(sending)), UNREACHABLE);
+        assert_eq!(error_text(&lost(RequestError::Timeout("deadline".into()))), UNREACHABLE);
+        assert_eq!(error_text(&lost(RequestError::Connect("refused".into()))), UNREACHABLE);
+
+        // The server's own answers come through as they are.
+        let refused = HttpError::new(StatusCode::FORBIDDEN, "the owner stays the owner");
+        assert_eq!(error_text(&refused), "the owner stays the owner");
+    }
 
     #[test]
     fn only_pages_inside_the_board_are_places() {

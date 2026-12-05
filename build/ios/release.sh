@@ -77,6 +77,7 @@ built=$(find "$root/target/dx/sandhouse/release/ios" -maxdepth 1 -name '*.app' -
 app="$work/Payload/SandHouse.app"
 mkdir -p "$work/Payload"
 ditto "$built" "$app"
+"$root/build/includes/split-markdown.sh" "$app/assets"
 
 plist="$app/Info.plist"
 buddy() { /usr/libexec/PlistBuddy -c "$1" "$plist"; }

@@ -2,8 +2,9 @@
 //! inbox, and who's signed in, whose avatar opens a menu of their settings
 //! pages and Log out. Signed out, Sign in and Join free instead. Search is Discover's own (`pages::feed`); friends are
 //! in Messages. Just before Messages, the ways to Discover and your boards
-//! (`ui::shell::SideLinks`); on phones the logo loses its name to make
-//! room for them.
+//! (`ui::shell::SideLinks`), or Create board for the signed out with no
+//! boards on this device; on phones the logo loses its name to make room
+//! for them.
 //!
 //! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their

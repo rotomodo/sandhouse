@@ -10,7 +10,7 @@ use super::{
 };
 use models::board::{MAX_DESCRIPTION, MAX_NAME, validate_description, validate_name};
 use crate::{
-    components::{FormStatus, StatusLine},
+    components::{ErrorLine, FormStatus, SaveButton},
     error_text,
     pages::board::use_board,
     shell::use_my_boards,
@@ -58,6 +58,10 @@ fn Profile() -> Element {
         };
         FormStatus::run(status, call, |()| "Saved.");
     };
+    let dirty = {
+        let saved = ctx.board.read();
+        name.read().trim() != saved.name || description.read().trim() != saved.description
+    };
 
     rsx! {
         section { class: "card settings-section",
@@ -82,15 +86,10 @@ fn Profile() -> Element {
                     oninput: move |event| description.set(event.value()),
                 }
                 div { class: "bs-editor-actions",
-                    button {
-                        class: "button button-primary button-small",
-                        r#type: "submit",
-                        disabled: status() == FormStatus::Saving,
-                        "Save"
-                    }
+                    SaveButton { busy: status() == FormStatus::Saving, dirty, small: true }
                 }
             }
-            StatusLine { status }
+            ErrorLine { error: status().error() }
         }
     }
 }

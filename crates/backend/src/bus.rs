@@ -15,6 +15,9 @@
 //! `JOIN_WINDOW_MS` (`changed_within`), so a connection subscribing to one
 //! can say whether what the client fetched just before is still current.
 //!
+//! Where people's carets are comes on another (`CARETS_CHANNEL`,
+//! `carets`), passed on, like edits, only for documents open here.
+//!
 //! Documents' edits come on a channel of their own (`EDITS_CHANNEL`, the
 //! `doc_edit_stream` migration), for the connections that have a document
 //! open (docs/plans/doc-stream.md). The bus keeps which documents those
@@ -40,12 +43,14 @@ use sqlx::{PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::locks::MutexExt;
+use crate::{carets::CaretNotice, locks::MutexExt};
 
 /// The postgres channel the triggers notify on.
 pub const CHANNEL: &str = "ant_changes";
 /// The postgres channel documents' edits are announced on.
 pub const EDITS_CHANNEL: &str = "ant_doc_edits";
+/// The postgres channel carets are said on (`carets`).
+pub const CARETS_CHANNEL: &str = "ant_carets";
 
 /// How many notices a gateway connection can fall behind by before it's
 /// told to resync instead.
@@ -71,6 +76,8 @@ pub enum Notice {
     Missed {
         doc: Uuid,
     },
+    /// Someone's caret in a document a connection here has open.
+    Caret(Arc<CaretNotice>),
 }
 
 /// This server's end of the bus. Cheap to clone.
@@ -265,7 +272,7 @@ mod tests {
 async fn listen(db: PgPool, bus: Bus) {
     loop {
         match PgListener::connect_with(&db).await {
-            Ok(mut listener) => match listener.listen_all([CHANNEL, EDITS_CHANNEL]).await {
+            Ok(mut listener) => match listener.listen_all([CHANNEL, EDITS_CHANNEL, CARETS_CHANNEL]).await {
                 Ok(()) => {
                     tracing::info!("listening for change notices");
                     // Anything sent while not listening is lost.
@@ -297,6 +304,13 @@ async fn relay(listener: &mut PgListener, db: &PgPool, bus: &Bus) {
                         }
                     }
                     Err(err) => tracing::warn!("an edit notice that isn't one: {err}"),
+                }
+            }
+            Ok(Some(notification)) if notification.channel() == CARETS_CHANNEL => {
+                match serde_json::from_str::<CaretNotice>(notification.payload()) {
+                    Ok(caret) if bus.is_open(caret.doc) => bus.send(Notice::Caret(Arc::new(caret))),
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!("a caret notice that isn't one: {err}"),
                 }
             }
             Ok(Some(notification)) => match serde_json::from_str::<Topic>(notification.payload()) {
