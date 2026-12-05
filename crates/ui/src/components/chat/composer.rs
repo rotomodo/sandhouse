@@ -38,17 +38,24 @@ requestAnimationFrame(() => document.getElementById(id)?.focus());";
 /// a new line, which Shift+Enter still makes. A script, not `onkeydown`:
 /// only one can stop the line as the key goes down (the apps hear events
 /// after the fact), and iOS's keyboard sends its return as an input, with
-/// no Enter key to see (`beforeinput`). An IME's Enter, choosing what it
-/// composed, is left to it.
+/// no Enter key to see (`beforeinput`). The Linux app's WebKitGTK can let
+/// the line in past both, so a line break that made it is taken back out
+/// before Dioxus hears it (`input`, which Dioxus hears at the root, after
+/// the box). An IME's Enter, choosing what it composed, is left to it.
 const ENTER: &str = r#"const id = await dioxus.recv();
 let box = document.getElementById(id);
 while (!box) {
     await new Promise((done) => requestAnimationFrame(done));
     box = document.getElementById(id);
 }
+const lineBreak = (event) => event.inputType === "insertParagraph" || event.inputType === "insertLineBreak"
+    || (!event.inputType?.startsWith("insertFrom") && /^(\r\n|\n|\r)$/.test(event.data ?? ""));
 let shift = false;
+// The text as the last key went down, to tell a lone new line by.
+let before = null;
 box.addEventListener("keydown", (event) => {
     shift = event.shiftKey;
+    before = box.value;
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         dioxus.send("enter");
@@ -56,10 +63,23 @@ box.addEventListener("keydown", (event) => {
 });
 box.addEventListener("keyup", (event) => { shift = event.shiftKey; });
 box.addEventListener("beforeinput", (event) => {
-    if ((event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") && !shift) {
+    if (lineBreak(event) && !shift && !event.isComposing) {
         event.preventDefault();
         dioxus.send("enter");
     }
+});
+box.addEventListener("input", (event) => {
+    const was = before;
+    before = null;
+    if (shift || event.isComposing) return;
+    const at = box.selectionStart;
+    if (box.value[at - 1] !== "\n") return;
+    const without = box.value.slice(0, at - 1) + box.value.slice(at);
+    if (!lineBreak(event) && without !== was) return;
+    box.value = without;
+    box.setSelectionRange(at - 1, at - 1);
+    event.stopPropagation();
+    dioxus.send("enter");
 });
 await new Promise(() => {});"#;
 
