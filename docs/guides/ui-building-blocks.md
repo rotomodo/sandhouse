@@ -281,11 +281,13 @@ its own header and `ChatView`:
   attach files, threads; not in a DM that's still a message request),
   `reportable` (a DM's Report on others' messages). Memos, so they follow
   what the page learns.
-- `ChatView`: the messages, the box, threads, pins. The page passes its
+- `ChatView`: the messages, the box, threads, pins, search. The page passes its
   `name`, `placeholder`, `start` (what's above the first message),
   `banner` (above the box: a DM's Accept/Decline), and `onitem` where a
   message can become a work item (a board's).
-- `PinsButton` goes in the page's header, under the same `ChatCtx`.
+- `SearchButton` and `PinsButton` go in the page's header, under the
+  same `ChatCtx`. What they open lists messages with `chat::listed`, so a
+  new list of messages looks the same.
 
 Everything goes through `api::chats`, which takes a chat's id wherever it
 is. Something new for chats goes in `components/chat/`, not in one page,
@@ -313,6 +315,21 @@ documents) puts `folders::FolderBar` atop them, shows only those whose
 `folders::MoveTo`; a document made there goes in it (`DeviceDocs::create`
 with the folder as its parent; the LaTeX list, not on the device yet,
 uses `folders::made_in`).
+
+## Canvases and colors
+
+A canvas you pan and zoom (diagrams, sketches) keeps what's on screen
+as `components::canvas::View`, fits a drawing with `canvas::fit`, and
+when `wandered_off` says nothing drawn is on screen, shows
+`BackToContent` over it, which should fit the drawing again.
+`capture_pointer` keeps a drag's moves coming to an element wherever the
+pointer goes. Shift, Ctrl, Cmd or Space held while dragging moves the
+sketch canvas, whatever the tool.
+
+A free choice of color is `ColorWheel` (hue, strength, brightness and a
+`#rrggbb` box), put inside a `Dropdown` opened by a swatch, beside a few
+preset swatches; choices from a short list (a paper, a layout) are a
+`Dropdown` of `DropdownItem`s, not a `select`.
 
 ## Links
 

@@ -35,7 +35,10 @@ use std::collections::HashMap;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::components::Person;
+use crate::components::{
+    Person,
+    canvas::{self, capture_pointer},
+};
 use models::{
     diagram::{DiagramDoc, ShapeKind},
     item::{ItemRef, LinkTarget},
@@ -66,14 +69,8 @@ const ROTATE_GAP: f64 = 16.0;
 
 type Pt = (f64, f64);
 
-/// What's on screen: the canvas point at the top left, and how big things
-/// are drawn.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct View {
-    x: f64,
-    y: f64,
-    zoom: f64,
-}
+/// What's on screen (shared with sketches).
+use canvas::View;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Tool {
@@ -289,16 +286,13 @@ impl Ed {
     fn fit_to(self, bounds: Option<models::diagram::Rect>) {
         let (_, _, width, height) = *self.frame.peek();
         let mut view = self.view;
-        let Some((x, y, w, h)) = bounds else {
+        let Some(bounds) = bounds else {
             view.set(View { x: -width / 2.0, y: -height / 2.0, zoom: 1.0 });
             return;
         };
-        if width <= 0.0 || height <= 0.0 {
-            return;
+        if let Some(fitted) = canvas::fit(bounds, *self.frame.peek(), 60.0, MIN_ZOOM) {
+            view.set(fitted);
         }
-        let pad = 60.0;
-        let zoom = ((width - pad * 2.0) / w.max(1.0)).min((height - pad * 2.0) / h.max(1.0)).clamp(MIN_ZOOM, 1.0);
-        view.set(View { x: x + w / 2.0 - width / 2.0 / zoom, y: y + h / 2.0 - height / 2.0 / zoom, zoom });
     }
 
     fn on_screen(self, at: Pt) -> bool {
@@ -342,10 +336,7 @@ fn capture(uid: Uuid, pointer: i32) {
 
 /// Has element `id` keep getting `pointer`'s moves until it's let go.
 fn capture_in(id: &str, pointer: i32) {
-    let _ = document::eval(
-        "const [id, pointer] = await dioxus.recv(); document.getElementById(id)?.setPointerCapture(pointer);",
-    )
-    .send((id, pointer));
+    capture_pointer(id, pointer);
 }
 
 fn focus_canvas(uid: Uuid) {

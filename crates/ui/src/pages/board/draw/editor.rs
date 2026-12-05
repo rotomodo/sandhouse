@@ -1,7 +1,9 @@
 //! The sketch editor: an endless sheet of paper to draw on with a pen or
-//! a highlighter, rub out with the eraser, and move around (the hand, the
+//! a highlighter (any color, any width), rub out with the eraser, and move
+//! around (the hand, Space, Shift, Ctrl or Cmd held while dragging, the
 //! middle button, the wheel; Ctrl or Cmd and the wheel, or a pinch, to
-//! zoom).
+//! zoom). Wandered off what's drawn, `BackToContent` brings it back, as in
+//! diagrams (`components::canvas`).
 //!
 //! With a stylus, fingers move the paper rather than draw: a palm resting
 //! on the screen leaves no marks. A stylus counts once it's touched the
@@ -17,7 +19,11 @@ use uuid::Uuid;
 
 use super::canvas::{PaperPattern, Strokes, path_d, tool_class};
 use crate::{
-    components::{IconButton, icon},
+    components::{
+        ColorWheel, Dropdown, DropdownItem, IconButton,
+        canvas::{self, BackToContent, View, capture_pointer, wandered_off},
+        icon::{self, Icon},
+    },
     device_docs::{SaveLine, use_device_docs, use_synced},
 };
 use models::sketch::{self, MAX_POINTS, Paper, SketchDoc, SketchFile, Stroke, simplify};
@@ -44,10 +50,10 @@ const INKS: &[(&str, &str)] = &[
 /// The highlighter's.
 const MARKERS: &[(&str, &str)] =
     &[("#ffd400", "Yellow"), ("#7ee07e", "Green"), ("#6ecbff", "Blue"), ("#ff8fc8", "Pink")];
-/// The pen's widths, fine to bold; and the highlighter's.
-const PEN_WIDTHS: [f64; 3] = [2.0, 4.0, 8.0];
-const MARKER_WIDTHS: [f64; 3] = [12.0, 20.0, 32.0];
-const WIDTH_NAMES: [&str; 3] = ["Fine", "Medium", "Bold"];
+/// How wide the pen draws, from fine to bold, and where it starts; and
+/// the highlighter.
+const PEN_WIDTHS: (f64, f64, f64) = (1.0, 24.0, 3.0);
+const MARKER_WIDTHS: (f64, f64, f64) = (6.0, 48.0, 18.0);
 
 type Pt = (f64, f64);
 
@@ -68,7 +74,7 @@ impl Tool {
             Tool::Pen => "Pen (P)",
             Tool::Highlighter => "Highlighter (H)",
             Tool::Eraser => "Eraser (E)",
-            Tool::Hand => "Move around (Space)",
+            Tool::Hand => "Move around (or hold Space, Shift or Ctrl and drag)",
         }
     }
 
@@ -91,20 +97,9 @@ impl Tool {
     }
 }
 
-/// What's on screen: the canvas point at the stage's top left, and how
-/// big things are drawn.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct View {
-    x: f64,
-    y: f64,
-    zoom: f64,
-}
-
-impl Default for View {
-    fn default() -> Self {
-        View { x: -40.0, y: -40.0, zoom: 1.0 }
-    }
-}
+/// Where a sketch with nothing on it opens: the paper's top left, a
+/// little in.
+const START: View = View { x: -40.0, y: -40.0, zoom: 1.0 };
 
 /// A pointer held down, and what it's doing.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,12 +128,12 @@ struct Sk {
     /// A stroke or rub under way: not saved, others' changes held back.
     busy: Signal<bool>,
     tool: Signal<Tool>,
-    /// Space held: the hand, whatever the tool.
-    space_held: Signal<bool>,
-    ink: Signal<&'static str>,
-    marker: Signal<&'static str>,
-    /// Which of the widths (`PEN_WIDTHS`, `MARKER_WIDTHS`).
-    width: Signal<usize>,
+    /// Space, Shift, Ctrl or Cmd held: the hand, whatever the tool.
+    pan_held: Signal<bool>,
+    ink: Signal<String>,
+    marker: Signal<String>,
+    pen_width: Signal<f64>,
+    marker_width: Signal<f64>,
     view: Signal<View>,
     /// The stage on screen: left, top, width, height.
     frame: Signal<(f64, f64, f64, f64)>,
@@ -184,21 +179,13 @@ impl Sk {
     /// Shows the whole sketch, at most at 100%; the top left of the paper
     /// if nothing's drawn.
     fn fit(self) {
-        let (_, _, width, height) = *self.frame.peek();
-        let Some((x, y, w, h)) = self.doc.peek().bounds() else {
-            self.set_view(View::default());
+        let Some(bounds) = self.doc.peek().bounds() else {
+            self.set_view(START);
             return;
         };
-        if width <= 0.0 || height <= 0.0 {
-            return;
+        if let Some(fitted) = canvas::fit(bounds, *self.frame.peek(), 40.0, MIN_ZOOM) {
+            self.set_view(fitted);
         }
-        let pad = 40.0;
-        let zoom = ((width - 2.0 * pad) / w).min((height - 2.0 * pad) / h).clamp(MIN_ZOOM, 1.0);
-        self.set_view(View {
-            x: x + w / 2.0 - width / 2.0 / zoom,
-            y: (y - pad / zoom).min(y + h / 2.0 - height / 2.0 / zoom),
-            zoom,
-        });
     }
 
     fn measure(self) {
@@ -214,24 +201,27 @@ impl Sk {
         });
     }
 
-    /// The tool a press uses: the hand while Space is held.
+    /// The tool a press uses: the hand while Space, Shift, Ctrl or Cmd is
+    /// held.
     fn tool_now(self) -> Tool {
-        if *self.space_held.peek() { Tool::Hand } else { *self.tool.peek() }
+        if *self.pan_held.peek() { Tool::Hand } else { *self.tool.peek() }
     }
 
-    fn color(self, tool: Tool) -> &'static str {
-        match tool {
-            Tool::Highlighter => *self.marker.peek(),
-            _ => *self.ink.peek(),
+    fn set_pan_held(self, now: bool) {
+        let mut held = self.pan_held;
+        if *held.peek() != now {
+            held.set(now);
         }
     }
 
-    fn stroke_width(self, tool: Tool) -> f64 {
-        let at = (*self.width.peek()).min(2);
-        match tool {
-            Tool::Highlighter => MARKER_WIDTHS[at],
-            _ => PEN_WIDTHS[at],
-        }
+    /// The color `tool` draws in.
+    fn color_of(self, tool: Tool) -> Signal<String> {
+        if tool == Tool::Highlighter { self.marker } else { self.ink }
+    }
+
+    /// How wide `tool` draws.
+    fn width_of(self, tool: Tool) -> Signal<f64> {
+        if tool == Tool::Highlighter { self.marker_width } else { self.pen_width }
     }
 
     /// Changes the sketch, as one undo step.
@@ -330,8 +320,12 @@ impl Sk {
         self.measure();
         capture(self.uid, pointer);
         let tool = self.tool_now();
+        let modifiers = event.modifiers();
         let pan = !self.can_edit
             || tool == Tool::Hand
+            || modifiers.shift()
+            || modifiers.ctrl()
+            || modifiers.meta()
             || matches!(button, Some(MouseButton::Auxiliary))
             || (kind == "touch" && *self.stylus.peek());
         let mut gesture = self.gesture;
@@ -440,8 +434,8 @@ impl Sk {
         let stroke = Stroke {
             id: Uuid::new_v4(),
             tool: ink,
-            color: self.color(tool).to_owned(),
-            width: self.stroke_width(tool),
+            color: self.color_of(tool).peek().clone(),
+            width: *self.width_of(tool).peek(),
             points: points.iter().flat_map(|(x, y)| [round(*x), round(*y)]).collect(),
         };
         self.change(|doc| doc.strokes.push(stroke));
@@ -500,13 +494,11 @@ impl Sk {
                 event.prevent_default();
                 self.fit();
             }
+            Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Meta) => self.set_pan_held(true),
             Key::Character(_) if command || modifiers.alt() => {}
             Key::Character(c) if c == " " => {
                 event.prevent_default();
-                let mut held = self.space_held;
-                if !*held.peek() {
-                    held.set(true);
-                }
+                self.set_pan_held(true);
             }
             Key::Character(c) if self.can_edit => match c.to_ascii_lowercase().as_str() {
                 "p" | "b" => tool.set(Tool::Pen),
@@ -540,10 +532,7 @@ pub(super) fn canvas_id(uid: Uuid) -> String {
 /// Has the canvas keep getting `pointer`'s moves until it's let go,
 /// wherever it goes.
 fn capture(uid: Uuid, pointer: i32) {
-    let _ = document::eval(
-        "const [id, pointer] = await dioxus.recv(); try { document.getElementById(id)?.setPointerCapture(pointer); } catch (_) {}",
-    )
-    .send((canvas_id(uid), pointer));
+    capture_pointer(&canvas_id(uid), pointer);
 }
 
 fn focus(uid: Uuid) {
@@ -566,11 +555,12 @@ pub fn SketchEditor(board: Uuid, sketch: Uuid, can_edit: bool, status_out: Signa
         redo: use_signal(Vec::new),
         busy: use_signal(|| false),
         tool: use_signal(|| Tool::Pen),
-        space_held: use_signal(|| false),
-        ink: use_signal(|| INKS[0].0),
-        marker: use_signal(|| MARKERS[0].0),
-        width: use_signal(|| 1),
-        view: use_signal(View::default),
+        pan_held: use_signal(|| false),
+        ink: use_signal(|| INKS[0].0.to_owned()),
+        marker: use_signal(|| MARKERS[0].0.to_owned()),
+        pen_width: use_signal(|| PEN_WIDTHS.2),
+        marker_width: use_signal(|| MARKER_WIDTHS.2),
+        view: use_signal(|| START),
         frame: use_signal(|| (0.0, 0.0, 0.0, 0.0)),
         stage: use_signal(|| None),
         live: use_signal(Vec::new),
@@ -590,12 +580,17 @@ pub fn SketchEditor(board: Uuid, sketch: Uuid, can_edit: bool, status_out: Signa
         status_out,
     );
     let mut fitted = use_signal(|| false);
+    // The box around what's drawn, worked out once per change, not per
+    // frame of panning.
+    let drawn = use_memo(move || sk.doc.read().bounds());
 
     let view = (sk.view)();
     let (_, _, width, height) = (sk.frame)();
     let paper = sk.doc.read().paper;
-    let tool = if (sk.space_held)() { Tool::Hand } else { (sk.tool)() };
+    let tool = if (sk.pan_held)() { Tool::Hand } else { (sk.tool)() };
     let panning = matches!(*sk.gesture.read(), Some(Gesture::Pan { .. } | Gesture::Pinch { .. }));
+    // Wandered off: nothing drawn is on screen.
+    let lost = sk.gesture.read().is_none() && wandered_off(drawn(), view, (sk.frame)());
     let cursor = match (can_edit, tool, panning) {
         (_, _, true) => "sk-grabbing",
         (false, _, _) | (_, Tool::Hand, _) => "sk-grab",
@@ -614,17 +609,16 @@ pub fn SketchEditor(board: Uuid, sketch: Uuid, can_edit: bool, status_out: Signa
                 tabindex: "0",
                 onkeydown: move |event| sk.key(event),
                 onkeyup: move |event| {
-                    if event.key() == Key::Character(" ".into()) {
-                        let mut held = sk.space_held;
-                        held.set(false);
+                    // Still held if another of them is.
+                    let modifiers = event.modifiers();
+                    let still = modifiers.shift() || modifiers.ctrl() || modifiers.meta();
+                    let let_go = matches!(event.key(), Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Meta))
+                        || event.key() == Key::Character(" ".into());
+                    if let_go && !still {
+                        sk.set_pan_held(false);
                     }
                 },
-                onblur: move |_| {
-                    let mut held = sk.space_held;
-                    if *held.peek() {
-                        held.set(false);
-                    }
-                },
+                onblur: move |_| sk.set_pan_held(false),
                 onmounted: move |event| async move {
                     let data = event.data();
                     let mut stage = sk.stage;
@@ -677,6 +671,15 @@ pub fn SketchEditor(board: Uuid, sketch: Uuid, can_edit: bool, status_out: Signa
                         LiveStroke { sk }
                     }
                 }
+                if lost {
+                    BackToContent {
+                        title: "Show the whole sketch (Ctrl+0)",
+                        onclick: move |_| {
+                            sk.fit();
+                            focus(sk.uid);
+                        },
+                    }
+                }
             }
             if can_edit {
                 Toolbar { sk }
@@ -713,8 +716,8 @@ fn LiveStroke(sk: Sk) -> Element {
     let Some(Gesture::Draw { tool, .. }) = *sk.gesture.peek() else { return rsx! {} };
     let Some(ink) = tool.ink() else { return rsx! {} };
     let d = path_d(live.iter().copied());
-    let color = sk.color(tool);
-    let width = sk.stroke_width(tool);
+    let color = sk.color_of(tool).read().clone();
+    let width = *sk.width_of(tool).read();
     rsx! {
         g { class: if ink == sketch::Tool::Highlighter { "sk-markers" } else { "" },
             path { class: tool_class(ink), d, stroke: "{color}", stroke_width: "{width}" }
@@ -722,7 +725,7 @@ fn LiveStroke(sk: Sk) -> Element {
     }
 }
 
-/// The tools, colors, widths, paper, and undo: a bar along the top.
+/// The tools, colors, width, paper, and undo: a bar along the top.
 #[component]
 fn Toolbar(sk: Sk) -> Element {
     let current = (sk.tool)();
@@ -730,16 +733,19 @@ fn Toolbar(sk: Sk) -> Element {
     let marker = current == Tool::Highlighter;
     let draws = current.ink().is_some();
     let colors = if marker { MARKERS } else { INKS };
-    let chosen = if marker { (sk.marker)() } else { (sk.ink)() };
-    // Each width's button shows a dot about as big as its line.
-    let widths = if marker { MARKER_WIDTHS } else { PEN_WIDTHS };
-    let dot_scale = if marker { 0.45 } else { 1.4 };
-    let dots: Vec<f64> = widths.iter().map(|w| (w * dot_scale).clamp(3.0, 16.0)).collect();
-    let width_at = (sk.width)();
+    let mut color = sk.color_of(current);
+    let chosen = color();
+    let custom = !colors.iter().any(|(preset, _)| *preset == chosen);
+    let mut width = sk.width_of(current);
+    let (min, max, _) = if marker { MARKER_WIDTHS } else { PEN_WIDTHS };
+    let now = width();
+    // The preview dot: about as big as the line, kept to the bar.
+    let dot = now.clamp(2.0, 22.0);
     let paper = sk.doc.read().paper;
     let can_undo = !sk.undo.read().is_empty();
     let can_redo = !sk.redo.read().is_empty();
     let empty = sk.doc.read().strokes.is_empty();
+    let uid = sk.uid.simple();
     rsx! {
         div { class: "sk-toolbar", role: "toolbar", "aria-label": "Drawing tools",
             onpointerdown: move |event| event.stop_propagation(),
@@ -759,38 +765,47 @@ fn Toolbar(sk: Sk) -> Element {
             if draws {
                 span { class: "sk-gap" }
                 div { class: "sk-group",
-                    for (color, name) in colors.iter().copied() {
+                    for (preset, name) in colors.iter().copied() {
                         button {
-                            key: "{color}",
+                            key: "{preset}",
                             r#type: "button",
-                            class: if color == chosen { "sk-swatch sk-swatch-on" } else { "sk-swatch" },
+                            class: if preset == chosen { "sk-swatch sk-swatch-on" } else { "sk-swatch" },
                             title: name,
                             "aria-label": name,
-                            "aria-pressed": "{color == chosen}",
-                            style: "--swatch: {color}",
-                            onclick: move |_| {
-                                let mut pick = if marker { sk.marker } else { sk.ink };
-                                pick.set(color);
-                            },
+                            "aria-pressed": "{preset == chosen}",
+                            style: "--swatch: {preset}",
+                            onclick: move |_| color.set(preset.to_owned()),
+                        }
+                    }
+                    Dropdown {
+                        id: format!("sk-color-{uid}"),
+                        class: if custom { "sk-swatch sk-swatch-wheel sk-swatch-on".to_owned() } else { "sk-swatch sk-swatch-wheel".to_owned() },
+                        label: "Any color".to_owned(),
+                        trigger: rsx! {
+                            span { class: "sk-swatch-custom", style: if custom { format!("background: {chosen}") } else { String::new() } }
+                        },
+                        ColorWheel {
+                            id: format!("sk-wheel-{uid}"),
+                            color: chosen.clone(),
+                            onchange: move |next: String| color.set(next),
                         }
                     }
                 }
                 span { class: "sk-gap" }
-                div { class: "sk-group",
-                    for (i, (dot, name)) in dots.into_iter().zip(WIDTH_NAMES).enumerate() {
-                        button {
-                            key: "{i}",
-                            r#type: "button",
-                            class: if i == width_at { "sk-tool sk-width sk-tool-on" } else { "sk-tool sk-width" },
-                            title: name,
-                            "aria-label": name,
-                            "aria-pressed": "{i == width_at}",
-                            onclick: move |_| {
-                                let mut width = sk.width;
-                                width.set(i);
-                            },
-                            span { class: "sk-width-dot", style: "--dot: {dot}px" }
-                        }
+                label { class: "sk-width", title: "Width",
+                    span { class: "sk-width-dot", style: "--dot: {dot}px; --ink: {chosen}" }
+                    input {
+                        r#type: "range",
+                        min: "{min}",
+                        max: "{max}",
+                        step: "0.5",
+                        value: "{now}",
+                        "aria-label": "Width",
+                        oninput: move |event| {
+                            if let Ok(next) = event.value().parse::<f64>() {
+                                width.set(next.clamp(min, max));
+                            }
+                        },
                     }
                 }
             }
@@ -822,18 +837,22 @@ fn Toolbar(sk: Sk) -> Element {
                 }
             }
             span { class: "sk-gap" }
-            select {
+            Dropdown {
+                id: format!("sk-paper-{uid}"),
                 class: "sk-paper-pick",
-                "aria-label": "Paper",
-                title: "Paper",
-                value: paper.slug(),
-                onchange: move |event| {
-                    if let Some(next) = Paper::from_slug(&event.value()) {
-                        sk.change(|doc| doc.paper = next);
-                    }
+                label: "Paper".to_owned(),
+                align_end: true,
+                trigger: rsx! {
+                    span { "{paper.label()}" }
+                    Icon { paths: icon::CHEVRON_DOWN, size: 14 }
                 },
                 for each in Paper::ALL {
-                    option { key: "{each.slug()}", value: each.slug(), selected: each == paper, "{each.label()}" }
+                    DropdownItem {
+                        key: "{each.slug()}",
+                        selected: each == paper,
+                        onclick: move |_| sk.change(|doc| doc.paper = each),
+                        label: each.label(),
+                    }
                 }
             }
         }

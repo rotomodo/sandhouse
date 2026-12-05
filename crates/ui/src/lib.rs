@@ -82,6 +82,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki.css"),
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
+    asset!("/assets/styles/canvas.css"),
     asset!("/assets/styles/diagrams.css"),
     asset!("/assets/styles/draw.css"),
     asset!("/assets/styles/slides.css"),

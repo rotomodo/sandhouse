@@ -217,6 +217,34 @@ async fn anyone_pins_messages_up_to_a_limit(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn search_finds_words_and_parts_of_them_newest_first_in_one_channel(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let mut sent = Vec::new();
+    for body in ["Level designs are up", "Notes at https://example.com/api/v2_draft", "A level we cut"] {
+        sent.push(channels::send(&pool, general, maya.id, body, &[]).await.unwrap().unwrap().id);
+    }
+    let [designs, link, gone] = sent[..] else { unreachable!() };
+    let reply =
+        channels::send_in(&pool, general, Some(designs), maya.id, "Love the level", &[]).await.unwrap().unwrap().id;
+    channels::delete_message(&pool, general, gone, maya.id).await.unwrap();
+    let ids = |found: Vec<models::channel::ChannelMessage>| found.into_iter().map(|m| m.id).collect::<Vec<_>>();
+
+    // Replies too, newest first, none deleted; by word ("designing" finds
+    // "designs").
+    assert_eq!(ids(channels::search(&pool, general, "level", 50).await.unwrap()), [reply, designs]);
+    assert_eq!(ids(channels::search(&pool, general, "designing", 50).await.unwrap()), [designs]);
+    // Part of a word, as typed; `_` and `%` mean themselves.
+    assert_eq!(ids(channels::search(&pool, general, "api/v2_dr", 50).await.unwrap()), [link]);
+    assert!(channels::search(&pool, general, "v2%", 50).await.unwrap().is_empty());
+    // Only that channel's, and no more than asked.
+    let lounge = lounge(&pool, board).await;
+    assert!(channels::search(&pool, lounge, "level", 50).await.unwrap().is_empty());
+    assert_eq!(channels::search(&pool, general, "level", 1).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
 async fn whos_typing_is_everyone_lately_but_you_until_they_send(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;

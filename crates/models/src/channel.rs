@@ -246,6 +246,22 @@ pub fn too_many_pins() -> String {
     format!("a channel can have at most {MAX_PINS} pinned messages; unpin one first")
 }
 
+/// Searching a chat's messages (`api::chats::search_chat`).
+pub struct ChatSearch;
+
+impl ChatSearch {
+    /// The most messages one search finds, newest first.
+    pub const LIMIT: i64 = 50;
+    pub const MAX_TEXT: usize = 200;
+
+    /// What to search for, trimmed, or why not.
+    pub fn text(text: &str) -> Result<String, Invalid> {
+        let text = text.trim();
+        filled(text, Self::MAX_TEXT, "what to search for")?;
+        Ok(text.to_owned())
+    }
+}
+
 impl ChannelMessage {
     pub const MAX_BODY: usize = 4000;
     /// The most files one message can carry.
@@ -573,6 +589,13 @@ fn link_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_search_text_is_trimmed_and_bounded() {
+        assert_eq!(ChatSearch::text("  launch plan ").unwrap(), "launch plan");
+        assert!(ChatSearch::text("   ").is_err());
+        assert!(ChatSearch::text(&"a".repeat(ChatSearch::MAX_TEXT + 1)).is_err());
+    }
 
     #[test]
     fn a_chat_is_with_others_once_each() {

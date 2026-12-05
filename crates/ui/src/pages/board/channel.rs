@@ -23,7 +23,7 @@ use crate::{
     cache::{Key as CacheKey, use_cached},
     components::{
         ErrorLine, LoadError, Loading,
-        chat::{ChatCtx, ChatPlace, ChatView, PinsButton},
+        chat::{ChatCtx, ChatPlace, ChatView, PinsButton, SearchButton},
         icon::{self, Icon},
     },
     error_text, keyed,
@@ -138,7 +138,13 @@ fn BoardChat(
     };
 
     rsx! {
-        ChannelHead { channel: channel.clone(), pins: rsx! { PinsButton {} } }
+        ChannelHead {
+            channel: channel.clone(),
+            tools: rsx! {
+                SearchButton {}
+                PinsButton {}
+            },
+        }
         ChatView {
             name: name.clone(),
             placeholder: "Message {name}",
@@ -179,11 +185,12 @@ fn chat_of(ctx: BoardCtx, channel: &Channel, me: Uuid) -> ChatCtx {
 }
 
 /// The bar on top of a channel: its name (a chat's people), how many are
-/// in a members-only channel or chat, `pins` (a text channel's), and its ⋯
+/// in a members-only channel or chat, `tools` (a text channel's search and
+/// pins), and its ⋯
 /// menu (`channel_menu`), if it has anything for you. Also used by
 /// `VoiceChannel`.
 #[component]
-pub(super) fn ChannelHead(channel: Channel, pins: Option<Element>) -> Element {
+pub(super) fn ChannelHead(channel: Channel, tools: Option<Element>) -> Element {
     let ctx = use_board();
     let me = use_me().map(|me| me.id);
     let board = ctx.board.read().name.clone();
@@ -205,7 +212,7 @@ pub(super) fn ChannelHead(channel: Channel, pins: Option<Element>) -> Element {
                 span { class: "ch-members-word", if count == 1 { "member" } else { "members" } }
             }
         }
-        {pins}
+        {tools}
         if channel_menu::has_menu(ctx, &channel) {
             ChannelMenu { channel: channel.clone(), place: "head", align_end: true, onerror: move |err| error.set(Some(err)) }
         }

@@ -20,8 +20,8 @@
 //! - threads, as in Slack (`thread`): any message can be replied to in a
 //!   pane beside the chat; under a message with replies, who replied last
 //!   and how many;
-//! - its pinned messages (`pins`), and a "New" line above your first
-//!   unread message;
+//! - its pinned messages (`pins`), searching it (`search`), both listed
+//!   alike (`listed`), and a "New" line above your first unread message;
 //! - messages that come in while it's open (`Arrivals`) slide in: yours
 //!   up from the box, others' in from the side.
 //!
@@ -30,9 +30,11 @@
 //! must match) use UTC.
 
 mod composer;
+mod listed;
 mod mention;
 mod message;
 mod pins;
+mod search;
 mod thread;
 mod typing;
 
@@ -58,6 +60,8 @@ use composer::{Composer, insert_text};
 use message::{MessageList, MessageRow};
 pub(crate) use pins::PinsButton;
 use pins::PinsDialog;
+pub(crate) use search::SearchButton;
+use search::SearchDialog;
 use thread::ThreadPane;
 use typing::TypingLine;
 
@@ -152,6 +156,30 @@ const KEEP_PLACE: &str = scroller_js!(
 /// Brings the message whose element id is sent into view.
 const JUMP_TO: &str =
     "document.getElementById(await dioxus.recv())?.scrollIntoView({ block: 'center', behavior: 'smooth' });";
+
+/// Puts the page before the oldest message shown above it, keeping your
+/// place, and notes whether there's more before that.
+async fn prepend_older(
+    chat: Uuid,
+    mut messages: Signal<Vec<ChannelMessage>>,
+    mut has_older: Signal<bool>,
+) -> Result<(), String> {
+    let Some((before, before_id)) = messages.peek().first().map(|message| (message.created_at, message.id)) else {
+        has_older.set(false);
+        return Ok(());
+    };
+    let page = chat_messages(chat, Some(before), Some(before_id)).await.map_err(|err| error_text(&err))?;
+    has_older.set(page.len() as i64 == PAGE_SIZE);
+    let older: Vec<ChannelMessage> = {
+        let shown = messages.peek();
+        page.into_iter().rev().filter(|message| !shown.iter().any(|seen| seen.id == message.id)).collect()
+    };
+    if !older.is_empty() {
+        document::eval(NOTE_PLACE);
+        messages.write().splice(0..0, older);
+    }
+    Ok(())
+}
 
 /// What came into a list after it was first shown, sent here or by
 /// someone else, so its row can slide in: not what the list opened with,
@@ -284,8 +312,8 @@ pub(crate) fn ChatView(
     let (id, me) = (chat.channel, chat.me);
     let offset = use_local_offset();
     // Oldest first, as shown.
-    let mut messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
-    let mut has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
+    let messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
+    let has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
     let mut loading_older = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let gone = use_signal(Vec::<Uuid>::new);
@@ -319,27 +347,13 @@ pub(crate) fn ChatView(
     use_kept_fresh(id, stale, messages, gone, has_older, new_since, caught_up);
 
     let load_older = move |_| {
-        let Some((before, before_id)) = messages.read().first().map(|message| (message.created_at, message.id)) else {
+        if *loading_older.peek() {
             return;
-        };
+        }
         loading_older.set(true);
         spawn(async move {
-            match chat_messages(id, Some(before), Some(before_id)).await {
-                Ok(page) => {
-                    has_older.set(page.len() as i64 == PAGE_SIZE);
-                    let older: Vec<ChannelMessage> = {
-                        let shown = messages.peek();
-                        page.into_iter()
-                            .rev()
-                            .filter(|message| !shown.iter().any(|seen| seen.id == message.id))
-                            .collect()
-                    };
-                    if !older.is_empty() {
-                        document::eval(NOTE_PLACE);
-                        messages.write().splice(0..0, older);
-                    }
-                }
-                Err(err) => error.set(Some(error_text(&err))),
+            if let Err(err) = prepend_older(id, messages, has_older).await {
+                error.set(Some(err));
             }
             loading_older.set(false);
         });
@@ -363,17 +377,41 @@ pub(crate) fn ChatView(
             insert_text(input, &emoji);
         }
     };
-    // From the pinned messages: a reply opens its thread; a message is
-    // brought into view, if it's loaded.
+    // From the pinned messages or a search: a reply opens its thread; a
+    // message is brought into view, the pages before what's shown loaded
+    // until it's among them.
     let jump = move |message: ChannelMessage| {
         if let Some(thread) = message.thread_id {
             open_thread.set(Some(thread));
-        } else if messages.peek().iter().any(|seen| seen.id == message.id) {
+            return;
+        }
+        let shown = move || messages.peek().iter().any(|seen| seen.id == message.id);
+        let mut go = move || {
             active.set(Some(message.id));
             eval_with(JUMP_TO, format!("ch-msg-{}", message.id));
-        } else {
-            error.set(Some("That message is further back: show earlier messages to reach it.".to_owned()));
+        };
+        if shown() {
+            go();
+            return;
         }
+        if *loading_older.peek() {
+            return;
+        }
+        loading_older.set(true);
+        spawn(async move {
+            while !shown() && *has_older.peek() {
+                if let Err(err) = prepend_older(id, messages, has_older).await {
+                    error.set(Some(err));
+                    break;
+                }
+            }
+            loading_older.set(false);
+            if shown() {
+                go();
+            } else if error.peek().is_none() {
+                error.set(Some("That message is gone.".to_owned()));
+            }
+        });
     };
     // Closing a thread opened by its link goes back to the chat's own.
     let route = use_route::<Route>();
@@ -393,6 +431,7 @@ pub(crate) fn ChatView(
 
     rsx! {
         PinsDialog { offset, onjump: jump }
+        SearchDialog { offset, onjump: jump }
         div { class: if open_thread().is_some() { "ch-wrap ch-wrap-thread" } else { "ch-wrap" },
             // A tap anywhere in the chat but on a message closes the bar.
             div { class: "ch", onclick: move |_| active.set(None),

@@ -78,7 +78,6 @@
 .sk-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .sk-tool:disabled { opacity: 0.4; cursor: default; }
 .sk-tool-on, .sk-tool-on:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-.sk-width-dot { display: block; width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; }
 
 .sk-swatch {
   width: 24px;
@@ -97,15 +96,48 @@
 
 .sk-paper-pick {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   height: 32px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-xs);
+  cursor: pointer;
 }
+.sk-paper-pick:hover { color: var(--text); border-color: var(--border-strong); }
+
+/* Any color: a rainbow ring, filled with the color once it's one of its
+   own. The wheel opens under it (`components::ColorWheel`). */
+.sk-swatch-wheel {
+  display: grid;
+  place-items: center;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+.sk-swatch-custom { width: 12px; height: 12px; border-radius: 50%; background: var(--surface); }
+
+/* Width: a dot as wide as the line, and a slider. */
+.sk-width { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px; cursor: pointer; }
+.sk-width-dot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+.sk-width-dot::before {
+  content: "";
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
+}
+.sk-width input { width: 96px; accent-color: var(--accent); }
 
 .sk-zoombar { right: 12px; bottom: 12px; padding: 3px; }
 .sk-zoombar .sk-tool { width: 30px; height: 30px; }

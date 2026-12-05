@@ -224,7 +224,12 @@ is `canvas.rs`. Things to keep true:
 - **The paper is always paper-white**, in every theme, so ink reads the
   same to everyone and in downloads (PNG, from the canvas).
 - **With a stylus, fingers move the paper**, so a resting palm doesn't
-  draw; two fingers pinch to zoom.
+  draw; two fingers pinch to zoom. Shift, Ctrl, Cmd or Space held while
+  dragging moves it too, and `BackToContent` (shared with diagrams,
+  `components::canvas`) brings back a sketch scrolled out of sight.
+- **Any color, any width.** Pens and highlighters have a few preset
+  colors and a `ColorWheel` for the rest, and a slider for their width
+  (`MIN_WIDTH` to `MAX_WIDTH` in the document).
 - **Who may:** any member looks; `Permission::Edit` draws, renames and
   copies; `Permission::Delete` trashes, restores and deletes.
 

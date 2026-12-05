@@ -15,6 +15,7 @@ Keep conversations organized without spinning up three different apps:
 
 - **Channels and small chats:** create open text channels for the whole board, or locked channels (marked with a lock icon) for chosen members. Any member can also start a small group **Chat** with a few teammates.
 - **Files and privacy-safe photos:** attach up to 10 files per message (10 MB each). SandHouse strips location and camera details from uploaded photos, and only people who can see that channel can open them.
+- **Search any chat:** find a message in a channel, chat or direct message by its words, a name or part of a link, thread replies included, and jump straight to it.
 - **Notification control:** use **@mentions** when you need someone's eye, and set notifications per board or per channel to all messages, only @mentions, or nothing.
 - **Drop-in voice channels:** join with one click to talk, **Mute**, **Deafen** or **Share screen** (with full-screen viewing). Stay connected while you move around SandHouse, or move a call to another device in one click. **Nothing is recorded.**
 
