@@ -96,7 +96,7 @@ members = ["crates/*"]
 # to release (docs/guides/native-apps.md). The server reports it to the apps
 # as the newest (api::app_version), so bump it only in the commit you tag.
 [workspace.package]
-version = "0.5.7"
+version = "0.5.8"
 
 # Every crate takes these (`[lints] workspace = true`). CI runs clippy with
 # `-D warnings`, so every `unsafe` block needs a `// SAFETY:` comment.
