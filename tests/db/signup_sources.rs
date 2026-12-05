@@ -7,7 +7,8 @@ use sqlx::PgPool;
 async fn a_new_account_keeps_the_first_tag(pool: PgPool) {
     let user = db::users::find_or_create_from_identity(&pool, "google", "g-1", "new@test.invalid", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
 
     db::signup_sources::record(&pool, user.id, "tiktok").await.unwrap();
     db::signup_sources::record(&pool, user.id, "reddit").await.unwrap();
@@ -19,7 +20,8 @@ async fn a_new_account_keeps_the_first_tag(pool: PgPool) {
 async fn an_old_account_signing_in_gets_no_tag(pool: PgPool) {
     let user = db::users::find_or_create_from_identity(&pool, "google", "g-1", "old@test.invalid", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
     sqlx::query("UPDATE users SET created_at = now() - interval '1 day' WHERE id = $1")
         .bind(user.id)
         .execute(&pool)
@@ -44,7 +46,8 @@ async fn guests_get_no_tag(pool: PgPool) {
 async fn the_database_refuses_a_tag_parse_would_drop(pool: PgPool) {
     let user = db::users::find_or_create_from_identity(&pool, "google", "g-1", "x@test.invalid", None)
         .await
-        .unwrap();
+        .unwrap()
+        .user;
 
     assert!(db::signup_sources::record(&pool, user.id, "Two Words").await.is_err());
 }
