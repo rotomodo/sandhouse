@@ -330,10 +330,12 @@ impl Export {
 /// without handles, fitted to the drawing, with the theme's colors written
 /// in so it looks the same anywhere. `null` if the canvas isn't there.
 ///
-/// Text in the editor is HTML (wrapped in `foreignObject`), which other
-/// programs don't draw and a PNG can't hold; so each line, as it's wrapped
-/// on screen, becomes an SVG `text` where it sits. Pictures are written in,
-/// as other programs can't fetch them from here.
+/// Text in the editor is HTML (Markdown, wrapped in `foreignObject`), which
+/// other programs don't draw and a PNG can't hold; so it's drawn again in
+/// SVG where it sits on screen (`drawBox`): its words in runs as wrapped,
+/// its shading and rules, KaTeX's drawings, with KaTeX's fonts written in
+/// for its equations. Pictures are written in, as other programs can't
+/// fetch them from here.
 const EXPORT_JS: &str = r#"
 const [canvas, png] = await dioxus.recv();
 const live = document.getElementById(canvas);
@@ -345,75 +347,248 @@ const resolve = (v) => { probe.style.color = v; return getComputedStyle(probe).c
 const bg = resolve('var(--bg)');
 const layer = resolve('var(--layer)');
 
-// Each text box's lines, as wrapped on screen, in its own coordinates.
-const lines = (box) => {
-  const div = box.firstElementChild;
-  const node = div && [...div.childNodes].find(n => n.nodeType === 3);
-  if (!node || !node.data) return [];
-  const toLocal = box.parentNode.getScreenCTM().inverse();
-  const range = document.createRange();
-  const out = [];
-  let current = null;
-  for (let i = 0; i < node.data.length; i++) {
-    range.setStart(node, i);
-    range.setEnd(node, i + 1);
-    const rect = [...range.getClientRects()].find(r => r.width > 0 || r.height > 0);
-    const ch = node.data[i];
-    if (!rect) { if (current && ch !== '\n') current.text += ch; continue; }
-    const mid = rect.top + rect.height / 2;
-    if (!current || Math.abs(mid - current.mid) > rect.height / 2) {
-      current = { text: '', mid, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
-      out.push(current);
+// Each text box (Markdown, as HTML: canvas.rs RichText) drawn again in SVG
+// where it sits on screen, in the coordinates of what holds it: its words
+// in runs of one style (each text node's, cut where it wraps), what's
+// shaded or ruled (code, quotes, tables, an equation's fraction bars) as
+// rectangles, KaTeX's own drawings (roots, tall brackets) as they are, and
+// list bullets and checkboxes. Not the MathML KaTeX keeps out of sight
+// beside what it draws.
+const visible = (c) => c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c);
+const families = new Set();
+const drawBox = (box) => {
+  const g = document.createElementNS(NS, 'g');
+  const m = box.parentNode.getScreenCTM().inverse();
+  const s = Math.hypot(m.a, m.b);
+  // A screen rectangle, in the box's coordinates.
+  const local = (r) => {
+    const c = new DOMPoint(r.left + r.width / 2, r.top + r.height / 2).matrixTransform(m);
+    return { x: c.x - (r.width * s) / 2, y: c.y - (r.height * s) / 2, w: r.width * s, h: r.height * s };
+  };
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, v);
+    g.appendChild(el);
+    return el;
+  };
+  const rect = (r, fill, radius) => {
+    const l = local(r);
+    if (l.w > 0 && l.h > 0) add('rect', { x: l.x, y: l.y, width: l.w, height: l.h, rx: radius || null, fill });
+  };
+  // What the box shows: past its edges it's cut off.
+  const shown = (box.querySelector('.dg-text') || box).getBoundingClientRect();
+  const inside = (r) => {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return x >= shown.left - 1 && x <= shown.right + 1 && y >= shown.top - 1 && y <= shown.bottom + 1;
+  };
+  // KaTeX's MathML, kept out of sight beside what it draws (placed
+  // absolutely, clipped to a pixel), but in WebKit (diagrams.css).
+  const hidden = (el) => {
+    const mathml = el.closest('.katex-mathml');
+    return !!mathml && getComputedStyle(mathml).position === 'absolute';
+  };
+  const all = [...box.querySelectorAll('*')].filter((el) => !hidden(el));
+
+  // Shading, then rules and borders.
+  for (const el of all) {
+    if (el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg') continue;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none') continue;
+    const rects = [...el.getClientRects()].filter(inside);
+    if (visible(st.backgroundColor) && !el.classList.contains('dg-text')) {
+      for (const r of rects) rect(r, st.backgroundColor, parseFloat(st.borderTopLeftRadius) || 0);
     }
-    if (ch !== '\n') current.text += ch;
-    current.left = Math.min(current.left, rect.left);
-    current.right = Math.max(current.right, rect.right);
-    current.top = Math.min(current.top, rect.top);
-    current.bottom = Math.max(current.bottom, rect.bottom);
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      const width = parseFloat(st[`border${side}Width`]);
+      if (!width || st[`border${side}Style`] === 'none' || !visible(st[`border${side}Color`])) continue;
+      for (const r of rects) {
+        const edge = {
+          Top: { left: r.left, top: r.top, width: r.width, height: width },
+          Bottom: { left: r.left, top: r.bottom - width, width: r.width, height: width },
+          Left: { left: r.left, top: r.top, width, height: r.height },
+          Right: { left: r.right - width, top: r.top, width, height: r.height },
+        }[side];
+        rect(edge, st[`border${side}Color`]);
+      }
+    }
   }
-  const style = getComputedStyle(div);
-  return out.filter(l => l.text.trim()).map(l => {
-    const p = new DOMPoint((l.left + l.right) / 2, (l.top + l.bottom) / 2).matrixTransform(toLocal);
-    const a = new DOMPoint(l.left, l.top).matrixTransform(toLocal);
-    const b = new DOMPoint(l.right, l.bottom).matrixTransform(toLocal);
-    return { text: l.text.replace(/\s+$/, ''), x: p.x, y: p.y, w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y), style };
-  });
+
+  // KaTeX's drawings, in a window the size of what shows of them (they
+  // run on, cut off by what holds them).
+  for (const drawing of box.querySelectorAll('svg')) {
+    if (hidden(drawing)) continue;
+    const r = drawing.getBoundingClientRect();
+    let clip = r;
+    for (let up = drawing.parentElement; up && up !== box; up = up.parentElement) {
+      if (getComputedStyle(up).overflow !== 'visible') {
+        const u = up.getBoundingClientRect();
+        const left = Math.max(clip.left, u.left), top = Math.max(clip.top, u.top);
+        clip = { left, top, width: Math.min(clip.right ?? clip.left + clip.width, u.right) - left, height: Math.min(clip.bottom ?? clip.top + clip.height, u.bottom) - top };
+        clip.right = clip.left + clip.width;
+        clip.bottom = clip.top + clip.height;
+      }
+    }
+    if (clip.width <= 0 || clip.height <= 0 || !inside(clip)) continue;
+    const w = local(clip);
+    const frame = add('svg', { x: w.x, y: w.y, width: w.w, height: w.h, overflow: 'hidden', 'data-katex': '' });
+    const copy = drawing.cloneNode(true);
+    copy.setAttribute('x', (r.left - clip.left) * s);
+    copy.setAttribute('y', (r.top - clip.top) * s);
+    // Only as wide as shows: what runs on past it would count toward the
+    // file's size. KaTeX's drawings are set from their left edge
+    // (`xMinYMin`), so they're drawn the same.
+    copy.setAttribute('width', (Math.min(r.right, clip.right) - r.left) * s);
+    copy.setAttribute('height', (Math.min(r.bottom, clip.bottom) - r.top) * s);
+    copy.setAttribute('fill', getComputedStyle(drawing).color);
+    frame.appendChild(copy);
+  }
+
+  // Pictures, written in further on.
+  for (const img of box.querySelectorAll('img')) {
+    const r = img.getBoundingClientRect();
+    if (!inside(r)) continue;
+    const l = local(r);
+    add('image', { href: img.currentSrc || img.src, x: l.x, y: l.y, width: l.w, height: l.h, preserveAspectRatio: 'xMidYMid meet' });
+  }
+
+  // Bullets and numbers, before each item's first line; ticked boxes.
+  for (const li of box.querySelectorAll('li')) {
+    const st = getComputedStyle(li);
+    const first = li.getClientRects()[0];
+    if (!first || st.listStyleType === 'none' || !inside(first)) continue;
+    const list = li.parentElement;
+    const ordered = list.tagName === 'OL';
+    const index = [...list.children].indexOf(li) + (parseInt(list.getAttribute('start'), 10) || 1);
+    const size = parseFloat(st.fontSize);
+    const line = parseFloat(st.lineHeight) || size * 1.3;
+    const at = new DOMPoint(first.left - size * 0.35, first.top + line / 2).matrixTransform(m);
+    const t = add('text', { x: at.x, y: at.y, 'text-anchor': 'end', 'dominant-baseline': 'central', fill: st.color, 'font-size': st.fontSize, 'font-family': `${st.fontFamily}, system-ui, sans-serif` });
+    t.textContent = ordered ? `${index}.` : (list.closest('li') ? '◦' : '•');
+  }
+  for (const input of box.querySelectorAll('input[type="checkbox"]')) {
+    const r = input.getBoundingClientRect();
+    if (!inside(r)) continue;
+    const l = local(r);
+    const color = getComputedStyle(input).color;
+    add('rect', { x: l.x, y: l.y, width: l.w, height: l.h, rx: l.w * 0.2, fill: 'none', stroke: color, 'stroke-width': l.w * 0.1 });
+    if (input.checked) {
+      add('path', { d: `M${l.x + l.w * 0.22} ${l.y + l.h * 0.52}l${l.w * 0.2} ${l.h * 0.2} ${l.w * 0.36}-${l.h * 0.44}`, fill: 'none', stroke: color, 'stroke-width': l.w * 0.12, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    }
+  }
+
+  // The words.
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (!el || hidden(el) || !node.data.trim()) continue;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden') continue;
+    const runs = [];
+    let run = null;
+    for (let i = 0; i < node.data.length; ) {
+      const ch = String.fromCodePoint(node.data.codePointAt(i));
+      range.setStart(node, i);
+      range.setEnd(node, i + ch.length);
+      i += ch.length;
+      const r = [...range.getClientRects()].find((r) => r.width > 0 || r.height > 0);
+      if (!r || !inside(r)) { run = null; continue; }
+      // A run starts with ink: spaces the browser collapsed (a line
+      // break in the HTML) still have a place, at the line's start.
+      if (!run && !ch.trim()) continue;
+      const mid = r.top + r.height / 2;
+      if (!run || Math.abs(mid - run.mid) > r.height / 2 || r.left < run.right - 1) {
+        run = { text: '', mid, left: r.left, right: r.right, inked: r.left, top: r.top, bottom: r.bottom };
+        runs.push(run);
+      }
+      run.text += ch;
+      if (ch.trim()) run.inked = r.right;
+      run.right = Math.max(run.right, r.right);
+      run.top = Math.min(run.top, r.top);
+      run.bottom = Math.max(run.bottom, r.bottom);
+    }
+    const family = st.fontFamily;
+    for (const f of family.split(',')) families.add(`${f.trim().replace(/["']/g, '')}|${st.fontWeight}|${st.fontStyle}`);
+    const decoration = [st.textDecorationLine].filter((d) => d && d !== 'none').join(' ') || null;
+    const kept = st.whiteSpace.startsWith('pre') || st.whiteSpace === 'break-spaces';
+    for (const r of runs) {
+      const text = (kept ? r.text : r.text.replace(/\s+/g, ' ')).replace(/\s+$/, '');
+      if (!text.trim()) continue;
+      const l = local({ left: r.left, top: r.top, width: r.inked - r.left, height: r.bottom - r.top });
+      const t = add('text', {
+        x: l.x,
+        y: l.y + l.h / 2,
+        'dominant-baseline': 'central',
+        fill: st.color,
+        'font-size': st.fontSize,
+        'font-weight': st.fontWeight,
+        'font-style': st.fontStyle === 'normal' ? null : st.fontStyle,
+        'font-family': `${family}, system-ui, sans-serif`,
+        'text-decoration': decoration,
+        textLength: text.length > 1 && l.w > 0 ? l.w : null,
+        lengthAdjust: 'spacingAndGlyphs',
+        'xml:space': 'preserve',
+      });
+      t.textContent = text;
+    }
+  }
+  return g;
+};
+
+// KaTeX's fonts (only the faces drawn with), written in, so its equations
+// set the same anywhere: they're the page's, which a file doesn't have.
+const fontFaces = async () => {
+  const wanted = [];
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch (_) { continue; }
+    for (const rule of rules) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const family = rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim();
+      if (!family.startsWith('KaTeX_')) continue;
+      const weight = rule.style.getPropertyValue('font-weight') || 'normal';
+      const style = rule.style.getPropertyValue('font-style') || 'normal';
+      const w = weight === 'bold' ? '700' : weight === 'normal' ? '400' : weight;
+      const used = [...families].some((u) => {
+        const [f, uw, us] = u.split('|');
+        return f === family && (parseInt(uw, 10) >= 600) === (parseInt(w, 10) >= 600) && (us === 'normal') === (style === 'normal');
+      });
+      const src = /url\(["']?([^"')]+)["']?\)/.exec(rule.style.getPropertyValue('src'));
+      if (used && src) wanted.push({ family, weight, style, url: new URL(src[1], sheet.href || location.href).href });
+    }
+  }
+  const faces = await Promise.all(wanted.map(async (face) => {
+    try {
+      const blob = await (await fetch(face.url)).blob();
+      const data = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(blob); });
+      return `@font-face{font-family:${face.family};font-weight:${face.weight};font-style:${face.style};src:url(${data}) format("woff2");}`;
+    } catch (_) {
+      return '';
+    }
+  }));
+  return faces.join('');
 };
 
 const svg = live.cloneNode(true);
 svg.querySelectorAll('.dg-selection,.dg-handle,.dg-quick,.dg-target,.dg-preview,.dg-marquee,.dg-rotate-stem,.dg-guide,.dg-anchor,.dg-mark,.dg-group-box,.dg-chrome').forEach(n => n.remove());
 const liveBoxes = [...live.querySelectorAll('foreignObject')];
 const copyBoxes = [...svg.querySelectorAll('foreignObject')];
-liveBoxes.forEach((box, i) => {
-  const copy = copyBoxes[i];
-  if (!copy) return;
-  const label = box.classList.contains('dg-edge-label');
-  const el = label ? box.querySelector('span') : box.firstElementChild;
-  const found = el ? lines(label ? { firstElementChild: el, parentNode: box.parentNode } : box) : [];
-  const g = document.createElementNS(NS, 'g');
-  if (label && found.length) {
-    const x0 = Math.min(...found.map(l => l.x - l.w / 2)) - 4, x1 = Math.max(...found.map(l => l.x + l.w / 2)) + 4;
-    const y0 = Math.min(...found.map(l => l.y - l.h / 2)) - 1, y1 = Math.max(...found.map(l => l.y + l.h / 2)) + 1;
-    const r = document.createElementNS(NS, 'rect');
-    Object.entries({ x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 3, fill: layer }).forEach(([k, v]) => r.setAttribute(k, v));
-    g.appendChild(r);
-  }
-  for (const l of found) {
-    const t = document.createElementNS(NS, 'text');
-    t.setAttribute('x', l.x);
-    t.setAttribute('y', l.y);
-    t.setAttribute('text-anchor', 'middle');
-    t.setAttribute('dominant-baseline', 'central');
-    t.setAttribute('fill', l.style.color);
-    t.setAttribute('font-size', l.style.fontSize);
-    t.setAttribute('font-weight', l.style.fontWeight);
-    t.setAttribute('font-family', 'system-ui, -apple-system, Segoe UI, sans-serif');
-    t.setAttribute('xml:space', 'preserve');
-    t.textContent = l.text;
-    g.appendChild(t);
-  }
-  copy.replaceWith(g);
-});
+// Measured as other browsers draw them, in WebKit too (diagrams.css): put
+// back before anything's drawn again.
+const root = document.documentElement;
+const webkit = root.hasAttribute('data-webkit');
+root.removeAttribute('data-webkit');
+try {
+  liveBoxes.forEach((box, i) => copyBoxes[i]?.replaceWith(drawBox(box)));
+} finally {
+  if (webkit) root.setAttribute('data-webkit', '');
+}
+const faces = await fontFaces();
+if (faces) {
+  const style = document.createElementNS(NS, 'style');
+  style.textContent = faces;
+  svg.insertBefore(style, svg.firstChild);
+}
 
 // Pictures, written in.
 for (const img of svg.querySelectorAll('image')) {
@@ -435,7 +610,12 @@ svg.removeAttribute('class');
 svg.setAttribute('xmlns', NS);
 svg.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden';
 document.body.appendChild(svg);
+// Measured without KaTeX's drawings, which `getBBox` takes whole, cut off
+// or not (they're inside their text's box anyway).
+const drawings = [...svg.querySelectorAll('svg[data-katex]')];
+drawings.forEach((d) => d.setAttribute('display', 'none'));
 const box = g.getBBox();
+drawings.forEach((d) => { d.removeAttribute('display'); d.removeAttribute('data-katex'); });
 svg.remove();
 svg.style.cssText = '';
 const pad = 20;

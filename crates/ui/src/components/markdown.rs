@@ -38,7 +38,8 @@ pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
 
 /// From now on, has the browser highlight code blocks in rendered Markdown
 /// and draw its Mermaid diagrams, wherever they show (`reader.js`, which
-/// only fetches a language, or the diagram drawer, once a page has one).
+/// only fetches a language, or the diagram drawer, once a page has one),
+/// and marks WebKit, for the equations in diagrams' boxes.
 /// And soon after, once the app's drawn, loads the editor and what it
 /// draws with (KaTeX and its fonts: `editor.js`'s `preload`), kept from
 /// then on, so every page opens drawn at once. The app's root calls it
@@ -50,6 +51,12 @@ pub fn start_markdown() {
 
 const START_JS: &str = r#"
 const [base, after] = await dioxus.recv();
+// WebKit (Safari, the Apple and Linux apps) draws KaTeX's positioned
+// insides in the wrong place inside an SVG's HTML (a diagram's boxes), so
+// there it shows KaTeX's MathML instead (diagrams.css).
+if (/AppleWebKit/.test(navigator.userAgent) && !/Chrom(e|ium)\/|Edg\//.test(navigator.userAgent)) {
+  document.documentElement.setAttribute('data-webkit', '');
+}
 try { (await import(base + '/reader.js')).watchCode(); } catch (e) {}
 setTimeout(() => import(base + '/editor.js').then((m) => m.preload()).catch(() => {}), after);
 "#;
