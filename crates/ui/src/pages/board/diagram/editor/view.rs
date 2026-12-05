@@ -73,8 +73,10 @@ pub fn DiagramCanvas(
         notice: use_signal(|| None),
         styling: use_signal(|| false),
         arrow_style: use_signal(|| None),
+        icon_group: use_signal(|| 0),
     };
     use_effect(move || ed.load_arrow_style());
+    use_effect(move || ed.load_icon_group());
     let mut fitted = use_signal(|| false);
     // Whose pointer the mouse is over, for their card (`Pointers`).
     let mut hovered = use_signal(|| None::<Uuid>);

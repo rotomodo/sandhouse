@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{Ed, GRID, Pt, focus_canvas, snap};
-use crate::stored;
+use crate::{pages::board::diagram::icons, stored};
 use models::diagram::{DiagramDoc, Edge, End, Flow, Head, LineWidth, MAX_TEXT, Routing, Shape, ShapeKind, arrange};
 
 /// How many steps Undo goes back.
@@ -27,6 +27,8 @@ pub(super) enum Line {
 
 /// Where this device keeps the last arrow style.
 const ARROW_STYLE_KEY: &str = "sandhouse.diagram-arrow";
+/// Where this device keeps the page of icons last turned to.
+const ICON_GROUP_KEY: &str = "sandhouse.diagram-icons";
 
 /// How an arrow looks, apart from its color and label: the last one
 /// restyled sets it for the arrows drawn after, kept on this device.
@@ -89,6 +91,25 @@ impl Ed {
                 style.set(Some(kept));
             }
         });
+    }
+
+    /// Opens the shapes flyout's icons on the page last turned to here.
+    pub(super) fn load_icon_group(self) {
+        let mut group = self.icon_group;
+        spawn(async move {
+            let kept = stored::load(ICON_GROUP_KEY).await;
+            group.set(icons::group_at(kept.as_deref()));
+        });
+    }
+
+    /// Turns the flyout's icons a page on (`1`) or back (`-1`), round to
+    /// the other end, and keeps it for next time.
+    pub(super) fn turn_icons(self, by: isize) {
+        let count = icons::GROUPS.len() as isize;
+        let mut group = self.icon_group;
+        let at = (*group.peek() as isize + by).rem_euclid(count) as usize;
+        group.set(at);
+        stored::save(ICON_GROUP_KEY, Some(icons::GROUPS[at].key));
     }
 
     /// A new arrow from `from` to `to`, styled like the last one restyled;

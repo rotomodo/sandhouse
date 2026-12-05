@@ -14,7 +14,7 @@ Click a shape in the toolbar to drop it in the middle of the view, or drag it to
 | Text (T) | a label or a title |
 | Container (C) | a group of shapes: a swimlane, a service, a network |
 
-**More** (the grid button) has the rest: input / output, database, hexagon, triangle, document, cloud and person, plus icons (server, database, user, phone, lock and more) and **Add a picture…** to upload an image.
+**More** (the grid button) has the rest: input / output, database, hexagon, triangle, document, cloud and person, plus icons and **Add a picture…** to upload an image. The icons come in pages, turned with **‹** and **›**: system design (server, database, user, lock…), science (atom, flask, DNA, microscope…), engineering (wrench, gear, chip, valve…), business (calendar, money, chart, goal…) and misc (star, home, warning, book…). It opens on the page you turned to last.
 
 Double-click a shape to type in it (or press Enter with it selected). **Select** (V) moves and resizes shapes; the round handle above a selected shape turns it (in steps of 15°; hold Alt for any angle).
 

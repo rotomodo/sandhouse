@@ -320,6 +320,9 @@ button.dg-title:hover { background: var(--layer-hover); }
 
 /* Beside the toolbar: more shapes, bringing a drawing in, a link. */
 .dg-flyout { top: 12px; left: 64px; width: 260px; max-height: calc(100% - 24px); overflow: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+/* The icons' page, and the arrows that turn it (overlays.rs ShapesFlyout). */
+.dg-icons-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 4px; }
+.dg-icons-head .dg-panel-label { margin: 0; }
 .dg-flyout-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
 .dg-flyout-grid .dg-tool { width: 100%; }
 .dg-flyout-upload { align-self: flex-start; margin-top: 4px; cursor: pointer; }
