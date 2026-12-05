@@ -38,7 +38,7 @@ second doc of a new kind shows up.
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
-    holds (pages, todo boards, wikis, study, diagrams,
+    holds (pages, todo boards, wikis, study, diagrams, custom apps,
     LaTeX, meetings), private spaces, who may do what, and how to add a kind of
     space or gate something by role.
   - [Background jobs](guides/background-jobs.md): what runs in the

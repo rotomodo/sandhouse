@@ -103,6 +103,11 @@
 .template-hint code { font-size: var(--fs-xs); }
 .space-form-label { margin: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 .space-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+/* Phones: no custom apps for now (and none at all in the iOS app,
+   board::space_dialog); they're made at a keyboard. */
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .space-kind[data-kind="app"]:not(.space-kind-on) { display: none; }
+}
 /* "More kinds": the rest of the kinds, after the board's top four. */
 .space-kinds-more { align-self: flex-start; margin: -2px 0 6px; }
 .space-kind {

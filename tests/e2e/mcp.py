@@ -210,7 +210,7 @@ try:
     check("initialize answers with instructions", "instructions" in init["result"])
     all_tools = O.tool_names()
     read_tools = O_read.tool_names()
-    check("write token sees write tools", {"create_file", "write_file", "create_space", "compile_latex_doc"} <= all_tools)
+    check("write token sees write tools", {"create_file", "write_file", "set_app", "compile_latex_doc"} <= all_tools)
     check("read-only token sees no write tools", not ({"create_file", "write_file", "edit_file", "duplicate_file", "move_file", "trash_file",
                                                        "restore_file_version", "compile_latex_doc"} & read_tools), read_tools)
     check("read-only token still sees reading tools", {"list_boards", "list_files", "read_file", "file_history", "read_file_version",
@@ -242,12 +242,11 @@ try:
 
     # --- Owner writes every kind of space ------------------------------------
     spaces = {}
-    for kind in ["pages", "todo", "wiki", "study", "diagram", "slides", "latex"]:
+    for kind in ["pages", "todo", "wiki", "study", "diagram", "slides", "app", "latex"]:
         spaces[kind] = O.ok(f"owner adds a {kind} space", "create_space", board_id=b1, kind=kind).get("id")
     O.refused("unknown space kind refused", "create_space", "kind is one of", board_id=b1, kind="spreadsheet")
-    O.refused("app spaces aren't offered", "create_space", "kind is one of", board_id=b1, kind="app")
     got = O.ok("get_board lists the spaces", "get_board", board_id=b1)
-    check("get_board has all seven spaces", len(got.get("spaces", [])) == 7, got.get("spaces"))
+    check("get_board has all eight spaces", len(got.get("spaces", [])) == 8, got.get("spaces"))
     check("get_board lists members and permissions", "mcp.write" in got.get("your_permissions", []) and len(got.get("members", [])) >= 4)
 
     # Pages (.smd): Markdown under a header, files like every other kind.
@@ -434,6 +433,11 @@ try:
                                                     for f in O.ok("list LaTeX files", "list_files", board_id=b1, space_id=spaces["latex"]).get("files", [])))
     O.ok("list the space's references", "list_references", board_id=b1, space_id=spaces["latex"])
 
+    # Apps
+    O.ok("write an app", "set_app", board_id=b1, space_id=spaces["app"], source="<!doctype html><title>Votes</title><p>Hello</p>")
+    app = O.ok("read the app", "get_app", board_id=b1, space_id=spaces["app"])
+    check("app source comes back", "Hello" in app.get("source", ""))
+    O.ok("read the app's data", "get_app_data", board_id=b1, space_id=spaces["app"])
     O.ok("list meetings", "list_meetings", board_id=b1)
 
     # --- What people do besides writing: copies, moves, history, the trash ---
@@ -523,6 +527,10 @@ try:
     C.refused("collaborator can't trash a space", "trash_space", "", board_id=b1, space_id=extra.get("id"))
     O.ok("trash a space", "trash_space", board_id=b1, space_id=extra.get("id"))
     O.ok("restore a space", "restore_space", board_id=b1, space_id=extra.get("id"))
+    O.ok("app data: set", "set_app_data", board_id=b1, space_id=spaces["app"], key="vote:1", value={"yes": 3})
+    data = O.ok("app data: read", "get_app_data", board_id=b1, space_id=spaces["app"])
+    check("app data kept", "vote:1" in json.dumps(data), data)
+    O.ok("app data: delete", "delete_app_data", board_id=b1, space_id=spaces["app"], key="vote:1")
 
     # Meetings
     meeting = O.ok("schedule a weekly meeting", "create_meeting", board_id=b1, title="Stand-up", starts_at="2030-01-07T09:00:00Z",
@@ -642,6 +650,9 @@ try:
     C.refused("collaborator can't trash it", "trash_file", "", board_id=b1, file_id=pdeck.get("id"))
     fl = C.ok("collaborator lists files", "list_files", board_id=b1)
     check("file list leaves it out", all(f.get("id") != pdeck.get("id") for f in fl.get("files", [])), fl)
+    pa = O.ok("owner adds a private app space", "create_space", board_id=b1, kind="app", title="Mine", private=True)
+    C.refused("collaborator can't read that app", "get_app", "", board_id=b1, space_id=pa.get("id"))
+    C.refused("collaborator can't write that app", "set_app", "", board_id=b1, space_id=pa.get("id"), source="<p>x</p>")
     # A role that may use MCP but not edit shared content can still add and fill its own private space.
     mcp_role = str(uuid.uuid4())
     sql(f"INSERT INTO board_custom_roles (id, board_id, name, permissions) VALUES ('{mcp_role}', '{b1}', 'MCP only', ARRAY['mcp.read', 'mcp.write']);")

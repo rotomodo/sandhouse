@@ -21,7 +21,7 @@ An assistant connected to a shared workspace works with the same material as you
 - **Review a diagram.** Point out shapes nothing connects to, decisions with only one answer, and missing failure paths.
 - **Draft slides.** Make a ten-slide pitch in a Slides space, or tighten the one you have.
 
-In SandHouse, assistants can also work with wikis, LaTeX documents and meetings. The full list, space by space, is in [What assistants can do](/docs/assistant-access).
+In SandHouse, assistants can also work with wikis, LaTeX documents, custom apps and meetings. The full list, space by space, is in [What assistants can do](/docs/assistant-access).
 
 ## What should you think about before connecting an assistant?
 

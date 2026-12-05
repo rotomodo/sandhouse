@@ -10,6 +10,7 @@
 //! a savepoint). See `actions::spaces::create`.
 pub mod account;
 pub mod api_tokens;
+pub mod apps;
 pub mod blocks;
 pub mod boards;
 pub mod carets;

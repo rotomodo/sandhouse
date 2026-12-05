@@ -1,7 +1,7 @@
 //! `backend::actions` for board (see actions.rs for the shared setup), from both
 //! ways in: the app's (`Actor::app`) and MCP's (`Actor::mcp`).
 //! Here: moving and restoring work items, their comments and labels, changing, ordering and trashing
-//! spaces.
+//! spaces, and what custom apps keep.
 
 use backend::{
     actions::{self, ActionError, Actor},
@@ -151,6 +151,37 @@ async fn spaces_go_to_the_trash_and_come_back(pool: PgPool) {
     assert!(db::spaces::find(&pool, board, notes).await.unwrap().unwrap().1.is_none());
     let again = actions::spaces::restore(&mcp, board, notes).await;
     assert!(matches!(again, Err(ActionError::NotFound(_))), "{again:?}");
+}
+
+#[sqlx::test]
+async fn apps_keep_json_from_those_who_may_edit(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let app = space_of(&pool, board, SpaceKind::App).await;
+
+    let collaborator = Actor::app(&state, &signed_in(priya.clone()));
+    actions::apps::set_data(&collaborator, board, app, "scores", r#"{"maya": 3}"#).await.unwrap();
+    let kept = db::apps::get_value(&pool, board, app, "scores").await.unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&kept.value).unwrap(), serde_json::json!({ "maya": 3 }));
+
+    let result = actions::apps::set_data(&collaborator, board, app, "scores", "not json").await;
+    assert!(matches!(result, Err(ActionError::BadRequest(message)) if message.contains("isn't JSON")));
+    forbidden(actions::apps::set_data(&Actor::app(&state, &signed_in(vic.clone())), board, app, "scores", "1").await);
+    forbidden(actions::apps::delete_data(&Actor::app(&state, &signed_in(vic)), board, app, "scores").await);
+
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let token = bearer(priya.id, true);
+    actions::apps::delete_data(&Actor::mcp(&state, &token), board, app, "scores").await.unwrap();
+    assert!(db::apps::get_value(&pool, board, app, "scores").await.unwrap().is_none());
+
+    // Not an app space: nothing kept there.
+    let notes = space_of(&pool, board, SpaceKind::Pages).await;
+    let result = actions::apps::set_data(&collaborator, board, notes, "scores", "1").await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
 }
 
 #[sqlx::test]

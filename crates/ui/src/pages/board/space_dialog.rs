@@ -76,16 +76,15 @@ pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Route) -> Result<(), St
     Ok(())
 }
 
-/// The new space menu's kinds (those `offered`): the first `MENU_KINDS`
-/// of `order` (the board's), and the others in `ALL`'s order. `ALL`'s
-/// order throughout if `order` is empty or leaves some out.
+/// The new space menu's kinds: the first `MENU_KINDS` of `order` (the
+/// board's), and the others in `ALL`'s order. `ALL`'s order throughout if
+/// `order` is empty or leaves some out.
 fn kinds_for_menu(order: &[SpaceKind]) -> (Vec<SpaceKind>, Vec<SpaceKind>) {
-    let offered = SpaceKind::all_offered();
-    let mut ranked: Vec<SpaceKind> = order.iter().copied().filter(|kind| offered.contains(kind)).collect();
+    let mut ranked: Vec<SpaceKind> = order.iter().copied().filter(|kind| SpaceKind::ALL.contains(kind)).collect();
     ranked.dedup();
-    ranked.extend(offered.iter().copied().filter(|kind| !order.contains(kind)));
+    ranked.extend(SpaceKind::ALL.iter().copied().filter(|kind| !order.contains(kind)));
     let top: Vec<SpaceKind> = ranked.iter().copied().take(MENU_KINDS).collect();
-    let rest = offered.into_iter().filter(|kind| !top.contains(kind)).collect();
+    let rest = SpaceKind::ALL.iter().copied().filter(|kind| !top.contains(kind)).collect();
     (top, rest)
 }
 
@@ -108,8 +107,17 @@ fn SpaceForm(space: Option<Space>) -> Element {
     // The kinds, those this board most likely wants first (see
     // `backend::space_order`): the first `MENU_KINDS`, then the rest behind
     // "More", in their usual order. Taken as the dialog opens, so they don't
-    // move about while it's open.
-    let (top, rest) = use_hook(|| kinds_for_menu(&ctx.nav.peek().space_order));
+    // move about while it's open. No custom apps in the iOS app for now:
+    // they're made at a keyboard (and hidden on phone-sized screens,
+    // spaces.css).
+    let (top, rest) = use_hook(|| {
+        let (mut top, mut rest) = kinds_for_menu(&ctx.nav.peek().space_order);
+        if cfg!(target_os = "ios") {
+            top.retain(|kind| *kind != SpaceKind::App);
+            rest.retain(|kind| *kind != SpaceKind::App);
+        }
+        (top, rest)
+    });
     let kind = use_signal(|| space.as_ref().map_or(top[0], |space| space.kind));
     // A new space starts named after its kind, so nobody has to think of a
     // title; picking another kind renames it too, until they type their own.
@@ -513,16 +521,15 @@ mod tests {
         let order = [SpaceKind::Latex, SpaceKind::Study, SpaceKind::Slides, SpaceKind::Pages, SpaceKind::Todo];
         let (top, rest) = kinds_for_menu(&order);
         assert_eq!(top, [SpaceKind::Latex, SpaceKind::Study, SpaceKind::Slides, SpaceKind::Pages]);
-        let usual: Vec<SpaceKind> = SpaceKind::all_offered().into_iter().filter(|kind| !top.contains(kind)).collect();
+        let usual: Vec<SpaceKind> = SpaceKind::ALL.iter().copied().filter(|kind| !top.contains(kind)).collect();
         assert_eq!(rest, usual);
-        assert_eq!(top.len() + rest.len(), SpaceKind::all_offered().len());
+        assert_eq!(top.len() + rest.len(), SpaceKind::ALL.len());
     }
 
     #[test]
     fn without_an_order_its_the_usual_one() {
         let (top, rest) = kinds_for_menu(&[]);
-        let offered = SpaceKind::all_offered();
-        assert_eq!(top, offered[..MENU_KINDS]);
-        assert_eq!(rest, offered[MENU_KINDS..]);
+        assert_eq!(top, SpaceKind::ALL[..MENU_KINDS]);
+        assert_eq!(rest, SpaceKind::ALL[MENU_KINDS..]);
     }
 }

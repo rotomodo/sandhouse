@@ -58,6 +58,7 @@ use std::{collections::HashMap, future::Future};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+mod app;
 mod bar;
 mod channel;
 mod channel_dialog;

@@ -2,7 +2,7 @@
 
 Click **Start a board**, type a name, and you're inside. Your board comes ready with a `#general` text channel and a **Lounge** voice channel. If you haven't made an account yet, SandHouse saves the board in your browser and moves it to your account when you sign in.
 
-Then add project spaces for the work itself, as many of each kind as you need: [pages and wikis](/features/pages-and-wikis), [todo boards](/features/todo-boards), [flash cards](/features/flash-cards), [diagrams](/features/diagrams), [slides](/features/slides) and [LaTeX papers](/features/latex).
+Then add project spaces for the work itself, as many of each kind as you need: [pages and wikis](/features/pages-and-wikis), [todo boards](/features/todo-boards), [flash cards](/features/flash-cards), [diagrams](/features/diagrams), [slides](/features/slides), [LaTeX papers](/features/latex) and [custom apps](/features/custom-apps).
 
 Every board has an **overview** front page showing cards for chat and each project space, members and their roles, pending join requests, and upcoming meetings. Customize the look with a picture, tile color, theme (Sky, Forest, Sunset, Berry, Grape, Ember or Slate), and a background (plain, dots, grid, gradient or your own photo).
 
