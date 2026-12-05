@@ -60,8 +60,9 @@ slug_enum! {
             label: "LaTeX",
             description: "Research papers in LaTeX, written together, with the PDF beside them.",
         },
-        /// A small web app the board writes itself (one HTML file), run in a
-        /// sandboxed frame, with somewhere to keep what it saves.
+        /// A custom app. Not offered (`offered`): the feature lives on the
+        /// `feat/custom-apps` branch until it's tested. Kept so boards that
+        /// already have one still load; its tables stay too.
         App = "app" {
             label: "Custom app",
             description: "A small app of your own, written in HTML.",
@@ -165,6 +166,27 @@ impl SpaceKind {
         }
     }
 
+    /// Whether a new space can be of this kind: in the new space menu, and
+    /// accepted by `actions::spaces::create`.
+    pub fn offered(self) -> bool {
+        match self {
+            SpaceKind::Pages
+            | SpaceKind::Todo
+            | SpaceKind::Wiki
+            | SpaceKind::Study
+            | SpaceKind::Diagram
+            | SpaceKind::Draw
+            | SpaceKind::Slides
+            | SpaceKind::Latex => true,
+            SpaceKind::App => false,
+        }
+    }
+
+    /// Every kind a new space can be, in `ALL`'s order.
+    pub fn all_offered() -> Vec<SpaceKind> {
+        SpaceKind::ALL.into_iter().filter(|kind| kind.offered()).collect()
+    }
+
     /// Whether it can be made public, for anyone with the link: its pages
     /// (`/w/<space>`), diagrams, presentations or decks. Not todo boards
     /// (who's doing what is the board's business), plain pages or apps.
@@ -220,7 +242,7 @@ pub struct Space {
     pub home_page: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work
     /// items (todo boards), decks (study), diagrams, presentations, or for an app, 1 once
-    /// it's been written.
+    /// it's been written (unused while apps aren't offered).
     pub count: i64,
 }
 
@@ -253,9 +275,7 @@ impl Space {
             SpaceKind::Draw => ("sketch", "sketches"),
             SpaceKind::Slides => ("presentation", "presentations"),
             SpaceKind::Latex => ("document", "documents"),
-            SpaceKind::App => {
-                return if n == 0 { "Not written yet".into() } else { "A custom app".into() };
-            }
+            SpaceKind::App => return "Not available".into(),
         };
         match n {
             0 => format!("No {many} yet"),
@@ -347,9 +367,9 @@ pub struct PublicWiki {
 /// The emoji the picker suggests for icons, on its first tab; any other
 /// can be searched for or pasted.
 pub const EMOJI_CHOICES: &[&str] = &[
-    "📄", "📝", "📚", "📖", "📓", "🗂️", "📌", "📎", "✅", "☑️", "🎯", "🚀", "🧭", "🗺️", "🏁", "⏱️",
-    "🧠", "🎓", "🔬", "🧪", "🧮", "📐", "💡", "🔍", "🎮", "🎨", "🎵", "🎬", "📷", "💻", "🛠️", "⚙️",
-    "🌱", "🌍", "🔥", "⭐", "❤️", "💬", "📣", "🏠", "💰", "📈", "🗓️", "🧩", "🐛", "🔒", "🌊", "☕",
+    "📄", "📝", "📚", "📖", "📓", "🗂️", "📌", "📎", "✅", "☑️", "🎯", "🚀", "🧭", "🗺️", "🏁", "⏱️", "🧠", "🎓", "🔬",
+    "🧪", "🧮", "📐", "💡", "🔍", "🎮", "🎨", "🎵", "🎬", "📷", "💻", "🛠️", "⚙️", "🌱", "🌍", "🔥", "⭐", "❤️", "💬",
+    "📣", "🏠", "💰", "📈", "🗓️", "🧩", "🐛", "🔒", "🌊", "☕",
 ];
 
 /// The emoji, trimmed, or why it won't do. Only a rough check (emoji
@@ -485,6 +505,6 @@ mod tests {
         assert_eq!(space(SpaceKind::Todo, 1).summary(), "1 open work item");
         assert_eq!(space(SpaceKind::Study, 3).summary(), "3 decks");
         assert_eq!(space(SpaceKind::Diagram, 1).summary(), "1 diagram");
-        assert_eq!(space(SpaceKind::App, 0).summary(), "Not written yet");
+        assert_eq!(space(SpaceKind::App, 0).summary(), "Not available");
     }
 }

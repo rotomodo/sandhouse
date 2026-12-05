@@ -274,7 +274,7 @@ edit one item at a time, or reference it from elsewhere, use a child table
 To use one:
 
 1. sqlx's `json` feature is on (`[workspace.dependencies]` in the root
-   `Cargo.toml`), and `serde_json` is a backend dependency (see `db::apps`,
+   `Cargo.toml`), and `serde_json` is a backend dependency (see
    `db::latex`).
 2. Column: `ALTER TABLE t ADD COLUMN things JSONB NOT NULL DEFAULT '[]';`
 3. Keep the wire type plain, e.g. `pub things: Vec<Thing>` with

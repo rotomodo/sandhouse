@@ -181,14 +181,12 @@ work items), `list_trash` (everything in the board's trash you can see,
 with the tool that restores each), `list_work_items` (with each item's
 sub-items done and total, labels and comment count), `get_work_item`
 (with its labels, its checklists and their sub-items' ids, and its
-comments), `list_labels`, `list_meetings`, `get_app` (a custom app's
-HTML), `get_app_data`, and `list_files`, `read_file`, `file_history` and
+comments), `list_labels`, `list_meetings`, and `list_files`, `read_file`, `file_history` and
 `read_file_version` (below).
 
 Write: `create_space`, `create_work_item` (notifies the board, like the
 app), `update_work_item` (assign by username; labels by name, all of
-them), `trash_work_item`, `set_app` (writes a custom app's HTML; needs
-`spaces.manage`, like the app's own editor), and the file tools (below).
+them), `trash_work_item`, and the file tools (below).
 
 More writes, each the same action as the app's (one file per area in
 `mcp/tools/`):
@@ -204,8 +202,6 @@ More writes, each the same action as the app's (one file per area in
 - Spaces (`tools/spaces.rs`): `update_space` (title, emoji), `move_space`,
   `set_space_visibility` (private, chosen members by username, the board,
   or public), `trash_space`, `restore_space`.
-- Apps (`tools/apps.rs`): `set_app_data` and `delete_app_data` (what a
-  custom app keeps; `Edit`).
 - Sub-items (`tools/subitems.rs`; `Edit` on the item's todo board, and on
   the other item's to move one there): `add_subitems` (several at once,
   all checked before any goes in; into the checklist titled `checklist`,

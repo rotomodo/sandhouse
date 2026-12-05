@@ -13,7 +13,7 @@ Two permissions control MCP:
 - **Read through MCP** lets an assistant read the board for you.
 - **Write through MCP** lets it make changes, within what the rest of your role allows.
 
-An assistant never gets more than your role has. Editing a page through MCP still needs **Edit content**, moving something to the trash still needs **Delete content**, adding a space or writing a custom app still needs **Manage spaces**, and so on.
+An assistant never gets more than your role has. Editing a page through MCP still needs **Edit content**, moving something to the trash still needs **Delete content**, adding a space still needs **Manage spaces**, and so on.
 
 | Role | MCP by default |
 |---|---|
@@ -51,7 +51,6 @@ A browser with a built-in assistant (one that supports WebMCP) can use the same 
 | Study | List decks and read their cards and quizzes | Make a deck, rename or describe one, add and change cards, add pictures to them, delete a card, write and change quizzes, move a deck or quiz to the trash and back |
 | Diagrams | List diagrams and read their shapes and arrows | Draw a diagram, redraw, rename or copy one, move one to the trash and back |
 | Slides | List presentations and read their slides and notes | Make a presentation, rewrite, rename or copy one, add pictures, move one to the trash and back |
-| Custom apps | Read an app and the data it keeps | Write the app, change or remove the data it keeps |
 | LaTeX | List documents, read their files, see the last compile's errors, search the library | Make a document, write, upload, move and delete its files, compile it, add and remove references, move a document to the trash |
 | Meetings | See upcoming meetings | Schedule and change meetings, skip one time or stop a series, cancel one, say whether you're going |
 

@@ -124,13 +124,6 @@ const ARTICLES: &[Article] = &[
         body: include_str!("latex.md"),
     },
     Article {
-        slug: "custom-apps",
-        title: "Custom apps",
-        summary: "Give a board a small app of its own, written in HTML by you or an AI assistant.",
-        section: Section::Spaces,
-        body: include_str!("custom-apps.md"),
-    },
-    Article {
         slug: "connect-an-assistant",
         title: "Connect an AI assistant",
         summary: "Set up Claude, ChatGPT, Codex, Cursor or OpenCode to read and write in your boards over MCP.",

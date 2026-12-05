@@ -125,7 +125,6 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     let study = space_of(&pool, board, SpaceKind::Study).await;
     let diagram = space_of(&pool, board, SpaceKind::Diagram).await;
     let slides = space_of(&pool, board, SpaceKind::Slides).await;
-    let app = space_of(&pool, board, SpaceKind::App).await;
     let pages = space_of(&pool, board, SpaceKind::Pages).await;
     let todo = space_of(&pool, board, SpaceKind::Todo).await;
     // A deck with a quiz (documents, one belonging to the other), and
@@ -151,7 +150,6 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     assert!(db::study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 1, 1).await.unwrap());
     crate::diagrams::new_diagram(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await;
     crate::presentations::new_presentation(&pool, board, slides, maya.id, "Pitch", &SlideDoc::starter()).await;
-    db::apps::save(&pool, board, app, maya.id, "<p>hi</p>").await.unwrap().unwrap();
     db::pages::create(&pool, board, pages, None, maya.id, "Notes", "").await.unwrap().unwrap();
     db::work_items::create(&pool, board, todo, maya.id, &WorkItemInput::new("Read".into(), WorkItemState::Todo))
         .await

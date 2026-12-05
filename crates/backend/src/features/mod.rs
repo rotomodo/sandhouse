@@ -230,26 +230,6 @@ const FEATURES: &[Feature] = &[
         ],
     },
     Feature {
-        slug: "custom-apps",
-        name: "Custom apps",
-        title: "Custom apps with shared data for your group",
-        description: "Build small tools inside your board: scoreboards, polls, reading trackers or games, in one sandboxed HTML file with data everyone on the board shares.",
-        heading: "Give your board a small app of its own, in one HTML file",
-        lead: "Build a reading tracker, a team scoreboard, an availability poll or a small game in a single HTML file, with live data shared by everyone on the board.",
-        category: "DeveloperApplication",
-        body: include_str!("custom-apps.md"),
-        questions: &[
-            (
-                "What can a custom app store?",
-                "Any JSON value under a key, shared by everyone on the board: up to 2,000 keys or 4 MB per app, with keys up to 200 characters and values up to 64 KB.",
-            ),
-            (
-                "Can an AI assistant write the app for me?",
-                "Yes. An assistant connected over MCP knows the sandhouse object and its limits, and can write the app and change its data, if your role allows it.",
-            ),
-        ],
-    },
-    Feature {
         slug: "roles-and-privacy",
         name: "Roles and privacy",
         title: "Roles, permissions and privacy for group projects",

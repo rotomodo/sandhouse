@@ -19,7 +19,7 @@
 //! `TOOLS`, joined by `GROUPS`.
 
 use futures_util::future::BoxFuture;
-use schemars::{JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings};
+use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -93,7 +93,6 @@ macro_rules! handler {
 }
 
 // The tools, a file per area.
-mod apps;
 mod files;
 mod images;
 mod latex;
@@ -103,16 +102,8 @@ mod subitems;
 mod work_items;
 
 /// Every tool, area by area, in the order `tools/list` gives them.
-const GROUPS: &[&[Tool]] = &[
-    spaces::TOOLS,
-    files::TOOLS,
-    work_items::TOOLS,
-    subitems::TOOLS,
-    meetings::TOOLS,
-    apps::TOOLS,
-    images::TOOLS,
-    latex::TOOLS,
-];
+const GROUPS: &[&[Tool]] =
+    &[spaces::TOOLS, files::TOOLS, work_items::TOOLS, subitems::TOOLS, meetings::TOOLS, images::TOOLS, latex::TOOLS];
 
 fn all_tools() -> impl Iterator<Item = &'static Tool> {
     GROUPS.iter().flat_map(|group| group.iter())
@@ -334,12 +325,6 @@ fn schema_of<T: JsonSchema>() -> Value {
     schema
 }
 
-/// For `#[schemars(schema_with = "slugs::<T>")]` on a field that takes one
-/// of `T`'s slugs as a string (`enum_schema`).
-fn slugs<T: Slugged>(_: &mut SchemaGenerator) -> Schema {
-    Schema::try_from(enum_schema::<T>()).unwrap_or_default()
-}
-
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
@@ -416,7 +401,7 @@ mod tests {
         struct Args {
             /// The board's id, from list_boards.
             board_id: Uuid,
-            #[schemars(schema_with = "slugs::<SpaceKind>")]
+            #[schemars(schema_with = "spaces::offered_kinds")]
             kind: String,
             note: Option<String>,
         }
@@ -429,7 +414,7 @@ mod tests {
         assert_eq!(schema["additionalProperties"], false);
         assert_eq!(schema["properties"]["board_id"]["format"], "uuid");
         assert_eq!(schema["properties"]["board_id"]["description"], "The board's id, from list_boards.");
-        assert_eq!(schema["properties"]["kind"]["enum"], enum_schema::<SpaceKind>()["enum"]);
+        assert_eq!(schema["properties"]["kind"]["enum"], slugs_schema(&SpaceKind::all_offered())["enum"]);
         assert!(schema.get("$schema").is_none() && schema.get("title").is_none());
         assert!(!schema.to_string().contains("$ref"));
     }

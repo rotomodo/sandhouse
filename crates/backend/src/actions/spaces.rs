@@ -41,6 +41,9 @@ pub async fn create_as(
     to: Visibility,
 ) -> ActionResult<Space> {
     actor.require_verified()?;
+    if !kind.offered() {
+        return Err(invalid(format!("{} spaces aren't available", kind.label())));
+    }
     let private = !matches!(to, Visibility::Board | Visibility::Public);
     let access = actor.reach(board).await?;
     actor.allow(access.clone(), Need::Write(Permission::Spaces), private)?;

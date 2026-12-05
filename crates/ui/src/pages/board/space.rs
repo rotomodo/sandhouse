@@ -8,7 +8,7 @@
 //! - diagrams: its diagrams (`diagram/`), each opening in the editor;
 //! - draw: its sketches (`draw/`), each opening in the editor;
 //! - slides: its presentations (`slides/`), each opening in the editor;
-//! - apps: the board's own app, run sandboxed (`app.rs`);
+//! - apps: not available yet (on the `feat/custom-apps` branch);
 //! - LaTeX: its documents (`latex/`), each opening in the editor.
 //!
 //! The space itself comes from the side panel's copy (`BoardCtx::nav`), so
@@ -19,13 +19,13 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, app::AppSpace, diagram::DiagramSpace, draw::DrawSpace, latex::LatexSpace, pages_space::PagesSpace, slides::SlidesSpace,
-    study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems,
+    PaneHeader, diagram::DiagramSpace, draw::DrawSpace, latex::LatexSpace, pages_space::PagesSpace,
+    slides::SlidesSpace, study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems,
 };
 use crate::{
     Route,
     components::{
-        Loading, NotHere,
+        EmptyState, Loading, NotHere,
         icon::{self, Icon},
     },
     keyed,
@@ -46,7 +46,12 @@ pub fn SpacePage(id: Uuid, space: Uuid, folder: Option<Uuid>, layout: String) ->
             SpaceKind::Diagram => keyed(rsx! { DiagramSpace { key: "{space}", space: found, folder } }),
             SpaceKind::Draw => keyed(rsx! { DrawSpace { key: "{space}", space: found, folder } }),
             SpaceKind::Slides => keyed(rsx! { SlidesSpace { key: "{space}", space: found, folder } }),
-            SpaceKind::App => keyed(rsx! { AppSpace { key: "{space}", space: found } }),
+            SpaceKind::App => rsx! {
+                PaneHeader { span { "{found.title}" } }
+                div { class: "bw-scroll",
+                    EmptyState { icon: icon::APP, title: "Custom apps aren't available yet" }
+                }
+            },
             SpaceKind::Latex => keyed(rsx! { LatexSpace { key: "{space}", space: found, folder } }),
         },
         None => rsx! {
