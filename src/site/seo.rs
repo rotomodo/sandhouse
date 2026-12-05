@@ -28,12 +28,16 @@ pub async fn robots(State(state): State<AppState>) -> Response {
 
 pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError> {
     let public = db::sitemap::public(&state.db).await?;
-    let mut entries: Vec<(String, Option<DateTime<Utc>>)> = public_paths::fixed().into_iter().map(|path| (path, None)).collect();
+    let mut entries: Vec<(String, Option<DateTime<Utc>>)> =
+        public_paths::fixed().into_iter().map(|path| (path, None)).collect();
     entries.extend(public.boards.into_iter().map(|(id, at)| (public_paths::board(id), Some(at))));
     entries.extend(kind_pages(&public.posts).into_iter().map(|(kind, at)| (public_paths::kind(kind), Some(at))));
     entries.extend(public.posts.into_iter().map(|(id, _, at)| (public_paths::post(id), Some(at))));
-    entries.extend(public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))));
-    entries.extend(public.items.into_iter().filter_map(|(kind, id, at)| Some((public_paths::item(kind, id)?, Some(at)))));
+    entries.extend(
+        public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))),
+    );
+    entries
+        .extend(public.items.into_iter().filter_map(|(kind, id, at)| Some((public_paths::item(kind, id)?, Some(at)))));
     entries.extend(blog_entries());
     entries.extend(feature_entries());
     Ok(text("application/xml; charset=utf-8", sitemap_xml(&state.public_url, &entries)))
@@ -70,7 +74,8 @@ pub async fn blog_feed(State(state): State<AppState>) -> Response {
 fn atom(site: &str, posts: &[BlogPostInfo]) -> String {
     let stamp = |date: NaiveDate| midnight(date).format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let blog = html_escape(&format!("{site}{}", public_paths::blog()));
-    let updated = posts.iter().map(BlogPostInfo::changed).max().map(stamp).unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
+    let updated =
+        posts.iter().map(BlogPostInfo::changed).max().map(stamp).unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
     let mut out = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -158,9 +163,11 @@ fn robots_txt(site: &str) -> String {
 
 /// One `<url>` per `(path, last changed)`, at `site`.
 fn sitemap_xml(site: &str, entries: &[(String, Option<DateTime<Utc>>)]) -> String {
-    let mut out = String::from(r#"<?xml version="1.0" encoding="UTF-8"?>
+    let mut out = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-"#);
+"#,
+    );
     for (path, changed) in entries {
         out.push_str(&format!("  <url><loc>{}</loc>", html_escape(&format!("{site}{path}"))));
         if let Some(changed) = changed {
@@ -191,10 +198,17 @@ mod tests {
     #[test]
     fn kinds_are_listed_once_they_have_a_few_posts() {
         let at = |hour| Utc.with_ymd_and_hms(2026, 10, 27, hour, 0, 0).unwrap();
-        let posts: Vec<_> = [(PostKind::Game, 1), (PostKind::Game, 3), (PostKind::Game, 2), (PostKind::Art, 1), (PostKind::App, 1), (PostKind::App, 2)]
-            .into_iter()
-            .map(|(kind, hour)| (Uuid::new_v4(), kind, at(hour)))
-            .collect();
+        let posts: Vec<_> = [
+            (PostKind::Game, 1),
+            (PostKind::Game, 3),
+            (PostKind::Game, 2),
+            (PostKind::Art, 1),
+            (PostKind::App, 1),
+            (PostKind::App, 2),
+        ]
+        .into_iter()
+        .map(|(kind, hour)| (Uuid::new_v4(), kind, at(hour)))
+        .collect();
         // Two apps aren't enough, and art isn't offered.
         assert_eq!(kind_pages(&posts), [(PostKind::Game, at(3))]);
         assert_eq!(public_paths::kind(PostKind::Game), "/discover?kind=game");
@@ -243,10 +257,13 @@ mod tests {
     #[test]
     fn sitemaps_list_full_addresses_escaped_with_dates_when_known() {
         let at = Utc.with_ymd_and_hms(2026, 10, 27, 3, 31, 27).unwrap();
-        let xml = sitemap_xml("https://sandhouse.app", &[("/discover".into(), None), ("/p/1?a=b&c=d".into(), Some(at))]);
+        let xml =
+            sitemap_xml("https://sandhouse.app", &[("/discover".into(), None), ("/p/1?a=b&c=d".into(), Some(at))]);
         assert!(xml.starts_with(r#"<?xml version="1.0" encoding="UTF-8"?>"#));
         assert!(xml.contains("<url><loc>https://sandhouse.app/discover</loc></url>"));
-        assert!(xml.contains("<loc>https://sandhouse.app/p/1?a=b&amp;c=d</loc><lastmod>2026-10-27T03:31:27Z</lastmod>"));
+        assert!(
+            xml.contains("<loc>https://sandhouse.app/p/1?a=b&amp;c=d</loc><lastmod>2026-10-27T03:31:27Z</lastmod>")
+        );
         assert!(xml.trim_end().ends_with("</urlset>"));
     }
 }
