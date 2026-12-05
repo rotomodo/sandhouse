@@ -86,7 +86,6 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/diagrams.css"),
     asset!("/assets/styles/draw.css"),
     asset!("/assets/styles/slides.css"),
-    asset!("/assets/styles/apps.css"),
     asset!("/assets/styles/latex.css"),
     asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/board_settings.css"),

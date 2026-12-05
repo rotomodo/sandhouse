@@ -8,7 +8,7 @@ SandHouse doesn't clutter your work with sparkles or summaries nobody asked for.
 
 ## What an assistant can do on your board
 
-Once connected, your assistant can read and write [pages and wikis](/features/pages-and-wikis), add [work items](/features/todo-boards) (with checklists, labels and comments), make [flash card decks](/features/flash-cards) and quizzes, draw or change [diagrams](/features/diagrams) and [slides](/features/slides), write [custom apps](/features/custom-apps) and their data, edit and compile [LaTeX documents](/features/latex) with references, and schedule meetings. Before big changes, like adding a batch of work items, it suggests the list and waits for your go-ahead.
+Once connected, your assistant can read and write [pages and wikis](/features/pages-and-wikis), add [work items](/features/todo-boards) (with checklists, labels and comments), make [flash card decks](/features/flash-cards) and quizzes, draw or change [diagrams](/features/diagrams) and [slides](/features/slides), edit and compile [LaTeX documents](/features/latex) with references, and schedule meetings. Before big changes, like adding a batch of work items, it suggests the list and waits for your go-ahead.
 
 **Diagram questions and reviews:** ask your assistant "What happens if a payment is declined?" and it follows the arrows step by step, and tells you if the diagram doesn't show a path rather than guessing. Ask for a review and it points out shapes nothing connects to, dead ends, decisions with one answer, arrows attached at one end, overlapping shapes and missing failure paths.
 

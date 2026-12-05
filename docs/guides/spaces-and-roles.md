@@ -18,7 +18,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | diagram | Diagrams | diagrams, each a canvas of shapes and arrows, as space documents (`space_docs`; [Diagram spaces](#diagram-spaces)) | `board/diagram/`, `pages/public_items.rs` |
 | draw | Draw | sketches, each freehand pen and highlighter strokes on lined, squared, dotted or blank paper, as space documents (`space_docs`; [Draw spaces](#draw-spaces)) | `board/draw/` |
 | slides | Slides | presentations, each a deck of slides presented live, as space documents (`space_docs`; [Slide spaces](#slide-spaces)) | `board/slides/`, `pages/public_items.rs` |
-| app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
+| app   | Custom app | not offered: on the `feat/custom-apps` branch ([App spaces](#app-spaces)) | `board/space.rs` (a placeholder) |
 | latex | LaTeX | LaTeX documents, each a space document of its text files (`models::latex::LATEX`) with its uploads beside it, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
@@ -273,40 +273,13 @@ MCP clients write `.sslides` files.
 
 ## App spaces
 
-A board's own small web app: one HTML file (`space_apps.source`, up to
-512 KB), written in the space's editor by someone with
-`Permission::Spaces`, or by an AI assistant through MCP (`set_app`). It's
-code that runs for everyone who opens the space, which is why writing it is
-a space setting and not content. Things to keep true:
-
-- **The frame is sandboxed without `allow-same-origin`** (`board/app.rs`,
-  `SANDBOX`). That gives it an opaque origin: it can't read our cookies,
-  our page or `localStorage`, and requests it makes to our API go
-  signed out. Never add `allow-same-origin` or `allow-top-navigation`;
-  with the first, the app would be running as the site. The HTML goes in
-  `srcdoc`, so there's no URL on our origin that serves it.
-- **All it reaches is `sandhouse`** (`models::app::BRIDGE`, put at the
-  top of the HTML by `with_bridge`), which posts messages to the page.
-  `board/app.js` takes only messages whose `source` is the frame, passes
-  them to `serve` in `app.rs`, which calls the server functions in
-  `api::apps` as the viewer, and posts the answer back. So what an app can
-  do is what its viewer may do: members read, `Permission::Edit` writes.
-  - `get(key)`, `set(key, value)`, `delete(key)`, `list(prefix)`: JSON
-    values by key (`space_app_data`), shared by the board. Values cross
-    the wire as JSON text, parsed on the server (`serde_json` is
-    server-only).
-  - `me()` (`{ id, username, canEdit }`), `board()` (`{ id, name }`).
-  - `onChange(callback)`: the page checks `app_data_stamp` (key count and
-    last change) every 4 seconds while the space is open, and on a change
-    sends every entry.
-- **A bar above the frame** says it's the board's own app and can't see
-  your account, since an app can draw anything, a sign-in form included.
-- **Limits** (`models::app`, and `CHECK`s on the tables): keys up to 200
-  characters, values up to 64 KB of JSON, 2,000 keys and 4 MB per app
-  (`db::apps::set`, which locks the space so two sets can't both slip
-  under).
-- **Trash:** the app and its data go with the space and come back with
-  it; deleting the space deletes them (`ON DELETE CASCADE`).
+Custom apps (one sandboxed HTML file per space, with shared JSON data)
+live on the `feat/custom-apps` branch until they're tested. On `main`,
+`SpaceKind::App` stays so boards that already have one still load, but
+it isn't `offered`: the new space menu, `actions::spaces::create` and
+MCP's `create_space` leave it out, and such a space shows a placeholder.
+Its tables (`space_apps`, `space_app_data`) stay too, along with
+history's snapshots of them (`history::scope`).
 
 ## Meetings
 

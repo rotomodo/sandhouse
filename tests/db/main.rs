@@ -20,7 +20,6 @@ mod actions_images;
 mod actions_meetings;
 mod actions_pages;
 mod api_tokens;
-mod apps;
 mod boards;
 mod channel_files;
 mod channels;

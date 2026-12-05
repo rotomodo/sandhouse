@@ -51,8 +51,6 @@ pub(crate) enum Key {
     Channel(Uuid),
     /// A wiki page as read (`WikiReader`), by page.
     WikiPage(Uuid),
-    /// An app space's app (`AppSpace`), by space.
-    App(Uuid),
     /// A Discover view's first page (posts, people or boards: `pages::feed`),
     /// by its query string.
     Discover(String),

@@ -17,7 +17,6 @@
 use dioxus::prelude::*;
 
 pub mod account;
-pub mod apps;
 pub mod blog;
 // The admin page is the web app's only (see `ui::pages`).
 #[cfg(not(feature = "native"))]

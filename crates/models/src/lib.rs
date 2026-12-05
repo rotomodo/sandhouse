@@ -4,7 +4,6 @@ pub mod account;
 // The admin page is the web app's only (see `ui::pages`).
 #[cfg(not(feature = "native"))]
 pub mod admin;
-pub mod app;
 pub mod app_version;
 pub mod auth;
 pub mod blog;

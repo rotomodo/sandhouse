@@ -2,14 +2,14 @@
 //! members, searching it, and adding, renaming, reordering, sharing and
 //! trashing spaces; and the board's trash, of every kind.
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    BoardArgs, Ctx, Effect, Tool, ToolResult, board_id, by, live_space, members_named, object, one_of, refused,
-    schema_of, slugs, space_id,
+    BoardArgs, Ctx, Effect, Tool, ToolResult, board_id, by, live_space, members_named, object, refused, schema_of,
+    slugs_schema, space_id,
 };
 use crate::{
     actions::{self, Need},
@@ -34,7 +34,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "get_board",
         run: handler!(get_board),
         title: "Get a board",
-        description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, slides, custom apps, LaTeX) with their ids, and its members.",
+        description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, slides, LaTeX) with their ids, and its members.",
         effect: Effect::Read,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
     },
@@ -50,7 +50,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "create_space",
         run: handler!(create_space),
         title: "Add a space",
-        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" (documentation with a Home page), \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). A private one is only seen by you.",
+        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" (documentation with a Home page), \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). A private one is only seen by you.",
         effect: Effect::Write,
         schema: schema_of::<CreateSpace>,
     },
@@ -199,7 +199,7 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
 struct CreateSpace {
     /// The board's id, from list_boards.
     board_id: Uuid,
-    #[schemars(schema_with = "slugs::<SpaceKind>")]
+    #[schemars(schema_with = "offered_kinds")]
     kind: String,
     #[schemars(length(max = Space::MAX_TITLE))]
     title: Option<String>,
@@ -210,13 +210,20 @@ struct CreateSpace {
     private: bool,
 }
 
+/// For `#[schemars(schema_with = "offered_kinds")]`: the kinds a new space
+/// can be (`SpaceKind::offered`), as a string.
+pub(super) fn offered_kinds(_: &mut SchemaGenerator) -> Schema {
+    Schema::try_from(slugs_schema(&SpaceKind::all_offered())).unwrap_or_default()
+}
+
 async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
     // A private one is the caller's own, so their role needn't allow it.
     // Checked before the kind, as ever; the action's own check is then free.
     let access = ctx.actor.reach(args.board_id).await?;
     ctx.actor.allow(access, Need::Write(Permission::Spaces), args.private)?;
-    let Some(kind) = SpaceKind::from_slug(&args.kind) else {
-        return refused(one_of::<SpaceKind>("kind"));
+    let Some(kind) = SpaceKind::from_slug(&args.kind).filter(|kind| kind.offered()) else {
+        let kinds: Vec<&str> = SpaceKind::all_offered().into_iter().map(SpaceKind::slug).collect();
+        return refused(format!("kind is one of {}", kinds.join(", ")));
     };
     let title = args.title.unwrap_or_default();
     let space = actions::spaces::create(&ctx.actor, args.board_id, kind, &title, args.emoji, args.private).await?;
