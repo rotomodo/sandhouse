@@ -124,10 +124,7 @@ fn PostDetail(loaded: Loaded) -> Element {
                                     "{ago(post.created_at)}"
                                 }
                             }
-                            span { class: "prop prop-kind",
-                                span { class: "prop-dot", "aria-hidden": "true" }
-                                "{post.kind.label()}"
-                            }
+                            span { class: "prop prop-kind", "{post.kind.label()}" }
                         }
                         if post.status == PostStatus::Closed {
                             p { class: "post-full-closed", "No longer looking for people." }

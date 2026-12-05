@@ -102,7 +102,7 @@ mod tests {
         let kinds = std::iter::once(None).chain(PostKind::OFFERED.into_iter().map(Some));
         kinds
             .flat_map(|kind| {
-                [FeedView::Posts, FeedView::People].map(|view| FeedQuery { view, kind, text: String::new() })
+                [FeedView::Posts, FeedView::People].map(|view| FeedQuery { view, kind, ..Default::default() })
             })
             .chain(std::iter::once(FeedQuery { view: FeedView::Boards, ..Default::default() }))
             .collect()

@@ -192,6 +192,30 @@ pub async fn keyword_ranked(db: &PgPool, text: &str, kind: Option<PostKind>, lim
     .await
 }
 
+/// Open posts, hottest first, `limit` of them from `offset` on. A post's
+/// heat is one point, plus one per like and comment, over its age in hours
+/// (plus two) to the power 1.5, as Hacker News does: new posts start level,
+/// and those people respond to rise, then everything sinks as it ages. So
+/// with nobody responding it's just the newest first.
+pub async fn hot_ranked(db: &PgPool, kind: Option<PostKind>, limit: i64, offset: i64) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        r#"SELECT p.id AS "id!"
+           FROM posts p
+           WHERE p.status = 'open'
+             AND ($1::post_kind IS NULL OR p.kind = $1)
+           ORDER BY (1 + (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id)
+                        + (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id))::float8
+                    / power(extract(epoch FROM now() - p.created_at)::float8 / 3600 + 2, 1.5) DESC,
+                    p.created_at DESC, p.id
+           LIMIT $2 OFFSET $3"#,
+        kind as Option<PostKind>,
+        limit,
+        offset,
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// Who wrote a post and whether it's open, for permission checks.
 pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, PostStatus)>> {
     let row = sqlx::query!(r#"SELECT author_id, status AS "status: PostStatus" FROM posts WHERE id = $1"#, id)

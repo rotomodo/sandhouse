@@ -96,21 +96,22 @@ async fn search(
     db::posts::find_many(&state.db, viewer, &ids).await.or_internal()
 }
 
-/// Discover's first page, unfiltered: open posts picked for you, by others,
-/// near what your profile and interests say and what you've been opening,
-/// liking and responding to lately. Until there's anything to go on, the
-/// newest posts, with the kinds you picked at sign-up first. Signed out,
-/// just the newest.
-#[get("/api/posts/recommended", user: MaybeUser, state: Extension<AppState>)]
-pub async fn recommended_posts() -> Result<RecommendedPosts, HttpError> {
+/// Discover's first page sorted `Recommended`, of one `kind` or all: open
+/// posts picked for you, by others, near what your profile and interests
+/// say and what you've been opening, liking and responding to lately.
+/// Until there's anything to go on, the newest posts, with the kinds you
+/// picked at sign-up first. Signed out, just the newest.
+#[get("/api/posts/recommended?kind", user: MaybeUser, state: Extension<AppState>)]
+pub async fn recommended_posts(kind: Option<PostKind>) -> Result<RecommendedPosts, HttpError> {
     // How far back clicks count, and how much they count against the
     // profile once there are any: what people do says more than what they
     // write about themselves.
     const TASTE_DAYS: i32 = 90;
     const PROFILE_WEIGHT: f32 = 0.4;
 
+    let newest = PostFilter { kind, ..Default::default() };
     let Some(me) = user.0.map(|user| user.id) else {
-        let posts = db::posts::list(&state.db, None, &PostFilter::default(), PAGE_SIZE).await.or_internal()?;
+        let posts = db::posts::list(&state.db, None, &newest, PAGE_SIZE).await.or_internal()?;
         return Ok(RecommendedPosts { posts, ranked: false });
     };
     let profile = db::embeddings::user_vector(&state.db, MODEL_ID, me).await.or_internal()?;
@@ -121,7 +122,7 @@ pub async fn recommended_posts() -> Result<RecommendedPosts, HttpError> {
         (None, None) => None,
     };
     if let Some(query) = query {
-        let filter = NearestFilter { exclude_author: Some(me), ..Default::default() };
+        let filter = NearestFilter { kind, exclude_author: Some(me), ..Default::default() };
         let hits =
             db::embeddings::nearest_posts(&state.db, MODEL_ID, &query, &filter, PAGE_SIZE).await.or_internal()?;
         let ids: Vec<Uuid> = hits.into_iter().map(|(id, _)| id).collect();
@@ -131,10 +132,22 @@ pub async fn recommended_posts() -> Result<RecommendedPosts, HttpError> {
             return Ok(RecommendedPosts { posts, ranked: true });
         }
     }
-    let mut posts = db::posts::list(&state.db, Some(me), &PostFilter::default(), PAGE_SIZE).await.or_internal()?;
-    let kinds = db::interests::kinds(&state.db, me).await.or_internal()?;
-    discovery::kinds_first(&mut posts, &kinds);
+    let mut posts = db::posts::list(&state.db, Some(me), &newest, PAGE_SIZE).await.or_internal()?;
+    if kind.is_none() {
+        let kinds = db::interests::kinds(&state.db, me).await.or_internal()?;
+        discovery::kinds_first(&mut posts, &kinds);
+    }
     Ok(RecommendedPosts { posts, ranked: false })
+}
+
+/// Discover sorted `Hot`, of one `kind` or all: a page of open posts,
+/// hottest first (`db::posts::hot_ranked`), from the `offset`th on. The
+/// order shifts as posts age and get answered, so a later page can repeat
+/// one already shown: leave those out.
+#[get("/api/posts/hot?kind&offset", user: MaybeUser, state: Extension<AppState>)]
+pub async fn hot_posts(kind: Option<PostKind>, offset: u32) -> Result<Vec<Post>, HttpError> {
+    let ids = db::posts::hot_ranked(&state.db, kind, PAGE_SIZE, offset.into()).await.or_internal()?;
+    db::posts::find_many(&state.db, user.0.map(|u| u.id), &ids).await.or_internal()
 }
 
 #[get("/api/posts/{id}", user: MaybeUser, state: Extension<AppState>)]

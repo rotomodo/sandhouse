@@ -28,7 +28,7 @@ Mapped 2026-11-14:
   routes), 8.6k CSS, 4.7k JS (CodeMirror Markdown and LaTeX editors,
   pdf.js, Mermaid, KaTeX). Of the Rust, 7.5k is `native/` (webview glue
   for the apps) and 2.5k is `device_docs/` (the Loro store and sync loop).
-- **Dioxus**: a fork of 0.8.0-alpha.3 (`Rotomodo/dioxus`). Workarounds
+- **Dioxus**: a fork of 0.8.0-alpha.4 (`Rotomodo/dioxus`). Workarounds
   for it are spread through the UI. Suspense loses nodes, so we have
   `use_cached` / `use_reloaded` and one `BoardLoader`. `key` is ignored on
   component roots, so we have `keyed()`. `use_action` drops the status,

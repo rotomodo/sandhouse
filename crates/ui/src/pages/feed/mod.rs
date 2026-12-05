@@ -2,9 +2,9 @@
 //! public boards (`?view=boards`, `boards.rs`), with search and a menu of
 //! kinds in a bar under the top bar; the Discover half of the app (see
 //! `ui::shell`). No landing page: someone new arrives here, in
-//! the middle of what people want to do. Signed in and unfiltered, posts
-//! open on what's picked for you (see `PostList`), which what you told
-//! `/welcome` feeds; people, on who's nearest you. It's the home page for
+//! the middle of what people want to do. Posts are newest first, or hot,
+//! or picked for you (`PostSort`, see `PostList`), which what you told
+//! `/welcome` feeds; people, nearest you first. It's the home page for
 //! search engines too (`/` redirects here): each view and kind has its own
 //! title, heading and description (`heading.rs`).
 
@@ -42,16 +42,18 @@ use crate::{
 };
 use api::{self, posts::PAGE_SIZE};
 use models::{
+    discovery::PostSort,
     event::{EventInput, EventKind, Surface},
     post::{Post, PostKind},
 };
 
 #[component]
 pub fn Feed(query: FeedQuery) -> Element {
-    // A kind or the people view is a page worth finding; a search isn't,
-    // so it's left out of results and points at Discover without it.
-    let searched = !query.text.trim().is_empty();
-    let unsearched = FeedQuery { text: String::new(), ..query.clone() };
+    // A kind or the people view is a page worth finding; a search or
+    // another order of the same posts isn't, so it's left out of results
+    // and points at Discover without it.
+    let unlisted = !query.text.trim().is_empty() || query.sort != PostSort::default();
+    let canonical = FeedQuery { text: String::new(), sort: PostSort::default(), ..query.clone() };
     let heading = heading::heading(&query);
     // Discover, unfiltered, is the home page (`/` redirects here).
     let home = query == FeedQuery::default();
@@ -61,8 +63,8 @@ pub fn Feed(query: FeedQuery) -> Element {
         PageMeta {
             title: heading.title,
             description: heading.description,
-            path: address(&Route::Feed { query: unsearched }),
-            noindex: searched,
+            path: address(&Route::Feed { query: canonical }),
+            noindex: unlisted,
             share: heading.share,
         }
         if home {
@@ -105,9 +107,9 @@ pub fn Feed(query: FeedQuery) -> Element {
     }
 }
 
-/// Under the top bar, in one row: Posts, Find people or Boards, search, the
-/// kind to narrow to (not for boards, which have none), and on Posts a new
-/// post. On phones the search drops to a row of its own.
+/// Under the top bar, in one row: Posts, Find people or Boards, search, on
+/// Posts their order, the kind to narrow to (not for boards, which have
+/// none), and on Posts a new post. On phones the search drops to a row of its own.
 #[component]
 fn DiscoverBar(query: FeedQuery) -> Element {
     rsx! {
@@ -122,6 +124,9 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                     // Keyed (see `keyed`) so it shows the new text after
                     // navigating, say on "Clear".
                     {keyed(rsx! { SearchBox { key: "{query.view:?}-{query.text}", query: query.clone() } })}
+                    if query.view == FeedView::Posts && query.search().is_none() {
+                        SortFilter { query: query.clone() }
+                    }
                     if query.view.has_kinds() {
                         KindFilter { query: query.clone() }
                     }
@@ -182,10 +187,39 @@ fn KindFilter(query: FeedQuery) -> Element {
     }
 }
 
-/// The posts, a page at a time, newest first (`fetch_first`). A first page
-/// that's ranked rather than the newest few (`recommended_posts`, parked
-/// for now) has "Show more" start again from the newest, skipping what's
-/// already shown.
+/// The order of the posts (`PostSort`), as a menu of links like the kinds'.
+/// Recommended only signed in: there's nothing to go on otherwise.
+#[component]
+fn SortFilter(query: FeedQuery) -> Element {
+    let signed_in = use_me().is_some();
+    let current = query.sort.label();
+    rsx! {
+        Dropdown {
+            id: "discover-sort",
+            class: "kind-filter",
+            label: format!("Sort posts: {current}"),
+            align_end: true,
+            trigger: rsx! {
+                span { class: "kind-filter-text", "{current}" }
+                Icon { paths: icon::CHEVRON_DOWN, size: 16 }
+            },
+            for sort in PostSort::ALL {
+                if sort != PostSort::Recommended || signed_in || query.sort == sort {
+                    DropdownLink { key: "{sort.slug()}", to: Route::Feed { query: query.with_sort(sort) },
+                        selected: query.sort == sort,
+                        label: sort.label(),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The posts, a page at a time, in `query`'s order (`fetch_first`). New
+/// pages on by the oldest shown, Hot by how many are shown. Recommended's
+/// first page is picked from anywhere ("ranked"), so its "Show more"
+/// starts again from the newest, skipping what's already shown; so does
+/// New's when the first page came back reordered.
 ///
 /// Coming back with Back puts the feed back as you left it (see `memory`);
 /// anything else loads it fresh.
@@ -311,6 +345,8 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>, report: bool) -> Element {
     // page, though maybe reordered (picked kinds first), hence the oldest
     // rather than the last.
     let first_cursor = if ranked { None } else { first.iter().map(|post| post.created_at).min() };
+    // Hot pages on by how far down the order it's got.
+    let hot = query.sort == PostSort::Hot && !searching;
     let first_ids: Vec<Uuid> = first.iter().map(|post| post.id).collect();
     let show_more = {
         let query = query.clone();
@@ -320,15 +356,22 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>, report: bool) -> Element {
             shown.extend(more.read().iter().map(|post| post.id));
             let call = async move {
                 let mut before = cursor().or(first_cursor);
-                // Pages can be all posts already shown at the top; keep going
-                // until something's new or the feed runs out.
+                let mut offset = shown.len();
+                // Pages can be all posts already shown at the top (or, Hot,
+                // moved down since); keep going until something's new or
+                // the feed runs out.
                 loop {
-                    let page = fetch_page(query.clone(), before).await?;
+                    let page = if hot {
+                        fetch_hot(query.kind, offset).await?
+                    } else {
+                        fetch_page(query.clone(), before).await?
+                    };
                     let done = (page.len() as i64) < PAGE_SIZE;
                     if done {
                         exhausted.set(true);
                     }
-                    if let Some(last) = page.last() {
+                    offset += page.len();
+                    if let Some(last) = page.last().filter(|_| !hot) {
                         before = Some(last.created_at);
                         cursor.set(before);
                     }
@@ -378,11 +421,25 @@ fn discover_key(query: &FeedQuery) -> Key {
     Key::Discover(query.to_string())
 }
 
-/// The first page, and whether it's ranked (see `PostList`). Newest first
-/// for now, filtered or not: `api::posts::recommended_posts` is parked
-/// until the ranking's better than the clock.
+/// The first page, and whether it's ranked (see `PostList`). A search is
+/// best match first whatever the order.
 async fn fetch_first(query: FeedQuery) -> Result<(Vec<Post>, bool), String> {
-    fetch_page(query, None).await.map(|posts| (posts, false))
+    if query.search().is_some() {
+        return fetch_page(query, None).await.map(|posts| (posts, false));
+    }
+    match query.sort {
+        PostSort::New => fetch_page(query, None).await.map(|posts| (posts, false)),
+        PostSort::Hot => fetch_hot(query.kind, 0).await.map(|posts| (posts, false)),
+        PostSort::Recommended => {
+            let page = api::posts::recommended_posts(query.kind).await.map_err(|err| error_text(&err))?;
+            Ok((page.posts, page.ranked))
+        }
+    }
+}
+
+async fn fetch_hot(kind: Option<PostKind>, offset: usize) -> Result<Vec<Post>, String> {
+    let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+    api::posts::hot_posts(kind, offset).await.map_err(|err| error_text(&err))
 }
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {

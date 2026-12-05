@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id!\"\n           FROM posts p\n           WHERE p.status = 'open'\n             AND ($1::post_kind IS NULL OR p.kind = $1)\n           ORDER BY (1 + (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id)\n                        + (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id))::float8\n                    / power(extract(epoch FROM now() - p.created_at)::float8 / 3600 + 2, 1.5) DESC,\n                    p.created_at DESC, p.id\n           LIMIT $2 OFFSET $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "post_kind",
+            "kind": {
+              "Enum": [
+                "passion",
+                "school",
+                "education",
+                "research",
+                "art",
+                "music",
+                "game",
+                "app",
+                "travel",
+                "startup",
+                "fandom",
+                "contract",
+                "other"
+              ]
+            }
+          }
+        },
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f0fc7c6b11a836ebdc01004134afbe140958ab3978ec1351e6f4133b5633ba3f"
+}

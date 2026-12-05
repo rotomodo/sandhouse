@@ -79,6 +79,47 @@ async fn keyword_ranking_puts_the_best_match_first_and_skips_closed_posts(pool: 
 }
 
 #[sqlx::test]
+async fn hot_puts_liked_and_answered_posts_first_and_sinks_old_ones(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let fans = [user(&pool, "ana").await, user(&pool, "ben").await, user(&pool, "cy").await];
+    let quiet = post(&pool, maya.id, PostKind::Game, "Quiet").await;
+    let liked = post(&pool, maya.id, PostKind::Game, "Liked").await;
+    let answered = post(&pool, maya.id, PostKind::Art, "Answered").await;
+    let old = post(&pool, maya.id, PostKind::Game, "Old and liked").await;
+    let closed = post(&pool, maya.id, PostKind::Game, "Closed").await;
+    db::posts::set_status(&pool, closed, maya.id, PostStatus::Closed).await.unwrap();
+    // All but `quiet` an hour old, `old` a month: what's left to tell them
+    // apart is who responded.
+    sqlx::query("UPDATE posts SET created_at = now() - interval '1 hour' WHERE id <> $1")
+        .bind(quiet)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE posts SET created_at = now() - interval '30 days' WHERE id = $1")
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (post, fans) in [(liked, &fans[..2]), (old, &fans[..]), (closed, &fans[..])] {
+        for fan in fans {
+            sqlx::query("INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2)")
+                .bind(post)
+                .bind(fan.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+    db::comments::create(&pool, answered, fans[0].id, "Count me in").await.unwrap();
+
+    let hot = db::posts::hot_ranked(&pool, None, 10, 0).await.unwrap();
+    assert_eq!(hot, [liked, answered, quiet, old]);
+    // Paged, and narrowed to a kind.
+    assert_eq!(db::posts::hot_ranked(&pool, None, 2, 2).await.unwrap(), [quiet, old]);
+    assert_eq!(db::posts::hot_ranked(&pool, Some(PostKind::Art), 10, 0).await.unwrap(), [answered]);
+}
+
+#[sqlx::test]
 async fn find_many_keeps_the_ranking_order_and_drops_closed_posts(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let first = post(&pool, maya.id, PostKind::Game, "First").await;

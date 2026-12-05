@@ -90,5 +90,4 @@
 }
 /* The post page's kind: accent text on an accent tint. */
 .prop-kind { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); font-weight: 500; }
-.prop-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
