@@ -341,7 +341,7 @@ pub async fn in_space(db: &PgPool, space: &Space) -> sqlx::Result<Vec<LinkTarget
         SpaceKind::Diagram => ItemKind::Diagram,
         SpaceKind::Slides => ItemKind::Slides,
         SpaceKind::Study => ItemKind::Deck,
-        SpaceKind::Wiki | SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => {
+        SpaceKind::Wiki | SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Draw | SpaceKind::App | SpaceKind::Latex => {
             return Ok(Vec::new());
         }
     };

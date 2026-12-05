@@ -885,6 +885,31 @@ pub async fn pinned(db: &PgPool, channel: Uuid) -> sqlx::Result<Vec<ChannelMessa
     complete(db, rows).await
 }
 
+/// Up to `limit` of its messages, thread replies too, that match `text`,
+/// newest first: by its words, as a search engine matches them
+/// ("designs" finds "design"), or anywhere in a message, as typed (part of
+/// a name, "api/v2"). Over one channel's messages, which its page index
+/// narrows to, so no index of its own.
+pub async fn search(db: &PgPool, channel: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<ChannelMessage>> {
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url
+           FROM channel_messages m JOIN users u ON u.id = m.author_id
+           WHERE m.channel_id = $1 AND m.deleted_at IS NULL
+             AND (to_tsvector('english', m.body) @@ websearch_to_tsquery('english', $2)
+                  OR m.body ILIKE '%' || replace(replace(replace($2, '\', '\\'), '%', '\%'), '_', '\_') || '%')
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $3"#,
+        channel,
+        text,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    complete(db, rows).await
+}
+
 /// What came of `pin`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pinned {

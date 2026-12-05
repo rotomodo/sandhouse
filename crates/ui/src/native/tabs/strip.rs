@@ -653,6 +653,7 @@ fn kind_icon(route: &Route) -> &'static [&'static str] {
         | Route::EditQuiz { .. }
         | Route::NewQuiz { .. } => icon::DECK,
         Route::DiagramPage { .. } => icon::DIAGRAM,
+        Route::SketchPage { .. } => icon::DRAW,
         Route::PresentationPage { .. } | Route::PresentPage { .. } => icon::SLIDES,
         Route::LatexDocPage { .. } => icon::LATEX,
         Route::Feed { .. } | Route::PostPage { .. } | Route::Profile { .. } | Route::NewPost { .. } => icon::PEOPLE,

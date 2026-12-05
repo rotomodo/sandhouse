@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::{
     ARROW_GAP, DiagramState, Ed, GRID, Home, Overlay, Pt, Tool, View, canvas_id, focus_canvas,
     gesture::{Gesture, Handle, Hit, anchor_near, handle_at, quick_arrow, quick_sides, rotate_handle, triangle},
-    minimap::{Minimap, overlaps, seen},
+    minimap::Minimap,
     overlays::{
         ContextMenu, HelpSheet, ImportDialog, LinkChip, LinkEditor, Pointers, ShapesFlyout, pointer_under,
         use_link_lookup,
@@ -24,6 +24,7 @@ use super::{
     panels::{SelectionBar, StylePanel, Toolbar, ZoomBar},
     stage_id,
 };
+use crate::components::canvas::{BackToContent, wandered_off};
 use crate::pages::board::diagram::canvas::{EdgeLabel, EdgeLine, Routed, ShapeView, text_box};
 use models::diagram::{Edge, Routing, Shape, ShapeKind, Side, TextSize};
 
@@ -651,10 +652,7 @@ fn StageHints(ed: Ed) -> Element {
         (doc.shapes.is_empty() && doc.edges.is_empty(), doc.bounds())
     };
     // Wandered off: nothing drawn is on screen.
-    let lost = match (drawn, seen(*ed.view.read(), *ed.frame.read())) {
-        (Some(drawn), Some(seen)) => !overlaps(drawn, seen),
-        _ => false,
-    };
+    let lost = wandered_off(drawn, *ed.view.read(), *ed.frame.read());
     let idle = ed.gesture.read().is_none();
     let notice = ed.notice.read().clone();
     rsx! {
@@ -671,17 +669,12 @@ fn StageHints(ed: Ed) -> Element {
             div { class: "dg-hint", p { "Nothing's been drawn here yet." } }
         }
         if lost && idle {
-            button {
-                class: "dg-back",
-                r#type: "button",
+            BackToContent {
                 title: "Fit the whole diagram (Shift+1)",
-                // Not a press on the canvas, which would start a pan.
-                onpointerdown: move |event| event.stop_propagation(),
                 onclick: move |_| {
                     ed.fit();
                     focus_canvas(ed.uid);
                 },
-                "Back to content"
             }
         }
         if let Some(text) = notice {

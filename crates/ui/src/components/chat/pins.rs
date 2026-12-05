@@ -8,15 +8,11 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    message::{MessageFiles, body_html},
+    listed::{JumpButton, ListedMessage},
     use_chat,
 };
 use crate::{
-    Route,
-    components::{
-        Avatar, ErrorLine, IconButton, LoadError, Loading, PopoverDialog, capitalized, icon, markdown::Mentionable,
-        popover,
-    },
+    components::{ErrorLine, IconButton, LoadError, Loading, PopoverDialog, capitalized, icon},
     error_text, keyed,
     shell::use_me,
 };
@@ -33,7 +29,7 @@ pub(crate) fn PinsButton() -> Element {
     let mut opened = use_chat().pins_opened;
     rsx! {
         IconButton {
-            class: "ch-pins-button",
+            class: "ch-head-button",
             label: "Pinned messages",
             icon: icon::PIN,
             "popovertarget": PINS,
@@ -48,7 +44,7 @@ pub(super) fn PinsDialog(offset: FixedOffset, onjump: EventHandler<ChannelMessag
     let chat = use_chat();
     let count = (chat.pins_opened)();
     rsx! {
-        PopoverDialog { id: PINS, class: "space-dialog ch-pins-dialog", title: "Pinned messages",
+        PopoverDialog { id: PINS, class: "space-dialog ch-list-dialog", title: "Pinned messages",
             if count > 0 {
                 {keyed(rsx! { PinsList { key: "{count}", offset, onjump } })}
             }
@@ -80,10 +76,7 @@ fn PinsList(offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Elemen
         });
     };
 
-    let names = chat.usernames();
-    let my_name = me.as_ref().and_then(|me| me.username.clone());
     let my_id = me.as_ref().map(|me| me.id);
-    let people = Mentionable { names: &names, me: my_name.as_deref() };
 
     let shown = match pins() {
         None => return rsx! { Loading {} },
@@ -92,55 +85,34 @@ fn PinsList(offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Elemen
     };
     if shown.is_empty() {
         return rsx! {
-            p { class: "ch-pins-empty", "Nothing's pinned yet." }
+            p { class: "ch-listed-empty", "Nothing's pinned yet." }
         };
     }
     rsx! {
         ErrorLine { error: error() }
-        ul { class: "ch-pins",
+        ul { class: "ch-listed",
             for pin in shown {
-                li { key: "{pin.id}", class: "ch-pin",
-                    div { class: "ch-pin-head",
-                        Avatar { user_id: pin.author.id, url: pin.author.avatar_url.clone(), size: 24 }
-                        Link {
-                            class: "ch-msg-name",
-                            to: Route::Profile { handle: pin.author.handle() },
-                            onclick: move |_| popover::hide(PINS),
-                            "{pin.author.display_name()}"
-                        }
-                        span { class: "ch-msg-time", {pin.created_at.with_timezone(&offset).format("%b %-d, %H:%M").to_string()} }
-                    }
-                    if !pin.body.is_empty() {
-                        div { class: "ch-msg-body markdown", dangerous_inner_html: body_html(&pin.body, None, people) }
-                    }
-                    MessageFiles { files: pin.files.clone() }
-                    div { class: "ch-pin-foot",
-                        span { class: "ch-pin-by",
+                ListedMessage {
+                    key: "{pin.id}",
+                    message: pin.clone(),
+                    offset,
+                    dialog: PINS,
+                    foot: rsx! {
+                        span { class: "ch-listed-note",
                             match pin.pinned_by {
                                 Some(by) if Some(by) == my_id => "Pinned by you".to_owned(),
                                 Some(by) => format!("Pinned by {}", chat.name_of(by).unwrap_or_else(|| "someone".into())),
                                 None => "Pinned".to_owned(),
                             }
                         }
-                        button {
-                            class: "button button-ghost button-small",
-                            r#type: "button",
-                            onclick: {
-                                let pin = pin.clone();
-                                move |_| {
-                                    popover::hide(PINS);
-                                    onjump.call(pin.clone());
-                                }
-                            },
-                            if pin.thread_id.is_some() { "Open thread" } else { "Go to message" }
-                        }
+                        JumpButton { message: pin.clone(), dialog: PINS, onjump }
                         button {
                             class: "button button-ghost button-small",
                             r#type: "button",
                             onclick: move |_| unpin(pin.id),
                             "Unpin"
                         }
-                    }
+                    },
                 }
             }
         }

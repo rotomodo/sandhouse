@@ -599,8 +599,8 @@ button.bw-link { width: 100%; border: 0; background: none; font: inherit; font-s
   .bw-back-icon .icon { width: 22px; height: 22px; }
   /* The header's ⋯ menus and pins, bigger to tap (its other icon buttons:
      wiki.css). */
-  .bw-head :is(.page-action, .ch-pins-button) { width: 40px; height: 40px; }
-  .bw-head :is(.page-action, .ch-pins-button) .icon { width: 20px; height: 20px; }
+  .bw-head :is(.page-action, .ch-head-button) { width: 40px; height: 40px; }
+  .bw-head :is(.page-action, .ch-head-button) .icon { width: 20px; height: 20px; }
   /* Messages' or the inbox's dot, in a space, which leaves them out. */
   .bw-back .nav-dot { top: 2px; right: 2px; }
   .bw-scroll { overflow: visible; }

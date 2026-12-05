@@ -27,7 +27,7 @@ use models::{
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
-    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiFrame, PublicWikiPage, Requests,
+    DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiFrame, PublicWikiPage, Requests, SketchPage,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -82,7 +82,9 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki.css"),
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
+    asset!("/assets/styles/canvas.css"),
     asset!("/assets/styles/diagrams.css"),
+    asset!("/assets/styles/draw.css"),
     asset!("/assets/styles/slides.css"),
     asset!("/assets/styles/apps.css"),
     asset!("/assets/styles/latex.css"),
@@ -233,6 +235,9 @@ enum Route {
                 // A diagram space's diagram, to draw on.
                 #[route("/diagrams/:diagram")]
                 DiagramPage { id: Uuid, diagram: Uuid },
+                // A draw space's sketch, to draw on.
+                #[route("/sketches/:sketch")]
+                SketchPage { id: Uuid, sketch: Uuid },
                 // A slide space's presentation, to edit; and presenting it:
                 // `view` "presenter" for the presenter's own window,
                 // "follow" for someone else's live presentation, anything
@@ -351,6 +356,7 @@ impl Route {
             | Route::DeckProgress { .. }
             | Route::DeckQuizzes { .. }
             | Route::DiagramPage { .. }
+            | Route::SketchPage { .. }
             | Route::PresentationPage { .. }
             | Route::LatexDocPage { .. } => true,
             Route::BoardSettingsPage { .. }
@@ -389,6 +395,7 @@ impl Route {
                 | Route::EditQuiz { .. }
                 | Route::NewQuiz { .. }
                 | Route::DiagramPage { .. }
+                | Route::SketchPage { .. }
                 | Route::PresentationPage { .. }
                 | Route::PresentPage { .. }
                 | Route::LatexDocPage { .. }
@@ -449,6 +456,7 @@ impl Route {
             | Route::EditQuiz { id, .. }
             | Route::NewQuiz { id, .. }
             | Route::DiagramPage { id, .. }
+            | Route::SketchPage { id, .. }
             | Route::PresentationPage { id, .. }
             | Route::LatexDocPage { id, .. }
             | Route::PresentPage { id, .. } => Some(id),

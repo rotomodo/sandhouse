@@ -1,0 +1,164 @@
+/* Draw spaces (ui::pages::board::draw): the list of sketches (the cards
+   are diagrams', `.dg-card`), and the editor, which fills the pane under
+   its header. The paper is paper-white in every theme, so ink looks the
+   same to everyone and in downloads. */
+
+.sk-card-thumb { background: #fdfcf8; background-image: none; }
+.sk-thumb { display: block; width: 100%; height: 100%; padding: 10px; box-sizing: border-box; pointer-events: none; }
+.sk-thumb-empty { display: grid; place-items: center; font-size: var(--fs-sm); color: #8a8a8a; }
+
+/* Strokes, here and in thumbnails. Highlighters sit under the pen's, see
+   through, and darken what they cross like a real one. */
+.sk-stroke { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.sk-markers { opacity: 0.4; mix-blend-mode: multiply; }
+.sk-marker { stroke-linecap: square; }
+
+/* The editor. */
+.sk-editor { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.sk-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #fdfcf8;
+  touch-action: none;
+  overscroll-behavior: contain;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.sk-canvas { display: block; width: 100%; height: 100%; }
+.sk-paper { pointer-events: none; }
+.sk-rule line, .sk-rule path { stroke: #c9d6e8; stroke-width: 1; fill: none; }
+.sk-rule .sk-dot { fill: #b5c2d4; }
+
+.sk-drawing { cursor: crosshair; }
+.sk-erasing {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='9' fill='white' fill-opacity='.6' stroke='%23555' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, cell;
+}
+.sk-grab { cursor: grab; }
+.sk-grabbing { cursor: grabbing; }
+
+/* Floating bars: the tools along the top, zoom bottom right. */
+.sk-toolbar, .sk-zoombar {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+.sk-toolbar {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sk-group { display: flex; align-items: center; gap: 2px; flex: none; }
+.sk-gap { flex: none; width: 1px; height: 22px; margin: 0 4px; background: var(--border); }
+.sk-tool {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.sk-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
+.sk-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
+.sk-tool:disabled { opacity: 0.4; cursor: default; }
+.sk-tool-on, .sk-tool-on:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+
+.sk-swatch {
+  width: 24px;
+  height: 24px;
+  margin: 0 2px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  cursor: pointer;
+}
+.sk-swatch:hover { transform: scale(1.1); }
+.sk-swatch:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.sk-swatch-on { box-shadow: 0 0 0 2px var(--accent); }
+
+.sk-paper-pick {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.sk-paper-pick:hover { color: var(--text); border-color: var(--border-strong); }
+
+/* Any color: a rainbow ring, filled with the color once it's one of its
+   own. The wheel opens under it (`components::ColorWheel`). */
+.sk-swatch-wheel {
+  display: grid;
+  place-items: center;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+.sk-swatch-custom { width: 12px; height: 12px; border-radius: 50%; background: var(--surface); }
+
+/* Width: a dot as wide as the line, and a slider. */
+.sk-width { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px; cursor: pointer; }
+.sk-width-dot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+.sk-width-dot::before {
+  content: "";
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
+}
+.sk-width input { width: 96px; accent-color: var(--accent); }
+
+.sk-zoombar { right: 12px; bottom: 12px; padding: 3px; }
+.sk-zoombar .sk-tool { width: 30px; height: 30px; }
+.sk-zoom {
+  min-width: 52px;
+  height: 30px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.sk-zoom:hover { background: var(--layer-hover); color: var(--text); }
+
+/* Phones: the tools along the bottom, where a thumb reaches, and the zoom
+   above them. */
+@media (max-width: 640px) {
+  .sk-toolbar { top: auto; bottom: 10px; }
+  .sk-zoombar { bottom: auto; top: 10px; right: 10px; }
+  .sk-tool { width: 34px; height: 34px; }
+}

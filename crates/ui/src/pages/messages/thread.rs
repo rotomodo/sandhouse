@@ -19,7 +19,7 @@ use crate::{
     cache::{Key as CacheKey, use_cached},
     components::{
         Avatar, BackLink, ErrorLine, Loading,
-        chat::{ChatCtx, ChatPlace, ChatView, PinsButton},
+        chat::{ChatCtx, ChatPlace, ChatView, PinsButton, SearchButton},
         use_mutation,
     },
     error_text, history, keyed,
@@ -203,7 +203,10 @@ fn DirectView(
             with,
             friends: current.friends,
             back,
-            actions: (!current.is_request()).then(|| rsx! { PinsButton {} }),
+            actions: (!current.is_request()).then(|| rsx! {
+                SearchButton {}
+                PinsButton {}
+            }),
         }
         ChatView {
             name,

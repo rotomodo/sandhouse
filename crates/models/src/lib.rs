@@ -42,6 +42,7 @@ pub mod person;
 pub mod post;
 pub mod push;
 pub mod safety;
+pub mod sketch;
 pub mod slides;
 pub mod slug;
 pub mod space;

@@ -50,7 +50,7 @@ pub use admin::Admin;
 #[cfg(not(feature = "native"))]
 pub use blog::{Blog, BlogArticle};
 pub use board::{
-    BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, EditQuiz, NewQuiz, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, EditQuiz, SketchPage, NewQuiz, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
     PresentPage, PresentationPage, QuizPage,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };

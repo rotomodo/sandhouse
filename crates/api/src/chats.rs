@@ -153,3 +153,10 @@ pub async fn pin_chat_message(chat: Uuid, message: Uuid, pinned: bool) -> Result
 pub async fn chat_pins(chat: Uuid) -> Result<Vec<ChannelMessage>, HttpError> {
     Ok(actions::chats::pins(&Actor::app(&state, &user), None, chat).await?)
 }
+
+/// Its messages that match `text`, thread replies too, newest first: at
+/// most `ChatSearch::LIMIT`.
+#[get("/api/chats/{chat}/search?text", user: BoardUser, state: Extension<AppState>)]
+pub async fn search_chat(chat: Uuid, text: String) -> Result<Vec<ChannelMessage>, HttpError> {
+    Ok(actions::chats::search(&Actor::app(&state, &user), None, chat, &text).await?)
+}
