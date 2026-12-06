@@ -11,6 +11,9 @@
 //! from (Messages or the inbox from a board's overview: back to the
 //! overview), when Back stays in the app. The page comes back from what's
 //! kept (`ui::cache`), so it's there at once too. Moving left leads nowhere.
+//!
+//! On a canvas (a diagram, a sketch) sideways drags pan and draw, so no
+//! swipe leads anywhere, except closing the nav once it's open over one.
 //! Same in the app and the browser at phone width. `swipes.js` moves the
 //! screen with the finger and decides when a swipe goes through; this says
 //! which ways lead anywhere from each screen.
@@ -174,11 +177,18 @@ fn next(here: &Route, nav: bool, finger: Finger) -> Option<Move> {
     match finger {
         // The nav: back to what's open under it.
         _ if in_board && nav => (finger == Left).then_some(Move::Nav(false)),
+        // A canvas: sideways drags pan and draw, so they lead nowhere.
+        _ if is_canvas(here) => None,
         // What's open in a board: its nav.
         Right if in_board => Some(Move::Nav(true)),
         Right => Some(Move::Back),
         Left => None,
     }
+}
+
+/// Screens that are a canvas to draw or pan on: a diagram or a sketch.
+fn is_canvas(here: &Route) -> bool {
+    matches!(here, Route::DiagramPage { .. } | Route::SketchPage { .. } | Route::PublicDiagramPage { .. })
 }
 
 #[cfg(test)]
@@ -213,5 +223,17 @@ mod tests {
             assert_eq!(next(&here, false, Right), Some(Move::Back));
             assert_eq!(next(&here, false, Left), None);
         }
+        // A canvas: neither way, but the nav, opened over it by its
+        // button, still closes with a swipe.
+        for canvas in [
+            Route::DiagramPage { id: board, diagram: Uuid::new_v4() },
+            Route::SketchPage { id: board, sketch: Uuid::new_v4() },
+            Route::PublicDiagramPage { diagram: Uuid::new_v4() },
+        ] {
+            assert_eq!(next(&canvas, false, Right), None);
+            assert_eq!(next(&canvas, false, Left), None);
+        }
+        let sketch = Route::SketchPage { id: board, sketch: Uuid::new_v4() };
+        assert_eq!(next(&sketch, true, Left), Some(Move::Nav(false)));
     }
 }

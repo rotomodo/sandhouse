@@ -1,8 +1,10 @@
 //! Types that cross the wire between the server and the browser. Everything
 //! here compiles to wasm, so no sqlx, tokio or axum.
 pub mod account;
-// The admin page is the web app's only (see `ui::pages`).
-#[cfg(not(feature = "native"))]
+// The admin page is the web app's only (see `ui::pages`), but the server
+// reads into these too (`backend::db::users`), so they stay whenever it's
+// built, even beside `native` (`ui`'s native tests turn on both).
+#[cfg(any(not(feature = "native"), feature = "server"))]
 pub mod admin;
 pub mod app_version;
 pub mod auth;

@@ -18,7 +18,8 @@
 // contenteditable) only counts while it has focus: most of a page is text,
 // so otherwise a swipe could hardly start anywhere on it. In a browser,
 // also ones from the screen's edges, which Safari keeps for back and
-// forward.
+// forward. And every drag on a screen where neither way leads anywhere
+// (diagrams and sketches, whose drags pan and draw).
 //
 // Installed once per page; a second install only points it at the newest
 // channel to Rust (the shell remounts after signing in or out in the app).
@@ -131,13 +132,15 @@
     if (!drag.axis) {
       if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
       drag.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
-      if (drag.axis === 'y' || String(window.getSelection() || '')) {
+      // Nor where no way leads anywhere (a canvas, ui::swipes): the page
+      // keeps the drag, untouched.
+      if (drag.axis === 'y' || String(window.getSelection() || '') || !(can('left') || can('right'))) {
         drag = null;
         return;
       }
       // The drawer, when it's open or the finger's opening it.
       const dw = drawer();
-      if (dw && (dw.open || dx > 0)) {
+      if (dw && (dw.open || (dx > 0 && can('right')))) {
         drag.dw = dw;
         document.body.classList.add('sh-drawer');
       }

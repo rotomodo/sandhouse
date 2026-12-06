@@ -16,7 +16,8 @@ server = ["dep:sqlx", "dep:rustrict"]
 # check with `?`. `backend`'s own `dioxus` feature turns it on.
 dioxus = ["dep:dioxus"]
 # Built into the native apps (`ui`'s `native` turns it on): leaves out
-# what only the web app has, like the admin page's types (`admin`).
+# what only the web app has, like the admin page's types (`admin`),
+# unless `server` is on too.
 native = []
 
 [dependencies]
