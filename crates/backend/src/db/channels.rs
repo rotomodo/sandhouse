@@ -926,7 +926,7 @@ pub async fn search(db: &PgPool, channel: Uuid, text: &str, limit: i64) -> sqlx:
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
-                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url
+                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url, u.is_app
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND m.deleted_at IS NULL
              AND (to_tsvector('english', m.body) @@ websearch_to_tsquery('english', $2)

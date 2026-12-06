@@ -8,7 +8,7 @@ send to one of ours.
 | What | Where |
 |------|-------|
 | Wire types, name and thread key checks | `crates/models/src/webhook.rs` |
-| Tables, the `is_app` user, the permission | `migrations/20261222000001_webhooks.sql` |
+| Tables, the `is_app` user, the permission | `migrations/20261229000001_webhooks.sql` |
 | Queries | `crates/backend/src/db/webhooks.rs` |
 | Making, changing and posting (`actions::webhooks`) | `crates/backend/src/actions/webhooks.rs` |
 | Discord's and Slack's bodies as Markdown | `crates/backend/src/webhooks.rs` |
