@@ -309,7 +309,7 @@ fn the_apps_keep_every_document_and_read_it_back() {
     shelf.kind = FOLDER.name().to_owned();
     board.apply(BoardDocs { docs: vec![meta(pulled, space, 1), shelf], states: vec![(pulled, state)], more: false });
     board.create(made, new_deck(space), &DECK, &deck("Mine", &["x"])).unwrap();
-    board.pend(pulled, |pending| pending.place = Some(DocPlace { parent: Some(folder), before: None }));
+    board.pend(pulled, |pending| pending.place = Some(DocPlace { space: None, parent: Some(folder), before: None }));
 
     let index = board.index(true);
     assert!(index.held.iter().all(|entry| entry.doc.is_none()), "bytes kept apart");
@@ -337,7 +337,7 @@ fn a_move_shows_at_once_stays_over_pulls_and_goes_with_the_next_push() {
     let listed = vec![meta(deck, space, 1), shelf];
     board.apply(BoardDocs { docs: listed.clone(), states: vec![(deck, state)], more: false });
 
-    board.pend(deck, |pending| pending.place = Some(DocPlace { parent: Some(folder), before: None }));
+    board.pend(deck, |pending| pending.place = Some(DocPlace { space: None, parent: Some(folder), before: None }));
     assert_eq!(board.metas[0].parent, Some(folder), "shown at once");
     assert!(board.dirty);
     // A pull from before the server had it doesn't put it back.
@@ -347,7 +347,7 @@ fn a_move_shows_at_once_stays_over_pulls_and_goes_with_the_next_push() {
     let out = board.outgoing();
     assert_eq!(out.len(), 1);
     assert!(out[0].0.edit.0.is_empty(), "nothing else changed");
-    assert_eq!(out[0].0.place, Some(DocPlace { parent: Some(folder), before: None }));
+    assert_eq!(out[0].0.place, Some(DocPlace { space: None, parent: Some(folder), before: None }));
     board.pushed(&out, vec![Pushed::Kept { head: 1 }]);
     assert!(board.pending.is_empty());
     assert!(board.outgoing().is_empty());
@@ -402,7 +402,7 @@ fn a_move_of_one_made_here_waits_for_it_to_go_up() {
     let new = |kind: &dyn Kind| NewDoc { space, parent: None, kind: kind.name().to_owned() };
     board.create(folder, new(&FOLDER), &FOLDER, &json!({ "title": "Shelf" })).unwrap();
     board.create(deck, new(&DECK), &DECK, &deck_value()).unwrap();
-    board.pend(deck, |pending| pending.place = Some(DocPlace { parent: Some(folder), before: None }));
+    board.pend(deck, |pending| pending.place = Some(DocPlace { space: None, parent: Some(folder), before: None }));
 
     let out = board.outgoing();
     assert_eq!(out.len(), 2);
@@ -496,4 +496,48 @@ fn others_edits_from_the_gateway_go_in_in_order_and_a_gap_fetches_it() {
     // Not open, or not here: nothing (it comes whole when opened).
     let other = Uuid::new_v4();
     assert!(!board.take_edits(other, vec![server_adds(&server, "e", 8)]));
+}
+
+#[test]
+fn a_move_into_another_space_takes_what_is_under_it() {
+    let mut board = Board::default();
+    let (here, there) = (Uuid::new_v4(), Uuid::new_v4());
+    let (top, under, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut docs = vec![meta(top, here, 0), meta(under, here, 0), meta(other, there, 0)];
+    docs[1].parent = Some(top);
+    board.apply(BoardDocs { docs, states: Vec::new(), more: false });
+
+    board.pend(top, |pending| pending.place = Some(DocPlace { space: Some(there), parent: None, before: Some(other) }));
+    let at = |id| board.metas.iter().find(|meta| meta.id == id).map(|meta| (meta.space, meta.parent, meta.position));
+    assert_eq!(at(top), Some((there, None, 0)));
+    assert_eq!(at(other), Some((there, None, 1)));
+    assert_eq!(at(under), Some((there, Some(top), 0)), "with it");
+    assert_eq!(board.outgoing()[0].0.place.and_then(|to| to.space), Some(there));
+}
+
+#[test]
+fn a_move_into_another_space_and_what_is_made_under_it_take_turns() {
+    let mut board = Board::default();
+    let (here, there) = (Uuid::new_v4(), Uuid::new_v4());
+    let (top, made_before, made_after) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    board.apply(BoardDocs { docs: vec![meta(top, here, 1)], states: Vec::new(), more: false });
+    let new = |space| NewDoc { space, parent: Some(top), kind: DECK.name().to_owned() };
+    board.create(made_before, new(here), &DECK, &deck_value()).unwrap();
+    board.pend(top, |pending| pending.place = Some(DocPlace { space: Some(there), parent: None, before: None }));
+    board.create(made_after, new(there), &DECK, &deck_value()).unwrap();
+    let sent = |out: &[(models::sync::PushDoc, loro::VersionVector, super::Pending)]| {
+        out.iter().map(|(doc, _, _)| (doc.id, doc.place.and_then(|to| to.space))).collect::<Vec<_>>()
+    };
+
+    // Made before the move, where the server has its parent: made first.
+    let out = board.outgoing();
+    assert_eq!(sent(&out), [(made_before, None)]);
+    board.pushed(&out, vec![Pushed::Kept { head: 0 }]);
+    // Then the move, which takes it along.
+    let out = board.outgoing();
+    assert_eq!(sent(&out), [(top, Some(there))]);
+    board.pushed(&out, vec![Pushed::Kept { head: 1 }]);
+    // Made after it, in the space it went to: once it's there.
+    let out = board.outgoing();
+    assert_eq!(sent(&out), [(made_after, None)]);
 }

@@ -266,7 +266,7 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
     let next = siblings.iter().skip_while(|sibling| **sibling != id).nth(1).copied();
     let copy = copy(&mut tx, board, space, parent, pages, by).await?;
     if let Some(copy) = copy {
-        space_docs::place_in(&mut tx, board, copy, &PAGE, parent, next).await?;
+        space_docs::place_in(&mut tx, board, copy, &PAGE, None, parent, next).await?;
     }
     tx.commit().await?;
     Ok(copy)

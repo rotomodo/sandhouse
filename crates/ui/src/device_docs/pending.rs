@@ -1,8 +1,9 @@
-//! Moves and the trash made on this device that the server hasn't taken
-//! yet: kept like unsent edits (on disk in the apps), shown in the lists
-//! at once and again over every pull until they're taken, and sent with
-//! the next push (`models::sync::PushDoc`). One the server turns down is
-//! dropped, and its next list shows where the document really is.
+//! Moves (within a space, or into another with what's under it) and the
+//! trash made on this device that the server hasn't taken yet: kept like
+//! unsent edits (on disk in the apps), shown in the lists at once and
+//! again over every pull until they're taken, and sent with the next push
+//! (`models::sync::PushDoc`). One the server turns down is dropped, and
+//! its next list shows where the document really is.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -76,10 +77,18 @@ fn tree(metas: &[DocMeta], id: Uuid, with: impl Fn(&DocMeta) -> bool) -> Vec<Uui
     found
 }
 
-/// Document `id` under `place.parent`, just before `place.before` there
-/// (or last), as the server puts it (`db::space_docs::place`).
+/// Document `id` into `place.space` if that's another, with what's under
+/// it, under `place.parent` there, just before `place.before` (or last),
+/// as the server puts it (`db::space_docs::place`).
 fn move_to(metas: &mut [DocMeta], id: Uuid, place: DocPlace) {
-    let Some(space) = metas.iter().find(|meta| meta.id == id).map(|meta| meta.space) else { return };
+    let Some(from) = metas.iter().find(|meta| meta.id == id).map(|meta| meta.space) else { return };
+    let space = place.space.unwrap_or(from);
+    if space != from {
+        let going = tree(metas, id, |_| true);
+        for meta in metas.iter_mut().filter(|meta| going.contains(&meta.id)) {
+            meta.space = space;
+        }
+    }
     let mut siblings: Vec<Uuid> = {
         let mut there: Vec<&DocMeta> =
             metas.iter().filter(|meta| meta.space == space && meta.parent == place.parent && meta.id != id).collect();

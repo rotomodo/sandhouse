@@ -166,8 +166,9 @@ To show it in place (a diagram's drawing, a presentation's first slide), embed i
         name: "move_file",
         run: handler!(move_file),
         title: "Move a file",
-        description: "Moves a file or folder within its space, with what's in it: into the folder `parent_id` (or a page under another page; left out, the top level), just before `before_id` there, or last if that's left out. \
-To reorder among siblings, give its current parent_id (from list_files). Nothing goes under itself or something in it, nor into another space; a quiz stays in its deck. \
+        description: "Moves a file or folder, with what's in it: into the folder `parent_id` (or a page under another page; left out, the top level), just before `before_id` there, or last if that's left out. \
+With `space_id`, into that space on the same board instead of its own, if it holds the file's kind and that of everything in it (pages: a pages space or wiki); parent_id is then in that space. \
+To reorder among siblings, give its current parent_id (from list_files). Nothing goes under itself or something in it; a quiz stays in its deck. \
 With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) instead, uploads too; if it's the main file, the new path is.",
         effect: Effect::Write,
         schema: || {
@@ -175,7 +176,8 @@ With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) inste
                 json!({
                     "board_id": board_id(),
                     "file_id": file_id(),
-                    "parent_id": uuid("The folder (or, for a page, page) to put it in, in the same space; leave out for the top level."),
+                    "space_id": space_id("Another space on the board to move it into; leave out to keep it in its own."),
+                    "parent_id": uuid("The folder (or, for a page, page) to put it in, in the space it'll be in; leave out for the top level."),
                     "before_id": uuid("A file with that parent to put it just before; leave out to put it last."),
                     "path": path(),
                     "to": { "type": "string", "maxLength": 300, "description": "With path: its new path." },
@@ -557,6 +559,7 @@ async fn duplicate_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
 struct MoveFile {
     board_id: Uuid,
     file_id: Uuid,
+    space_id: Option<Uuid>,
     parent_id: Option<Uuid>,
     before_id: Option<Uuid>,
     path: Option<String>,
@@ -572,8 +575,8 @@ async fn move_file(ctx: &Ctx<'_>, args: MoveFile) -> ToolResult {
             Ok(json!({ "id": id, "path": path, "moved": true }))
         }
         (None, None) => {
-            actions::space_docs::place(&ctx.actor, board, id, args.parent_id, args.before_id).await?;
-            Ok(json!({ "id": id, "parent_id": args.parent_id, "moved": true }))
+            actions::space_docs::place(&ctx.actor, board, id, args.space_id, args.parent_id, args.before_id).await?;
+            Ok(json!({ "id": id, "space_id": args.space_id, "parent_id": args.parent_id, "moved": true }))
         }
         _ => refused("give both path and to, to rename a LaTeX document's file"),
     }

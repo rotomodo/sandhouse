@@ -140,8 +140,12 @@ pub(crate) enum Drag {
 pub(crate) enum DropTarget {
     /// The Trash at the bottom of the side panel.
     Trash,
-    /// Before, inside or after page `row` in the side panel's tree.
+    /// Before, inside or after page `row` in the side panel's tree, in its
+    /// space or another (`dnd::takes_page`).
     Page { row: Uuid, zone: Zone },
+    /// Last at the top of space `space`'s page tree: a page dropped on the
+    /// space's own row.
+    Pages { space: Uuid },
     /// Just before space `before` in the side panel, or last.
     Space { before: Option<Uuid> },
     /// Into `state`'s items, just before item `before`, or last.

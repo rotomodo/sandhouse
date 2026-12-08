@@ -28,6 +28,10 @@ holds documents (all but todo boards and apps) can have folders
 that others sit under by `parent_id`. The side panel's tree shows them for
 pages and wikis; the other spaces' lists show the open folder's folders
 atop their cards (`board/folders.rs`), and a card's ⋯ moves it into one.
+A page or folder dragged in the side panel can also go into another pages
+space or wiki, with what's under it (`board/dnd.rs`); a document only
+changes space that way, or through MCP's `move_file`
+(`actions::space_docs::place`, editing in both spaces), never by an edit.
 
 Things to keep true:
 

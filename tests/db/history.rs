@@ -419,7 +419,7 @@ async fn restoring_brings_back_pages_in_their_place_and_a_wikis_home(pool: PgPoo
     let home = page(&pool, board, wiki, None, "Home", maya.id).await;
     let rules = page(&pool, board, wiki, None, "Rules", maya.id).await;
     let setup = page(&pool, board, wiki, Some(rules), "Setup", maya.id).await;
-    assert!(db::space_docs::place(&pool, board, rules, &PAGE, None, Some(home)).await.unwrap());
+    assert!(db::space_docs::place(&pool, board, rules, &PAGE, None, None, Some(home)).await.unwrap());
     assert!(db::spaces::set_home(&pool, board, wiki, Some(home)).await.unwrap());
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
     let then = now(&pool, board).await;

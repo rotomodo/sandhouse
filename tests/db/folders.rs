@@ -81,22 +81,22 @@ async fn folders_hold_files_and_folders_but_never_themselves(pool: PgPool) {
     bad_request(under_page.await);
 
     // Moved into a folder, before a folder there: one order across kinds.
-    actions::space_docs::place(&owner, board, loose, Some(plans), Some(old)).await.unwrap();
+    actions::space_docs::place(&owner, board, loose, None, Some(plans), Some(old)).await.unwrap();
     let listed = db::space_docs::listed(&pool, board, &[pages]).await.unwrap();
     let in_plans: Vec<Uuid> = listed.iter().filter(|doc| doc.parent == Some(plans)).map(|doc| doc.id).collect();
     assert_eq!(in_plans, [loose, old]);
-    forbidden(actions::space_docs::place(&viewer, board, loose, None, None).await);
+    forbidden(actions::space_docs::place(&viewer, board, loose, None, None, None).await);
     // A page under a page, a folder in a folder, and out to the top.
-    actions::space_docs::place(&owner, board, loose, Some(detail), None).await.unwrap();
+    actions::space_docs::place(&owner, board, loose, None, Some(detail), None).await.unwrap();
     assert_eq!(parent(&pool, board, loose).await, Some(detail));
-    actions::space_docs::place(&owner, board, old, None, None).await.unwrap();
-    actions::space_docs::place(&owner, board, old, Some(plans), None).await.unwrap();
+    actions::space_docs::place(&owner, board, old, None, None, None).await.unwrap();
+    actions::space_docs::place(&owner, board, old, None, Some(plans), None).await.unwrap();
     assert_eq!(parent(&pool, board, old).await, Some(plans));
     // Never into itself or anything in it, nor under a page.
-    bad_request(actions::space_docs::place(&owner, board, plans, Some(plans), None).await);
-    bad_request(actions::space_docs::place(&owner, board, plans, Some(old), None).await);
-    bad_request(actions::space_docs::place(&owner, board, old, Some(spec), None).await);
-    actions::space_docs::place(&owner, board, spec, Some(plans), None).await.unwrap();
+    bad_request(actions::space_docs::place(&owner, board, plans, None, Some(plans), None).await);
+    bad_request(actions::space_docs::place(&owner, board, plans, None, Some(old), None).await);
+    bad_request(actions::space_docs::place(&owner, board, old, None, Some(spec), None).await);
+    actions::space_docs::place(&owner, board, spec, None, Some(plans), None).await.unwrap();
     assert_eq!(parent(&pool, board, spec).await, Some(plans));
 
     // Decks go in folders; quizzes stay in their deck; folders aren't copied.
@@ -104,15 +104,15 @@ async fn folders_hold_files_and_folders_but_never_themselves(pool: PgPool) {
     let shelf = folder(&owner, board, study, None, "Shelf").await;
     let cards = [CardInput::text("hund", "dog")];
     let deck = app::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
-    actions::space_docs::place(&owner, board, deck, Some(shelf), None).await.unwrap();
+    actions::space_docs::place(&owner, board, deck, None, Some(shelf), None).await.unwrap();
     assert_eq!(parent(&pool, board, deck).await, Some(shelf));
     let quiz = app::create_quiz(&owner, board, deck, quiz()).await.unwrap();
-    bad_request(actions::space_docs::place(&owner, board, quiz, Some(shelf), None).await);
+    bad_request(actions::space_docs::place(&owner, board, quiz, None, Some(shelf), None).await);
     let copy = actions::space_docs::duplicate(&owner, board, deck, None).await.unwrap();
     assert_eq!(parent(&pool, board, copy).await, Some(shelf), "a copy stays in its folder");
     bad_request(actions::space_docs::duplicate(&owner, board, shelf, None).await);
     // Not into another space's folder, nor a deck into a page space's.
-    bad_request(actions::space_docs::place(&owner, board, deck, Some(plans), None).await);
+    bad_request(actions::space_docs::place(&owner, board, deck, None, Some(plans), None).await);
     let made =
         actions::space_docs::create(&owner, board, study, Some(plans), &DECK, json!({ "title": "X", "cards": [] }));
     assert!(matches!(made.await, Err(ActionError::NotFound(_))));
@@ -133,10 +133,10 @@ async fn a_folder_goes_to_the_trash_and_back_with_whats_in_it(pool: PgPool) {
     let note = page(&owner, board, study, Some(inner), "Note").await;
     let cards = [CardInput::text("hund", "dog")];
     let deck = app::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
-    actions::space_docs::place(&owner, board, deck, Some(shelf), None).await.unwrap();
+    actions::space_docs::place(&owner, board, deck, None, Some(shelf), None).await.unwrap();
     let quiz = app::create_quiz(&owner, board, deck, quiz()).await.unwrap();
     let early = app::create_deck(&owner, board, study, "Early", "", &cards).await.unwrap();
-    actions::space_docs::place(&owner, board, early, Some(shelf), None).await.unwrap();
+    actions::space_docs::place(&owner, board, early, None, Some(shelf), None).await.unwrap();
     // One in it went to the trash on its own before.
     actions::space_docs::trash(&owner, board, early).await.unwrap();
 
@@ -189,7 +189,7 @@ async fn nested_folders_come_back_from_a_snapshot(pool: PgPool) {
     let mid = folder(&owner, board, diagrams, Some(top), "Mid").await;
     let low = folder(&owner, board, diagrams, Some(mid), "Low").await;
     let drawing = crate::diagrams::new_diagram(&pool, board, diagrams, maya.id, "Map", &Default::default()).await;
-    actions::space_docs::place(&owner, board, drawing, Some(low), None).await.unwrap();
+    actions::space_docs::place(&owner, board, drawing, None, Some(low), None).await.unwrap();
     let snapshot = history::take(&state.files, &pool, board, SnapshotKind::Daily).await.unwrap().unwrap();
 
     // Deleted for good, with everything in it.

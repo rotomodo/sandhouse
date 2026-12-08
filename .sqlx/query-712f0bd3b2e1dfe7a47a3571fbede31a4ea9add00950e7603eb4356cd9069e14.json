@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spaces SET home_page_id = NULL WHERE id = $1 AND home_page_id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "712f0bd3b2e1dfe7a47a3571fbede31a4ea9add00950e7603eb4356cd9069e14"
+}

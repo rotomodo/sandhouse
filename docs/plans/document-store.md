@@ -161,8 +161,9 @@ of file tools for MCP in place of a tool per kind and action.
   refused or gone document is dropped on the device and loaded again
   from the server's. Making one takes what `space_docs::create` takes;
   its edit is checked against an empty document of its kind. A
-  `PushDoc` also carries where it was moved (`DocPlace`: parent, and the
-  sibling it goes before) and whether it went in the trash or came out:
+  `PushDoc` also carries where it was moved (`DocPlace`: another space,
+  if it changed space, with what's under it; parent; and the sibling it
+  goes before) and whether it went in the trash or came out:
   the server takes a restore first, then the edit (which may be empty),
   then the move, then the trash, with the checks `space_docs::place`,
   `trash` and `restore` make (`check_place`, `check_bin`; a move holds the

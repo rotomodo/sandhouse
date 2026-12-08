@@ -120,7 +120,7 @@ pub async fn push(actor: &Actor<'_>, board: Uuid, docs: &[PushDoc]) -> ActionRes
         let mut unmoved = None;
         let mut place = None;
         if let (Some(to), None) = (doc.place, &new) {
-            match super::space_docs::check_place(actor, board, doc.id).await {
+            match super::space_docs::check_place(actor, board, doc.id, to.space).await {
                 Ok(_) => place = Some((to, super::space_docs::cant_go_there(actor))),
                 Err(ActionError::Internal(err)) => return Err(ActionError::Internal(err)),
                 Err(err) => unmoved = Some(err.message().into_owned()),

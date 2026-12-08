@@ -371,22 +371,22 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     assert_eq!(titles(&tree, None), ["Design", "Art", "Notes"], "new pages go last");
 
     // To the top, then under Design after Levels: moving isn't editing.
-    assert!(space_docs::place(&pool, board, memo, &PAGE, None, Some(design)).await.unwrap());
+    assert!(space_docs::place(&pool, board, memo, &PAGE, None, None, Some(design)).await.unwrap());
     assert_eq!(titles(&crate::page_list(&pool, board, ANYONE).await.unwrap(), None), ["Notes", "Design", "Art"]);
-    assert!(space_docs::place(&pool, board, memo, &PAGE, Some(design), None).await.unwrap());
+    assert!(space_docs::place(&pool, board, memo, &PAGE, None, Some(design), None).await.unwrap());
     let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art"]);
     assert_eq!(titles(&tree, Some(design)), ["Levels", "Notes"]);
     assert_eq!(pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at, edited);
 
     // Not into itself or a page under it, another board's, or the trash.
-    assert!(!space_docs::place(&pool, board, design, &PAGE, Some(design), None).await.unwrap());
-    assert!(!space_docs::place(&pool, board, design, &PAGE, Some(levels), None).await.unwrap());
-    assert!(!space_docs::place(&pool, board, art, &PAGE, Some(cover), None).await.unwrap());
-    assert!(!space_docs::place(&pool, zine, art, &PAGE, None, None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, design, &PAGE, None, Some(design), None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, design, &PAGE, None, Some(levels), None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, art, &PAGE, None, Some(cover), None).await.unwrap());
+    assert!(!space_docs::place(&pool, zine, art, &PAGE, None, None, None).await.unwrap());
     assert!(space_docs::trash(&pool, board, levels, &PAGE, maya.id).await.unwrap());
-    assert!(!space_docs::place(&pool, board, art, &PAGE, Some(levels), None).await.unwrap());
-    assert!(!space_docs::place(&pool, board, levels, &PAGE, None, None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, art, &PAGE, None, Some(levels), None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, levels, &PAGE, None, None, None).await.unwrap());
 
     // A copy goes right after its original.
     let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
@@ -456,7 +456,7 @@ async fn history_keeps_each_stretch_of_editing_and_puts_one_back(pool: PgPool) {
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Design", "v1\nv2"));
     assert_eq!(history().await.len(), 3);
-    assert!(space_docs::place(&pool, board, design, &PAGE, Some(other), None).await.unwrap());
+    assert!(space_docs::place(&pool, board, design, &PAGE, None, Some(other), None).await.unwrap());
     assert_eq!(history().await.len(), 3);
     assert!(!crate::restore_version(&pool, board, other, revisions[1].id, maya.id).await);
 }

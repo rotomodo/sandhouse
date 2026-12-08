@@ -344,17 +344,21 @@ impl Board {
     /// its move or trash (`Pending`). One made here under another made here
     /// waits for that one to go first, as the server wants its parent there
     /// already; so does a move into one made here, and the move or trash of
-    /// one made here waits for the push after its first.
+    /// one made here waits for the push after its first. Across spaces,
+    /// whichever the server's parent is waited for: one made here in the
+    /// space something above it is moving to waits for that move, and the
+    /// move waits for those made here under it before it (`crossing`).
     fn outgoing(&mut self) -> Vec<(PushDoc, VersionVector, Pending)> {
         self.dirty = false;
         let made_here = |id: Uuid| self.held.get(&id).is_some_and(|held| held.new.is_some());
+        let (into_moved, past_made) = self.crossing();
         let mut ids: Vec<Uuid> = self.held.iter().filter(|(_, held)| held.unsent()).map(|(id, _)| *id).collect();
         ids.extend(self.pending.keys().filter(|id| !self.held.get(id).is_some_and(Held::unsent)));
         ids.into_iter()
             .filter_map(|id| {
                 let held = self.held.get(&id);
                 let new = held.and_then(|held| held.new.clone());
-                if new.as_ref().and_then(|new| new.parent).is_some_and(made_here) {
+                if new.as_ref().and_then(|new| new.parent).is_some_and(made_here) || into_moved.contains(&id) {
                     return None;
                 }
                 let edit = match held {
@@ -365,7 +369,7 @@ impl Board {
                     Some(_) => Pending::default(),
                     None => self.pending.get(&id).copied().unwrap_or_default(),
                 };
-                if sent.place.and_then(|place| place.parent).is_some_and(made_here) {
+                if sent.place.and_then(|place| place.parent).is_some_and(made_here) || past_made.contains(&id) {
                     sent.place = None;
                 }
                 if new.is_none() && edit.is_empty() && sent.is_empty() {
@@ -377,6 +381,51 @@ impl Board {
             })
             .take(models::sync::MAX_PUSH)
             .collect()
+    }
+
+    /// What waits on a move into another space not sent yet (`outgoing`):
+    /// documents made here in the space something above them is moving to
+    /// (made there after the move: the server has their parent where it
+    /// was until the move's taken), and the moves with documents made here
+    /// under them in the space they're leaving (made before the move:
+    /// they're to be made there first, then go along).
+    fn crossing(&self) -> (HashSet<Uuid>, HashSet<Uuid>) {
+        let moves: Vec<(Uuid, Uuid)> =
+            self.pending.iter().filter_map(|(id, pending)| Some((*id, pending.place?.space?))).collect();
+        let mut into_moved = HashSet::new();
+        let mut past_made = HashSet::new();
+        if moves.is_empty() {
+            return (into_moved, past_made);
+        }
+        for (id, new) in self.held.iter().filter_map(|(id, held)| Some((*id, held.new.as_ref()?))) {
+            for (moved, to) in &moves {
+                if !self.under(id, *moved) {
+                    continue;
+                }
+                if new.space == *to {
+                    into_moved.insert(id);
+                } else {
+                    past_made.insert(*moved);
+                }
+            }
+        }
+        (into_moved, past_made)
+    }
+
+    /// Whether document `id` is somewhere under `above`, as listed here.
+    fn under(&self, id: Uuid, above: Uuid) -> bool {
+        let mut at = id;
+        // Bounded, in case of a cycle.
+        for _ in 0..self.metas.len() {
+            let Some(parent) = self.metas.iter().find(|meta| meta.id == at).and_then(|meta| meta.parent) else {
+                return false;
+            };
+            if parent == above {
+                return true;
+            }
+            at = parent;
+        }
+        false
     }
 
     /// Takes in what became of a push (`outgoing`, in order).
@@ -709,12 +758,12 @@ impl DeviceDocs {
         self.with(board, |board| board.held.get(&id).map(|held| f(&held.doc))).flatten()
     }
 
-    /// Moves document `id` (with what's under it) under `parent`, just
-    /// before `before` there (or last), here at once and on the server
-    /// with the next push.
-    pub fn place(self, board: Uuid, id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) {
-        let place = models::sync::DocPlace { parent, before };
-        self.with(board, |board| board.pend(id, |pending| pending.place = Some(place)));
+    /// Moves document `id` (with what's under it) where `to` says: into
+    /// another space, if it names one, under a parent there, just before a
+    /// sibling (or last); here at once and on the server with the next
+    /// push.
+    pub fn place(self, board: Uuid, id: Uuid, to: models::sync::DocPlace) {
+        self.with(board, |board| board.pend(id, |pending| pending.place = Some(to)));
         self.changed();
     }
 

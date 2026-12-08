@@ -24,6 +24,7 @@ use models::{
     folder::{FOLDER, FolderFile, MAX_TITLE, NEW_TITLE},
     page::PageSummary,
     space::Space,
+    sync::DocPlace,
 };
 
 /// The folders in `space`, in their order.
@@ -77,7 +78,7 @@ pub(super) fn new_folder(
 /// last there (here at once, and on the server with the next push), then
 /// `on_moved`.
 fn move_doc(ctx: BoardCtx, doc: Uuid, to: Option<Uuid>, on_moved: EventHandler<()>) {
-    ctx.docs.place(ctx.id(), doc, to, None);
+    ctx.docs.place(ctx.id(), doc, DocPlace { space: None, parent: to, before: None });
     on_moved.call(());
 }
 

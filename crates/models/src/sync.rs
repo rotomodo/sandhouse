@@ -112,11 +112,15 @@ pub struct NewDoc {
     pub kind: String,
 }
 
-/// Where a document goes in its space: under `parent` (a folder, or for
-/// kinds that nest, one of its kind; `None` for the top), just before
-/// `before` there, or last.
+/// Where a document goes: into `space` (another space on the board that
+/// takes it and what's under it, which go along; `None` stays in its own),
+/// under `parent` there (a folder, or for kinds that nest, one of its kind;
+/// `None` for the top), just before `before` there, or last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocPlace {
+    /// Missing from what apps from before sent, and kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<Uuid>,
     pub parent: Option<Uuid>,
     pub before: Option<Uuid>,
 }

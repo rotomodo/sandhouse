@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use super::{
     super::{
         ctx::{Drag, DropTarget, new_page, use_board},
-        dnd::{DropArea, drop_space, next_space, start_drag, welcome_drop},
+        dnd::{DropArea, drop_page_in_space, drop_space, next_space, start_drag, takes_page, welcome_drop},
         space::{SpaceIcon, space_route},
         space_dialog::{SpaceActions, menu_id},
     },
@@ -72,7 +72,8 @@ pub(super) fn SpacesSection() -> Element {
 /// (right-clicking the row opens it too), a + for a new page in spaces made
 /// of them, and those pages as a tree. Its icon turns into the chevron that
 /// shows and hides them on hovering the row, rather than taking a column of
-/// its own.
+/// its own. A page dropped on the row of one with a tree goes last at its
+/// top (`dnd::drop_page_in_space`), from another space too.
 #[component]
 fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();
@@ -105,6 +106,15 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let lifted = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged == id);
     let other_space = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged != id);
     let lit = *ctx.target.read() == Some(DropTarget::Space { before: Some(id) });
+    // A page dragged here from its tree, or another space's.
+    let page_lands = tree
+        && match *ctx.drag.read() {
+            Some(Drag::Page(dragged)) => {
+                ctx.page_tree.read().get(dragged).is_some_and(|page| takes_page(ctx, page, id))
+            }
+            _ => false,
+        };
+    let page_over = *ctx.target.read() == Some(DropTarget::Pages { space: id });
     let draggable = ctx.can_in(id, Permission::Spaces);
     let title = space.title.clone();
 
@@ -117,7 +127,11 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     rsx! {
         li { class: "bw-space",
             div {
-                class: if lifted { "bw-tree-row bw-space-row bw-tree-row-lifted" } else { "bw-tree-row bw-space-row" },
+                class: match (lifted, page_over) {
+                    (true, _) => "bw-tree-row bw-space-row bw-tree-row-lifted",
+                    (false, true) => "bw-tree-row bw-space-row bw-tree-row-drop-inside",
+                    (false, false) => "bw-tree-row bw-space-row",
+                },
                 draggable: if draggable { "true" } else { "false" },
                 ondragstart: move |event| {
                     if draggable {
@@ -189,6 +203,21 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
                         class: "bw-drop bw-drop-half-bottom",
                         target: DropTarget::Space { before: next_space(ctx, id) },
                         ondrop: move |event: DragEvent| drop_space(ctx, &event, error),
+                    }
+                }
+                if page_lands {
+                    DropArea {
+                        class: "bw-drop bw-drop-whole",
+                        target: DropTarget::Pages { space: id },
+                        ondrop: move |event: DragEvent| {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            let dragged = *ctx.drag.peek();
+                            ctx.end_drag();
+                            if let Some(Drag::Page(dragged)) = dragged {
+                                drop_page_in_space(ctx, dragged, id);
+                            }
+                        },
                     }
                 }
             }

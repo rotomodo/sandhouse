@@ -62,6 +62,8 @@
 .bw-space-end .bw-drop-line { left: 8px; }
 .bw-drop-half-top { top: 0; height: 50%; }
 .bw-drop-half-bottom { bottom: 0; height: 50%; }
+/* A page dropped on a space's row: last at its top. */
+.bw-drop-whole { top: 0; bottom: 0; }
 .bw-public {
   flex: none;
   margin-left: auto;

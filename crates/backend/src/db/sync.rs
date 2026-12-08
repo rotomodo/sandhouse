@@ -188,7 +188,7 @@ async fn push_one(
     }
     let mut unmoved = None;
     if let Some((to, refused)) = &incoming.place
-        && !space_docs::place_in(tx, board, incoming.id, open.kind, to.parent, to.before).await?
+        && !space_docs::place_in(tx, board, incoming.id, open.kind, to.space, to.parent, to.before).await?
     {
         unmoved = Some(refused.clone());
     }

@@ -315,11 +315,13 @@ The tools:
   on the same deck), last. Not a folder. A page's is `actions::pages::duplicate`'s:
   with the pages under it, right after it. A LaTeX document's takes
   copies of its uploads.
-- `move_file`: within its space (`actions::space_docs::place`): into
-  the folder `parent_id` (or a page under a page) or to the top, just
-  before `before_id` or last; siblings of every kind share one order.
-  Never into itself or something in it; not a quiz, which stays in its
-  deck.
+- `move_file`: within its space, or with `space_id` into another that
+  holds its kind and that of everything in it, which goes along
+  (`actions::space_docs::place`, editing in both): into the folder
+  `parent_id` there (or a page under a page) or to the top, just before
+  `before_id` or last; siblings of every kind share one order. Never
+  into itself or something in it; not a quiz, which stays in its deck. A
+  wiki's home page moved out leaves it opening at its first page.
 - `trash_file`, `restore_file`: everything under it goes along (a
   folder's contents, a deck's quizzes, the pages under a page); one put
   back while its folder is still in the trash comes back at the top. A

@@ -136,27 +136,39 @@ pub async fn restore_version(actor: &Actor<'_>, board: Uuid, doc: Uuid, version:
     Ok(self::saved(actor, saved)?.1)
 }
 
-/// Moves document `doc` within its space, with what's under it: under
-/// `parent` (a folder, or another of its kind for kinds that nest: a page
-/// under a page; `None` for the top), just before `before` there, or last.
+/// Moves document `doc`, with what's under it, within its space or into
+/// `space` (another that holds their kinds: a page into another pages
+/// space or a wiki): under `parent` there (a folder, or another of its kind
+/// for kinds that nest: a page under a page; `None` for the top), just
+/// before `before` there, or last. Into another space takes editing in
+/// both, as taking it out of one and making it in the other would.
 pub async fn place(
     actor: &Actor<'_>,
     board: Uuid,
     doc: Uuid,
+    space: Option<Uuid>,
     parent: Option<Uuid>,
     before: Option<Uuid>,
 ) -> ActionResult<()> {
-    let kind = check_place(actor, board, doc).await?;
-    if db::space_docs::place(&actor.state.db, board, doc, kind, parent, before).await? {
+    let kind = check_place(actor, board, doc, space).await?;
+    if db::space_docs::place(&actor.state.db, board, doc, kind, space, parent, before).await? {
         return Ok(());
     }
     Err(invalid(cant_go_there(actor)))
 }
 
-/// Document `doc`'s kind, if the actor may move it (`place`, and a move
-/// an app pushes, `actions::sync`).
-pub(crate) async fn check_place(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<&'static dyn Kind> {
+/// Document `doc`'s kind, if the actor may move it, into `space` if given
+/// (`place`, and a move an app pushes, `actions::sync`).
+pub(crate) async fn check_place(
+    actor: &Actor<'_>,
+    board: Uuid,
+    doc: Uuid,
+    space: Option<Uuid>,
+) -> ActionResult<&'static dyn Kind> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    if let Some(space) = space {
+        actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    }
     let kind = db::space_docs::kind_of(&actor.state.db, board, doc)
         .await?
         .found(actor.say("no such document", "no such file"))?;
@@ -171,9 +183,11 @@ pub(crate) async fn check_place(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> Ac
 pub(crate) fn cant_go_there(actor: &Actor<'_>) -> String {
     actor
         .say(
-            "it can't go there: it or where it was going is gone or in the trash, or that's inside it",
-            "it can't go there: the file or parent_id is gone or in the trash, parent_id isn't a folder (or, for \
-             a page, a page) in the same space, or parent_id is the file itself or one under it",
+            "it can't go there: it or where it was going is gone or in the trash, that's inside it, or that \
+             space doesn't hold it",
+            "it can't go there: the file, space_id or parent_id is gone or in the trash, space_id doesn't hold \
+             the file's kind (or that of one in it), parent_id isn't a folder (or, for a page, a page) in that \
+             space, or parent_id is the file itself or one under it",
         )
         .into_owned()
 }

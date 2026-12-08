@@ -8,6 +8,9 @@ use backend::{
 };
 use models::{
     board::{Role, RoleRef},
+    collab::Bytes,
+    space::SpaceKind,
+    sync::{DocPlace, PushDoc, Pushed},
     user::User,
 };
 use sqlx::{PgPool, types::Uuid};
@@ -75,21 +78,78 @@ async fn pages_move_within_their_space_but_not_under_themselves(pool: PgPool) {
 
     let bearer = token(priya.id);
     let mcp = Actor::mcp(&state, &bearer);
-    actions::space_docs::place(&mcp, board, ice, Some(levels), None).await.unwrap();
+    actions::space_docs::place(&mcp, board, ice, None, Some(levels), None).await.unwrap();
     assert_eq!(db::pages::find(&pool, board, ice).await.unwrap().unwrap().parent_id, Some(levels));
 
     // Not under a page inside it.
-    let result = actions::space_docs::place(&mcp, board, levels, Some(ice), None).await;
+    let result = actions::space_docs::place(&mcp, board, levels, None, Some(ice), None).await;
     assert!(matches!(result, Err(ActionError::BadRequest(ref message)) if message.contains("parent_id")), "{result:?}");
     let app = Actor::app(&state, &signed_in(priya.clone()));
-    let result = actions::space_docs::place(&app, board, levels, Some(ice), None).await;
+    let result = actions::space_docs::place(&app, board, levels, None, Some(ice), None).await;
     assert!(matches!(result, Err(ActionError::BadRequest(ref message)) if message.contains("inside it")), "{result:?}");
 
     // Back to the top.
-    actions::space_docs::place(&app, board, ice, None, Some(levels)).await.unwrap();
+    actions::space_docs::place(&app, board, ice, None, None, Some(levels)).await.unwrap();
     assert_eq!(db::pages::find(&pool, board, ice).await.unwrap().unwrap().parent_id, None);
 
-    forbidden(actions::space_docs::place(&Actor::app(&state, &signed_in(vic)), board, ice, Some(levels), None).await);
+    forbidden(
+        actions::space_docs::place(&Actor::app(&state, &signed_in(vic)), board, ice, None, Some(levels), None).await,
+    );
+}
+
+#[sqlx::test]
+async fn pages_move_into_another_space_with_the_pages_under_them(pool: PgPool) {
+    let state = state(&pool);
+    let (board, maya, priya, vic) = board(&pool).await;
+    let app = Actor::app(&state, &signed_in(priya.clone()));
+    let notes = crate::notes(&pool, board).await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let wiki = actions::spaces::create(&owner, board, SpaceKind::Wiki, "Guide", None, false).await.unwrap();
+    let home = wiki.home_page.expect("a home page");
+    let rules = crate::new_page(&app, board, wiki.id, Some(home), "Rules", "").await.unwrap();
+    let levels = page(&pool, board, &maya, None, "Levels").await;
+    let space_and_parent = async |id| {
+        let page = db::pages::find(&pool, board, id).await.unwrap().unwrap();
+        (page.space_id, page.parent_id)
+    };
+
+    // The wiki's home page, under a page of the pages space: the page under
+    // it comes along, and the wiki opens at its first page instead.
+    actions::space_docs::place(&app, board, home, Some(notes), Some(levels), None).await.unwrap();
+    assert_eq!(space_and_parent(home).await, (notes, Some(levels)));
+    assert_eq!(space_and_parent(rules).await, (notes, Some(home)));
+    assert_eq!(db::spaces::find(&pool, board, wiki.id).await.unwrap().unwrap().0.home_page, None);
+
+    // Back to the wiki's top level, through MCP.
+    let bearer = token(priya.id);
+    actions::space_docs::place(&Actor::mcp(&state, &bearer), board, home, Some(wiki.id), None, None).await.unwrap();
+    assert_eq!(space_and_parent(home).await, (wiki.id, None));
+    assert_eq!(space_and_parent(rules).await, (wiki.id, Some(home)));
+
+    // Not under a page of another space than the one it's going to, nor
+    // into a space that doesn't hold pages.
+    let result = actions::space_docs::place(&app, board, rules, Some(wiki.id), Some(levels), None).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+    let todo = crate::todo(&pool, board).await;
+    let result = actions::space_docs::place(&app, board, home, Some(todo), None, None).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+    assert_eq!(space_and_parent(home).await, (wiki.id, None), "a move turned down changes nothing");
+
+    // Editing in both spaces: not for viewers, nor into someone else's
+    // private space.
+    forbidden(
+        actions::space_docs::place(&Actor::app(&state, &signed_in(vic)), board, home, Some(notes), None, None).await,
+    );
+    let own = db::spaces::create(&pool, board, SpaceKind::Pages, "Mine", None, maya.id, true).await.unwrap().id;
+    let result = actions::space_docs::place(&app, board, home, Some(own), None, None).await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
+
+    // As the app pushes it.
+    let to = DocPlace { space: Some(notes), parent: None, before: None };
+    let push = PushDoc { id: rules, new: None, edit: Bytes::default(), place: Some(to), trash: None };
+    let pushed = actions::sync::push(&app, board, &[push]).await.unwrap();
+    assert!(matches!(pushed[..], [Pushed::Kept { .. }]), "{pushed:?}");
+    assert_eq!(space_and_parent(rules).await, (notes, None));
 }
 
 #[sqlx::test]

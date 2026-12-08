@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE sub AS (\n               SELECT id, kind FROM space_docs WHERE id = $1\n               UNION\n               SELECT d.id, d.kind FROM space_docs d JOIN sub ON d.parent_id = sub.id\n           )\n           SELECT id AS \"id!\", kind AS \"kind!\" FROM sub",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "14f56c77ceaedd3551b4e517f0325b7731157c056a9b888f24d579445b5e34b7"
+}

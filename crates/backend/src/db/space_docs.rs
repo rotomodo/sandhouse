@@ -1157,27 +1157,31 @@ pub async fn at_version(
     Ok(Some((history[at].clone(), value, before)))
 }
 
-/// Moves document `id`, of `kind`, under `parent` (a folder in the same
-/// space, or for kinds that nest another of its kind; `None` for the top of
-/// it), just before `before` there, or last if that's `None` (or isn't
-/// there). Siblings of every kind share one order. What's under it goes
-/// along. Where a document sits is its row's, not its content's, so this is
-/// no edit. False if there's no such document, it (or its space) is in the
-/// trash, it's bound to its parent (a quiz, to its deck) or a record's, or
-/// `parent` can't take it (`space_doc::goes_under`): out of the trash in
-/// the same space, and not it itself or one under it.
+/// Moves document `id`, of `kind`, into `space` (`None`: its own), under
+/// `parent` there (a folder, or for kinds that nest another of its kind;
+/// `None` for the top of it), just before `before` there, or last if that's
+/// `None` (or isn't there). Siblings of every kind share one order. What's
+/// under it goes along, into the other space too. Where a document sits is
+/// its row's, not its content's, so this is no edit. False, and nothing
+/// changed, if there's no such document, it (or its space) is in the
+/// trash, it's bound to its parent (a quiz, to its deck) or a record's,
+/// `space` is gone, in the trash or doesn't hold the kind of it or of
+/// something under it (`Kind::spaces`), or `parent` can't take it
+/// (`space_doc::goes_under`): out of the trash in that space, and not it
+/// itself or one under it.
 pub async fn place(
     db: &PgPool,
     board: Uuid,
     id: Uuid,
     kind: &dyn Kind,
+    space: Option<Uuid>,
     parent: Option<Uuid>,
     before: Option<Uuid>,
 ) -> sqlx::Result<bool> {
     // Moves on one board take turns, so they can't interleave their
     // renumbering or, between them, make a loop.
     let mut tx = super::boards::lock_board(db, board).await?;
-    let placed = place_in(&mut tx, board, id, kind, parent, before).await?;
+    let placed = place_in(&mut tx, board, id, kind, space, parent, before).await?;
     tx.commit().await?;
     Ok(placed)
 }
@@ -1195,13 +1199,14 @@ pub(crate) async fn place_in(
     board: Uuid,
     id: Uuid,
     kind: &dyn Kind,
+    space: Option<Uuid>,
     parent: Option<Uuid>,
     before: Option<Uuid>,
 ) -> sqlx::Result<bool> {
     if kind.parent().is_some() || kind.record() {
         return Ok(false);
     }
-    let space = sqlx::query_scalar!(
+    let from = sqlx::query_scalar!(
         "SELECT d.space_id FROM space_docs d JOIN spaces s ON s.id = d.space_id
          WHERE d.board_id = $1 AND d.id = $2 AND d.kind = $3 AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
         board,
@@ -1210,8 +1215,20 @@ pub(crate) async fn place_in(
     )
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(space) = space else {
+    let Some(from) = from else {
         return Ok(false);
+    };
+    let space = space.unwrap_or(from);
+    // Into another space: it and everything under it, in the trash too (so
+    // what's restored comes back beside it), checked before anything's
+    // written, as a move turned down changes nothing.
+    let moving = if space == from {
+        None
+    } else {
+        let Some(tree) = moving_tree(tx, board, id, space).await? else {
+            return Ok(false);
+        };
+        Some(tree)
     };
     if let Some(parent) = parent {
         let parent_kind = sqlx::query_scalar!(
@@ -1247,6 +1264,14 @@ pub(crate) async fn place_in(
     .fetch_all(&mut **tx)
     .await?;
     models::order::insert_before(&mut order, id, |other| Some(*other) == before);
+    if let Some(tree) = moving {
+        sqlx::query!("UPDATE space_docs SET space_id = $2 WHERE id = ANY($1)", &tree, space).execute(&mut **tx).await?;
+        // A wiki whose home page leaves opens at its first page instead, as
+        // when its home page is in the trash (`spaces::find`).
+        sqlx::query!("UPDATE spaces SET home_page_id = NULL WHERE id = $1 AND home_page_id = ANY($2)", from, &tree)
+            .execute(&mut **tx)
+            .await?;
+    }
     sqlx::query!("UPDATE space_docs SET parent_id = $2 WHERE id = $1 AND parent_id IS DISTINCT FROM $2", id, parent)
         .execute(&mut **tx)
         .await?;
@@ -1260,4 +1285,32 @@ pub(crate) async fn place_in(
     .execute(&mut **tx)
     .await?;
     Ok(true)
+}
+
+/// Document `id` and everything under it, if they can all go in `space`:
+/// one out of the trash on `board` that holds each of their kinds
+/// (`Kind::spaces`).
+async fn moving_tree(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    id: Uuid,
+    space: Uuid,
+) -> sqlx::Result<Option<Vec<Uuid>>> {
+    let to = super::spaces::find(&mut **tx, board, space).await?;
+    let Some((to, None)) = to else {
+        return Ok(None);
+    };
+    let tree = sqlx::query!(
+        r#"WITH RECURSIVE sub AS (
+               SELECT id, kind FROM space_docs WHERE id = $1
+               UNION
+               SELECT d.id, d.kind FROM space_docs d JOIN sub ON d.parent_id = sub.id
+           )
+           SELECT id AS "id!", kind AS "kind!" FROM sub"#,
+        id,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let fits = tree.iter().all(|doc| space_doc::kind(&doc.kind).is_some_and(|kind| kind.spaces().contains(&to.kind)));
+    Ok(fits.then(|| tree.into_iter().map(|doc| doc.id).collect()))
 }

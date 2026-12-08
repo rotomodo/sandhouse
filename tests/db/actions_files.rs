@@ -126,16 +126,16 @@ async fn files_move_within_their_space(pool: PgPool) {
     let b = actions::space_docs::create(&owner, board, space, None, &PAGE, page("B")).await.unwrap();
     let c = actions::space_docs::create(&owner, board, space, Some(a), &PAGE, page("C")).await.unwrap();
 
-    forbidden(actions::space_docs::place(&viewer, board, b, Some(a), None).await);
-    actions::space_docs::place(&collaborator, board, b, Some(a), Some(c)).await.unwrap();
+    forbidden(actions::space_docs::place(&viewer, board, b, None, Some(a), None).await);
+    actions::space_docs::place(&collaborator, board, b, None, Some(a), Some(c)).await.unwrap();
     let read = db::space_docs::read(&pool, board, b).await.unwrap().unwrap();
     assert_eq!(read.parent, Some(a));
     let listed = db::space_docs::listed(&pool, board, &[space]).await.unwrap();
     let under_a: Vec<Uuid> = listed.iter().filter(|doc| doc.parent == Some(a)).map(|doc| doc.id).collect();
     assert_eq!(under_a, [b, c]);
     // Not under itself, nor one under it.
-    bad_request(actions::space_docs::place(&owner, board, a, Some(b), None).await);
-    actions::space_docs::place(&owner, board, b, None, Some(a)).await.unwrap();
+    bad_request(actions::space_docs::place(&owner, board, a, None, Some(b), None).await);
+    actions::space_docs::place(&owner, board, b, None, None, Some(a)).await.unwrap();
     assert_eq!(db::space_docs::read(&pool, board, b).await.unwrap().unwrap().parent, None);
 
     // Decks don't nest.
@@ -143,8 +143,8 @@ async fn files_move_within_their_space(pool: PgPool) {
     let deck = |title: &str| json!({ "title": title, "cards": [] });
     let one = actions::space_docs::create(&owner, board, study, None, &DECK, deck("One")).await.unwrap();
     let two = actions::space_docs::create(&owner, board, study, None, &DECK, deck("Two")).await.unwrap();
-    bad_request(actions::space_docs::place(&owner, board, two, Some(one), None).await);
-    actions::space_docs::place(&owner, board, two, None, Some(one)).await.unwrap();
+    bad_request(actions::space_docs::place(&owner, board, two, None, Some(one), None).await);
+    actions::space_docs::place(&owner, board, two, None, None, Some(one)).await.unwrap();
     let listed = db::space_docs::listed(&pool, board, &[study]).await.unwrap();
     assert_eq!(listed.iter().map(|doc| doc.id).collect::<Vec<_>>(), [two, one]);
 }
@@ -305,7 +305,7 @@ async fn a_work_items_body_isnt_a_file_of_its_own(pool: PgPool) {
     bad_request(actions::space_docs::create(&owner, board, space, None, &WORK_ITEM, body).await);
     bad_request(actions::space_docs::restore_version(&owner, board, doc, version).await);
     bad_request(actions::space_docs::duplicate(&owner, board, doc, None).await);
-    bad_request(actions::space_docs::place(&owner, board, doc, None, None).await);
+    bad_request(actions::space_docs::place(&owner, board, doc, None, None, None).await);
     bad_request(actions::space_docs::trash(&owner, board, doc).await);
     actions::work_items::trash(&owner, board, item.number).await.unwrap();
     bad_request(actions::space_docs::restore(&owner, board, doc).await);

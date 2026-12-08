@@ -227,7 +227,7 @@ async fn moves_and_the_trash_go_with_a_push(pool: PgPool) {
     .unwrap();
     let read = async |id| backend::db::space_docs::read(&pool, board, id).await.unwrap().unwrap();
     let fronts = async |id| read(id).await.value["cards"].as_array().unwrap().len();
-    let into = |parent| Some(DocPlace { parent: Some(parent), before: None });
+    let into = |parent| Some(DocPlace { space: None, parent: Some(parent), before: None });
 
     // A move with an edit beside it: both land.
     let edit = card_added(&collaborator, board, deck, "b").await;
@@ -240,8 +240,8 @@ async fn moves_and_the_trash_go_with_a_push(pool: PgPool) {
     let pushed = push_one(&collaborator, board, deck, edit, into(deck), None).await;
     assert!(matches!(pushed, Pushed::Unmoved { head, .. } if head > 0), "{pushed:?}");
     assert_eq!((read(deck).await.parent, fronts(deck).await), (Some(shelf), 3));
-    let pushed =
-        push_one(&viewer, board, deck, Bytes::default(), Some(DocPlace { parent: None, before: None }), None).await;
+    let top = Some(DocPlace { space: None, parent: None, before: None });
+    let pushed = push_one(&viewer, board, deck, Bytes::default(), top, None).await;
     assert!(matches!(pushed, Pushed::Unmoved { .. }), "{pushed:?}");
     assert_eq!(read(deck).await.parent, Some(shelf));
 

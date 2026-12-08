@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::super::{
     ctx::{Drag, DropTarget, Zone, new_page, use_board},
-    dnd::{DropArea, drop_page, start_drag},
+    dnd::{DropArea, drop_page, start_drag, takes_page},
     folders::{self, FolderMenu, FolderRename},
     page_actions::{PageActions, RenameField, menu_id},
 };
@@ -23,7 +23,8 @@ use models::{board::Permission, page::PageSummary};
 /// spaces do (`SpaceItem`). A wiki's `home` page has a house for its icon.
 /// Wiki pages open at the wiki's address (`wiki`), which is the editor for
 /// those who can edit it and the reader for everyone else; others in the
-/// editor. A folder opens and closes.
+/// editor. A folder opens and closes. Dragged, it goes before, inside or
+/// after another row, of its space's tree or another's (`dnd`).
 #[component]
 pub(super) fn PageTreeItem(
     page: PageSummary,
@@ -51,12 +52,12 @@ pub(super) fn PageTreeItem(
         // Opened from elsewhere (a link, a new subpage): show the way down
         // to it.
         let holds_open = open_page.is_some_and(|open| open != page.id && tree.is_ancestor(page.id, open));
-        // Somewhere the dragged page can go: in the same space, and not
-        // itself or a page under it; inside a folder, or a page inside a
-        // page.
+        // Somewhere the dragged page can go: in its space, or another that
+        // takes it (`takes_page`), and not itself or a page under it;
+        // inside a folder, or a page inside a page.
         let dragged = dragging.and_then(|dragged| tree.get(dragged));
         let takes = dragged.is_some_and(|dragged| {
-            dragged.id != page.id && dragged.space_id == page.space_id && !tree.is_ancestor(dragged.id, page.id)
+            dragged.id != page.id && !tree.is_ancestor(dragged.id, page.id) && takes_page(ctx, dragged, page.space_id)
         });
         let inside = page.folder || dragged.is_some_and(|dragged| !dragged.folder);
         (children, holds_open, takes, inside)
