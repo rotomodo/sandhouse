@@ -2,7 +2,9 @@
 //! marked out), pictures and files, reactions, pins, edits, and its
 //! replies' line. Hovering a message (holding it, on a touch screen) shows
 //! its bar: a smile to react with (the picker), pin, make a work item,
-//! reply, and report, or edit and delete your own. Under the message, each
+//! reply, and report, or edit and delete your own; on a touch screen, copy
+//! its text too, and holding it again while its bar shows selects its text
+//! as the system does. Under the message, each
 //! emoji says how many gave it, and clicking one adds yours or takes it
 //! back. Each change shows at once, and goes back if the
 //! server says no.
@@ -18,6 +20,7 @@ use crate::{
         Avatar, DownloadLink, EditBox, ErrorLine, IconButton, ReportButton, capitalized,
         icon::{self, Icon},
         markdown::{Mentionable, to_chat_html},
+        share::copy_text,
     },
     error_text,
     haptics::{self, Haptic},
@@ -34,6 +37,9 @@ const IMAGE_BOX: (f64, f64) = (360.0, 280.0);
 /// How long a finger rests on a message before its bar shows, in
 /// milliseconds: about iOS's own long press.
 const HOLD_MS: u32 = 450;
+
+/// How long Copy text shows its tick, in milliseconds.
+const COPIED_MS: u32 = 1_500;
 
 /// The messages one list shows (the chat's, or a thread's) and what can
 /// be done to them, each change showing at once and put back if the server
@@ -368,7 +374,9 @@ pub(super) fn MessageRow(
                 }
             },
             onpointerdown: move |evt| {
-                if evt.pointer_type() != "touch" {
+                // Its bar showing already: holding it now is the system's,
+                // to select its text (`.ch-msg-on .ch-msg-body`).
+                if evt.pointer_type() != "touch" || active {
                     return;
                 }
                 let_go();
@@ -454,6 +462,22 @@ fn MessageTools(
     let mut reporting = reporting;
     let mut editing = list.editing;
     let mut deleting = use_signal(|| false);
+    // Copied just now: the button shows a tick for a moment.
+    let mut copied = use_signal(|| false);
+    let body = message.body.clone();
+    let copy = move |_: MouseEvent| {
+        let body = body.clone();
+        spawn(async move {
+            if copy_text(&body).await {
+                haptics::play(Haptic::Light);
+                copied.set(true);
+                crate::sleep(COPIED_MS).await;
+                copied.set(false);
+            } else {
+                list.failed("Couldn't copy the message".to_owned());
+            }
+        });
+    };
     let delete = move |_: MouseEvent| {
         deleting.set(true);
         spawn(async move {
@@ -467,9 +491,20 @@ fn MessageTools(
         });
     };
 
+    let copyable = !message.deleted && !message.body.is_empty();
     rsx! {
-        if (can_act && (!message.deleted || onthread.is_some())) || mine || reportable {
+        if (can_act && (!message.deleted || onthread.is_some())) || mine || reportable || copyable {
             div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
+                // Touch screens only (channel.css): elsewhere the text is
+                // there to select.
+                if copyable {
+                    IconButton {
+                        class: "ch-tool ch-tool-copy",
+                        label: if copied() { "Copied" } else { "Copy text" },
+                        icon: if copied() { icon::CHECK } else { icon::COPY },
+                        onclick: copy,
+                    }
+                }
                 if can_act && !message.deleted {
                     IconButton {
                         class: "ch-tool",

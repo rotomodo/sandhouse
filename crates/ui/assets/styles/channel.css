@@ -193,6 +193,11 @@
 .ch-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .ch-tool:disabled { opacity: 0.5; cursor: default; }
 .ch-tool-delete:hover:not(:disabled) { color: var(--down); }
+/* Copy text is for touch screens (below); elsewhere the text selects. */
+@media (hover: hover) {
+  .ch-tool-copy { display: none; }
+  .ch-msg-tools:has(> .ch-tool-copy:only-child) { display: none; }
+}
 
 /* Reactions under a message: each emoji with its count; yours outlined. */
 .ch-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 2px; }
@@ -722,9 +727,12 @@
 
 /* No hover on touch screens: holding a message shows its bar (in place
    of the text selection and callout iOS would give it), and "Add a
-   reaction" stays in its row. */
+   reaction" stays in its row. With its bar showing, holding its text
+   again selects it as usual, to copy part of it (Copy text takes it
+   all). */
 @media (hover: none) {
   .ch-msg { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .ch-msg-on .ch-msg-body { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
   .ch-msg:hover .ch-msg-tools { opacity: 0; pointer-events: none; }
   .ch-msg.ch-msg-on .ch-msg-tools { opacity: 1; pointer-events: auto; }
   .ch-msg-on { background: var(--layer); }
