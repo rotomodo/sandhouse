@@ -359,16 +359,17 @@ fn install() {
             for (const kind of ['pointerdown', 'pointerup', 'pointercancel']) {
                 window.addEventListener(kind, held, true);
             }
-            // Faded in once placed: by script, not a CSS transition from
-            // `@starting-style`, which WebKitGTK could leave part-way, the
-            // menu see-through while open. An animation always ends on the
-            // menu's own style.
+            // Slid in once placed, without a fade: WebKitGTK (the Linux
+            // app) leaves an open popover at whatever opacity a fade had
+            // reached, a CSS transition from `@starting-style` and a script
+            // animation alike, even once the animation has finished, so the
+            // menu stayed see-through while open. Moving it is fine.
             const still = matchMedia('(prefers-reduced-motion: reduce)');
-            const fadeIn = (menu) => {
+            const slideIn = (menu) => {
                 if (still.matches || !menu.animate) return;
                 const dy = menu.dataset.placed === 'above' ? 4 : -4;
                 menu.animate(
-                    [{ opacity: 0, transform: `translateY(${dy}px)` }, { opacity: 1, transform: 'none' }],
+                    [{ transform: `translateY(${dy}px)` }, { transform: 'none' }],
                     { duration: 120, easing: 'ease' },
                 );
             };
@@ -380,7 +381,7 @@ fn install() {
                 if (event.newState === 'open') {
                     open.add(menu);
                     place(menu);
-                    if (menu.dataset.placed) fadeIn(menu);
+                    if (menu.dataset.placed) slideIn(menu);
                 } else {
                     open.delete(menu);
                     delete menu.dataset.placed;

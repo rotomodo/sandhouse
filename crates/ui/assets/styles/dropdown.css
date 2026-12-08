@@ -34,7 +34,8 @@
 /* Open but not yet placed: out of sight rather than in the browser's
    default spot, mid-window. */
 .dropdown-menu:popover-open:not([data-placed]) { visibility: hidden; }
-/* Its fade in is the placing script's (dropdown.rs). */
+/* Its slide in is the placing script's (dropdown.rs); no fade, which
+   WebKitGTK leaves part-way. */
 
 .dropdown-label {
   margin: 4px 8px;
