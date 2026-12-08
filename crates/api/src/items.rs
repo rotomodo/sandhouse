@@ -7,7 +7,8 @@
 //! then follows from the source (`backend::db::items`). Public sources
 //! have their own, for anyone.
 //!
-//! Also the public pages' diagrams, presentations and decks, for anyone.
+//! Also the public pages' diagrams, presentations and decks, and whether
+//! something is public and where (`public_item`), for anyone.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -86,6 +87,18 @@ pub async fn resolve_public_links(
     let found = db::items::find(&state.db, source).await.or_internal()?;
     let source = found.filter(|found| found.live && found.audience == Audience::Public).or_not_found("no such page")?;
     db::items::resolve(&state.db, &source, &refs, &embeds).await.or_internal()
+}
+
+/// `item`, if it's public (in a public space, out of the trash), for
+/// anyone: where its public page is, for someone who opened its address
+/// on a board they aren't on. 404 otherwise, as if it weren't there.
+#[post("/api/public/item", state: Extension<AppState>)]
+pub async fn public_item(item: ItemRef) -> Result<LinkTarget, HttpError> {
+    let found = db::items::find(&state.db, item).await.or_internal()?;
+    found
+        .filter(|found| found.live && found.audience == Audience::Public)
+        .map(|found| found.target)
+        .or_not_found("no such page")
 }
 
 /// What changing who sees `space` `to` that would hide (`HiddenLinks`):

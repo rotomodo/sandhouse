@@ -37,7 +37,9 @@
 //! pages doesn't reload them; who's in voice and who's active (the faces
 //! in the top bar, `bar.rs`) are refetched every so often, since there's
 //! no push yet. Non-members only ever get the overview, with
-//! Ask to join.
+//! Ask to join; opening anything else in it (a shared link) takes them to
+//! its public page if it has one, else to the overview's address
+//! (`SendOutsiderOn`).
 //!
 //! On phones there's no room for both: the overview shows the side panel
 //! above it, and everything else fills the screen with a way back
@@ -216,11 +218,12 @@ fn BoardLoader(id: Uuid) -> Element {
         Some(Ok((board, Some(nav)))) if board.id == id => keyed(rsx! {
             BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone(), stale }
         }),
-        // The key on the first node keys all three.
+        // The key on the first node keys all four.
         Some(Ok((board, None))) if board.id == id => keyed(rsx! {
             TopBar { key: "{board.id}" }
             main { class: "board-page", BoardView { board: board.clone() } }
             Footer {}
+            SendOutsiderOn { board: board.id }
         }),
         None | Some(Ok(_)) => rsx! {
             TopBar {}
@@ -241,6 +244,32 @@ fn BoardLoader(id: Uuid) -> Element {
             LoadError { what: "load this board", err }
         },
     }
+}
+
+/// For someone not on `board` who opened somewhere in it other than its
+/// overview, a shared link say (which shows them the overview, with Ask
+/// to join): sends them on to what they opened's public page if it has
+/// one (in a public space), else to the overview's own address.
+#[component]
+fn SendOutsiderOn(board: Uuid) -> Element {
+    let route = use_route::<Route>();
+    use_effect(use_reactive!(|route| {
+        if matches!(route, Route::BoardPage { .. }) {
+            return;
+        }
+        let item = route.item();
+        spawn(async move {
+            let public = match item {
+                Some(item) => api::items::public_item(item).await.ok().filter(|found| found.board_id == board),
+                None => None,
+            };
+            // Only a page outside the board: a kind with no public page
+            // would come back here.
+            let to = public.map(|target| crate::item_route(&target, true)).filter(|to| to.board_id().is_none());
+            navigator().replace(to.unwrap_or(Route::BoardPage { id: board }));
+        });
+    }));
+    rsx! {}
 }
 
 /// A member's view: the side panel and what's open. `stale`: shown from

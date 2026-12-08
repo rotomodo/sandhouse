@@ -69,7 +69,7 @@ pub use contact::ContactForm;
 pub use download::DownloadLink;
 pub use dropdown::{
     Dropdown, DropdownAction, DropdownField, DropdownItem, DropdownLabel, DropdownLink, DropdownNewTab,
-    DropdownSeparator, DropdownToggle, open_menu,
+    DropdownSeparator, DropdownShare, DropdownToggle, open_menu,
 };
 pub use dropped_files::{take_dropped_files, take_picked_files};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};

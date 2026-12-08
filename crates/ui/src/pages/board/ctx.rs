@@ -163,6 +163,14 @@ impl BoardCtx {
         self.board.read().id
     }
 
+    /// Whether the board has a public overview (its landing page), so a
+    /// link to something in it is worth sharing: whoever can't open it
+    /// lands there, to ask to join (`BoardLoader`), or on its public page
+    /// if it has one.
+    pub fn shareable(self) -> bool {
+        self.board.read().visibility == models::board::Visibility::Public
+    }
+
     /// Whether your role lets you do `permission` here.
     pub fn can(self, permission: Permission) -> bool {
         self.board.read().can(permission)

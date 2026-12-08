@@ -9,7 +9,11 @@
 
 use dioxus::prelude::*;
 
-use super::icon::{self, Icon};
+use super::{
+    icon::{self, Icon},
+    popover,
+    share::{Shared, share},
+};
 use crate::Route;
 
 /// Which menu the items inside a `Dropdown` close.
@@ -236,6 +240,45 @@ fn ItemFace(icon: Option<&'static [&'static str]>, label: Option<String>, childr
         }
     }
 }
+
+/// Share, for the menu of something with an address (a page, a diagram…):
+/// the platform's share sheet for `to`'s link, titled `title`, pointing at
+/// the menu (`share::share`). Where there's no share sheet the link is
+/// copied, and the item says so for a moment before the menu closes.
+#[component]
+pub fn DropdownShare(to: Route, title: String) -> Element {
+    let MenuId(menu) = use_context::<MenuId>();
+    let mut shown = use_signal(|| None::<Shared>);
+    let onclick = move |_| {
+        let (to, title, menu) = (to.clone(), title.clone(), menu.clone());
+        spawn(async move {
+            let shared = share(&to, &title, Some(&menu)).await;
+            if shared != Shared::Opened {
+                shown.set(Some(shared));
+                crate::sleep(SHOWN_MS).await;
+                shown.set(None);
+            }
+            popover::hide(&menu);
+        });
+    };
+    let (paths, label) = match shown() {
+        Some(Shared::Copied) => (icon::CHECK, "Link copied"),
+        Some(Shared::Failed) => (icon::SHARE, "Couldn't share it"),
+        _ => (icon::SHARE, "Share"),
+    };
+    rsx! {
+        // Stays open until it's shared, to say how it went.
+        button { class: "dropdown-item", r#type: "button", role: "menuitem", onclick,
+            ItemFace { icon: Some(paths), label: Some(label.to_owned()) }
+        }
+        if shown().is_some() {
+            span { class: "visually-hidden", role: "status", "{label}" }
+        }
+    }
+}
+
+/// How long `DropdownShare` says how it went, in milliseconds.
+const SHOWN_MS: u32 = 1_500;
 
 /// "Open in new tab", for the menu of something that opens as a page (a
 /// space, a page, a channel, a deck…): a new tab in the browser, or one

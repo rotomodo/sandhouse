@@ -21,8 +21,8 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, ErrorLine, Loading, Mutation, NotHere, TitleField,
-        TrashedBanner, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, DropdownShare, ErrorLine, Loading, Mutation,
+        NotHere, TitleField, TrashedBanner, ago,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
@@ -187,7 +187,8 @@ pub(super) fn doc_menu_id(place: &str, doc: Uuid) -> String {
 }
 
 /// A document's ⋯: open in a new tab (not in its own header, `place`
-/// `"head"`, where it's open already), rename, duplicate (with
+/// `"head"`, where it's open already), share (on a board with a public
+/// overview, `BoardCtx::shareable`), rename, duplicate (with
 /// `on_duplicated`, which opens the copy), `extra`, move to another folder
 /// (from a list, if `movable`), move to the trash. The same in its page's
 /// header and on its card or row. Renaming is up to where it is
@@ -225,6 +226,7 @@ pub(super) fn DocMenu(
     let can_delete = ctx.can_bin_id(space, doc) && !trashed;
     let head = place == "head";
     let has_extra = extra.is_some();
+    let shareable = ctx.shareable() && !trashed;
 
     let on_trash = move |()| {
         docs.trash(board, doc, true);
@@ -239,10 +241,13 @@ pub(super) fn DocMenu(
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
             // Trashing brings its own line.
             if !head {
-                DropdownNewTab { to: route }
-                if can_edit || has_extra {
-                    DropdownSeparator {}
-                }
+                DropdownNewTab { to: route.clone() }
+            }
+            if shareable {
+                DropdownShare { to: route, title: title.clone() }
+            }
+            if (!head || shareable) && (can_edit || has_extra) {
+                DropdownSeparator {}
             }
             if can_edit {
                 DropdownAction { icon: icon::PENCIL, label: "Rename", onclick: move |()| on_rename.call(()) }

@@ -22,7 +22,7 @@ mod voice;
 mod webmcp;
 
 use models::{
-    item::{ItemKind, LinkTarget},
+    item::{ItemKind, ItemRef, LinkTarget},
     theme::Appearance,
 };
 use pages::{
@@ -428,6 +428,34 @@ impl Route {
         )
     }
 
+    /// The board item this page shows (`models::item`), whatever's being
+    /// done to it: a page (or its history), a deck (studied, quizzed, ...),
+    /// a diagram, a presentation (or presenting it) or a LaTeX document.
+    /// Not a work item, whose address is its number, nor a sketch, which
+    /// links don't go to.
+    fn item(&self) -> Option<ItemRef> {
+        let (kind, id) = match *self {
+            Route::PageView { page, .. } | Route::History { page, .. } | Route::WikiReader { page, .. } => {
+                (ItemKind::Page, page)
+            }
+            Route::DeckPage { deck, .. }
+            | Route::DeckStudy { deck, .. }
+            | Route::DeckProgress { deck, .. }
+            | Route::DeckQuiz { deck, .. }
+            | Route::DeckQuizzes { deck, .. }
+            | Route::NewQuiz { deck, .. }
+            | Route::QuizPage { deck, .. }
+            | Route::EditQuiz { deck, .. } => (ItemKind::Deck, deck),
+            Route::DiagramPage { diagram, .. } => (ItemKind::Diagram, diagram),
+            Route::PresentationPage { presentation, .. } | Route::PresentPage { presentation, .. } => {
+                (ItemKind::Slides, presentation)
+            }
+            Route::LatexDocPage { doc, .. } => (ItemKind::Latex, doc),
+            _ => return None,
+        };
+        Some(ItemRef::new(kind, id))
+    }
+
     /// The board a page is inside, if any.
     fn board_id(&self) -> Option<Uuid> {
         match *self {
@@ -808,9 +836,39 @@ fn never_answered(message: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{UNREACHABLE, board_place, error_text};
+    use super::{Route, UNREACHABLE, board_place, error_text, item_route};
     use dioxus::fullstack::{HttpError, RequestError, http::StatusCode};
+    use models::item::{ItemKind, ItemRef, LinkTarget};
     use uuid::Uuid;
+
+    #[test]
+    fn an_items_page_names_the_item_and_its_link_comes_back_to_it() {
+        let (id, thing) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        for kind in [ItemKind::Page, ItemKind::Diagram, ItemKind::Slides, ItemKind::Deck, ItemKind::Latex] {
+            let target = LinkTarget {
+                item: ItemRef::new(kind, thing),
+                board_id: id,
+                space_id: Uuid::from_u128(3),
+                title: String::new(),
+                number: None,
+                public: true,
+                board_name: None,
+            };
+            // Where a shared link goes inside the board names it again.
+            assert_eq!(item_route(&target, false).item(), Some(target.item), "{kind:?}");
+        }
+        let deck = ItemRef::new(ItemKind::Deck, thing);
+        assert_eq!(Route::DeckStudy { id, deck: thing, mode: "all".into() }.item(), Some(deck));
+        assert_eq!(Route::QuizPage { id, deck: thing, quiz: Uuid::from_u128(4) }.item(), Some(deck));
+        let page = ItemRef::new(ItemKind::Page, thing);
+        assert_eq!(Route::WikiReader { id, page: thing }.item(), Some(page));
+        assert_eq!(Route::History { id, page: thing }.item(), Some(page));
+        // The rest of the board isn't one.
+        assert_eq!(Route::BoardPage { id }.item(), None);
+        assert_eq!(Route::WorkItemPage { id, number: 4 }.item(), None);
+        assert_eq!(Route::SketchPage { id, sketch: thing }.item(), None);
+        assert_eq!(Route::Trash { id }.item(), None);
+    }
 
     #[test]
     fn requests_that_never_got_an_answer_say_so() {

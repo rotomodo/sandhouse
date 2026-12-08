@@ -1,9 +1,10 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
-//! page inside it and a ⋯ menu (rename, change icon, duplicate, copy
-//! link, a new page inside it from a template, making it a template,
-//! making a wiki's page its home, move to the trash), shown on hovering its
-//! row, and on right-clicking it (`menu_id`). Used by the side panel's trees and
-//! by the pages list (`pages_space.rs`). Only for members who can edit;
+//! page inside it and a ⋯ menu (rename, change icon, duplicate, share on
+//! a public board, a new page inside it from a template, making it a
+//! template, making a wiki's page its home, move to the trash), shown on
+//! hovering its row, and on right-clicking it (`menu_id`). Used by the
+//! side panel's trees and by the pages list (`pages_space.rs`). Only for
+//! members who can edit;
 //! Move to trash only for editors and up. Renaming and making it a
 //! template are changes to its document on this device; duplicating,
 //! moving and trashing are the server's.
@@ -17,7 +18,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, TitleField,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, DropdownShare, TitleField,
         icon::{self, Icon},
     },
     error_text,
@@ -99,7 +100,10 @@ pub(super) fn PageActions(
                 trigger: rsx! {
                     Icon { paths: icon::DOTS, size: 16 }
                 },
-                DropdownNewTab { to: page_route }
+                DropdownNewTab { to: page_route.clone() }
+                if ctx.shareable() {
+                    DropdownShare { to: page_route, title: title.clone() }
+                }
                 DropdownSeparator {}
                 DropdownAction { onclick: move |_| on_rename.call(()), icon: icon::PENCIL, label: "Rename" }
                 DropdownAction { onclick: move |_| ctx.icon.open(IconFor::Page(icon_of.clone())), icon: icon::SMILE, label: "Change icon" }
