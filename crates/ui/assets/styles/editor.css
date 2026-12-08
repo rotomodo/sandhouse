@@ -125,17 +125,22 @@
   max-width: 100%;
   padding: 4px 0;
 }
-.le-code .cm-md-grid-scroll { min-width: 0; overflow-x: auto; margin-left: -24px; }
-.le-code .cm-md-grid { border-collapse: collapse; }
-.le-code .cm-md-grid :is(th, td).cm-md-grid-cell { position: relative; min-width: 5em; max-width: 24em; padding: 0; border: 1px solid var(--border-strong); vertical-align: top; text-align: left; }
+/* Its own height, not the grid row's: WebKit leaves a horizontal scroll
+   bar out of the row, which then cut off the table's last row. */
+.le-code .cm-md-grid-scroll { align-self: start; min-width: 0; overflow-x: auto; margin-left: -24px; }
+/* As wide as its columns, not squeezed into the editor's width: what's
+   past the editor's edge scrolls into view (.cm-md-grid-scroll). Each
+   column is as wide as its text, between 8em and 24em (wrapping there). */
+.le-code .cm-md-grid { border-collapse: collapse; width: max-content; }
+.le-code .cm-md-grid :is(th, td).cm-md-grid-cell { position: relative; min-width: 8em; padding: 0; border: 1px solid var(--border-strong); vertical-align: top; text-align: left; }
 .le-code .cm-md-grid th.cm-md-grid-cell { background: var(--layer); font-weight: 600; }
-.le-code .cm-md-grid-text { min-height: calc(1.6em + 12px); padding: 6px 10px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.le-code .cm-md-grid-text { max-width: 24em; min-height: calc(1.6em + 12px); padding: 6px 10px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .le-code .cm-md-grid th .cm-md-grid-text { padding-right: 30px; }
 /* Columns with widths (dragged, or the dashes under the header: see
    table.js): the header's cells set them, and nothing else holds them in. */
 .le-code .cm-md-grid-sized :is(th, td).cm-md-grid-cell { min-width: 0; max-width: none; }
 /* Never narrower than a word: a column dragged too narrow stops at it. */
-.le-code .cm-md-grid-sized .cm-md-grid-text { overflow-wrap: break-word; }
+.le-code .cm-md-grid-sized .cm-md-grid-text { max-width: none; overflow-wrap: break-word; }
 .le-code .cm-md-grid-resize { position: absolute; top: 0; right: -4px; bottom: 0; z-index: 2; width: 7px; cursor: col-resize; touch-action: none; }
 .le-code .cm-md-grid-resize:hover, .le-code .cm-md-grid-resizing .cm-md-grid-resize:active { background: var(--accent); opacity: 0.5; }
 .le-code .cm-md-grid-resizing, .le-code .cm-md-grid-resizing * { cursor: col-resize; user-select: none; }

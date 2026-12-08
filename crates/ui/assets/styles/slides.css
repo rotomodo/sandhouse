@@ -59,7 +59,9 @@
 .sl-slide .markdown code { font-size: 0.85em; }
 .sl-slide .markdown pre { padding: 0.6em 0.8em; font-size: 0.7em; border-radius: 0.3em; }
 .sl-slide .markdown table { font-size: 0.8em; }
-.sl-slide .markdown th, .sl-slide .markdown td { padding: 0.3em 0.6em; }
+/* A slide is a fixed frame: its tables fit it, columns as narrow as
+   need be. */
+.sl-slide .markdown th, .sl-slide .markdown td { min-width: 0; padding: 0.3em 0.6em; }
 .sl-slide .markdown img { display: block; max-width: 100%; max-height: 32cqw; object-fit: contain; border-radius: 0.3em; }
 
 /* Title and section: a big heading with a line under it. */

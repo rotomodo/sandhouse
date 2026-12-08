@@ -59,7 +59,9 @@
    narrowed. */
 .markdown img { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
 .markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
-.markdown th, .markdown td { border: 1px solid var(--border-strong); padding: 6px 10px; text-align: left; }
+/* Columns no narrower than 8em: a wide table scrolls sideways rather
+   than squeezing each column to a word or two. */
+.markdown th, .markdown td { min-width: 8em; border: 1px solid var(--border-strong); padding: 6px 10px; text-align: left; }
 .markdown th { background: var(--layer); font-weight: 600; }
 /* A `[ ]` or `[x]` cell (components::markdown). */
 .markdown .md-check { width: 16px; height: 16px; margin: 0; vertical-align: -3px; accent-color: var(--accent); }
