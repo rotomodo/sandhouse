@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.bio,\n                  (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now()) AS \"sessions!\",\n                  (SELECT count(*) FROM friendships f\n                    WHERE u.id IN (f.user_low, f.user_high) AND f.accepted_at IS NOT NULL) AS \"friends!\",\n                  (SELECT count(*) FROM posts p WHERE p.author_id = u.id) AS \"posts!\",\n                  (SELECT count(*) FROM reports r WHERE r.subject_id = u.id) AS \"reports_about!\",\n                  (SELECT count(*) FROM reports r WHERE r.reporter_id = u.id) AS \"reports_made!\"\n           FROM users u\n           WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bio",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "sessions!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "friends!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "posts!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "reports_about!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "reports_made!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "baa44d9f3b45a9a2b8d7357c334e5ca4dda34f52d15e51cb546b7a6ea5cd445a"
+}

@@ -26,7 +26,7 @@ use models::{
     theme::Appearance,
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, AdminLayout, AdminReports, AdminSources, AdminSuspended, AdminUserPage, AdminUsers, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
     DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiFrame, PublicWikiPage, Requests, SketchPage,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -144,8 +144,29 @@ enum Route {
             #[route("/messages/:id/t/:thread")]
             DirectThread { id: Uuid, thread: Uuid },
         #[end_layout]
-        #[route("/admin")]
-        Admin {},
+        // The admin pages, Django admin's way: a sidebar of sections,
+        // lists narrowed by filters in the address, a page per account
+        // (`pages::admin`). Web only; the apps stand in for them.
+        #[nest("/admin")]
+            #[layout(AdminLayout)]
+                #[route("/")]
+                Admin {},
+                #[route("/reports")]
+                AdminReports {},
+                #[route("/suspended")]
+                AdminSuspended {},
+                // Every filter is a `models::admin::UserFilter` field's
+                // slug; empty is no filter.
+                #[route("/users?:q&:source&:sign_in&:status&:joined")]
+                AdminUsers { q: String, source: String, sign_in: String, status: String, joined: String },
+                #[route("/users/:user")]
+                AdminUserPage { user: Uuid },
+                // `since` is a `models::admin::Since` slug, "all", or
+                // empty for the past 30 days.
+                #[route("/sources?:since")]
+                AdminSources { since: String },
+            #[end_layout]
+        #[end_nest]
         // Friends are in Messages now; this keeps old links working.
         #[route("/friends")]
         Friends {},

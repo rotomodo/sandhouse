@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH people AS (\n               SELECT u.id, u.email_verified, s.source\n               FROM users u\n               LEFT JOIN signup_sources s ON s.user_id = u.id\n               WHERE NOT u.is_guest AND NOT u.is_app\n                 AND ($1::int IS NULL OR u.created_at > now() - make_interval(days => $1))\n           )\n           SELECT p.source AS \"source?\",\n                  count(*) AS \"signups!\",\n                  count(*) FILTER (WHERE p.email_verified) AS \"verified!\",\n                  count(*) FILTER (WHERE EXISTS (\n                      SELECT 1 FROM user_match_profiles m\n                      WHERE m.user_id = p.id AND match_card_listed(m))) AS \"listed!\",\n                  count(*) FILTER (WHERE EXISTS (\n                      SELECT 1 FROM friendships f\n                      WHERE p.id IN (f.user_low, f.user_high) AND f.accepted_at IS NOT NULL)) AS \"has_a_friend!\",\n                  count(*) FILTER (WHERE EXISTS (\n                      SELECT 1 FROM board_members me\n                      JOIN board_members other ON other.board_id = me.board_id\n                           AND other.user_id <> me.user_id AND other.joined_at IS NOT NULL\n                      WHERE me.user_id = p.id AND me.joined_at IS NOT NULL)) AS \"on_a_team!\"\n           FROM people p\n           GROUP BY p.source\n           ORDER BY 2 DESC, 1 NULLS LAST",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "signups!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "verified!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "listed!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "has_a_friend!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "on_a_team!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fa22e9a3eeb306d61d4d2bcdc46cff4ba1ae7fa2a9cd7f18b14394c281fbba00"
+}

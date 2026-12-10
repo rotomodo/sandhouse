@@ -477,9 +477,9 @@ jobs:
             -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
             "$TARGET" "sha-${GITHUB_SHA::7}"
 
-  # Posts how the run went to the webhook in the SANDHOUSE_WEBHOOK_URL
-  # secret: a SandHouse channel's (board settings → Integrations) or
-  # Discord's. Passed, passed and deployed, or failed with the jobs that
+  # Posts how the run went to the team's alert webhook, the
+  # SANDHOUSE_ALERT_WEBHOOK secret (the server's alerts use the same name;
+  # backend::alerts). Passed, passed and deployed, or failed with the jobs that
   # failed. Runs whatever happened before it; says nothing without the
   # secret, or when the run was only cancelled (a newer push replaced it).
   # Never fails the run itself.
@@ -494,14 +494,14 @@ jobs:
       # script: a commit message is anyone's text.
       - name: Post to the webhook
         env:
-          WEBHOOK: ${{ secrets.SANDHOUSE_WEBHOOK_URL }}
+          WEBHOOK: ${{ secrets.SANDHOUSE_ALERT_WEBHOOK }}
           RESULTS: ${{ toJSON(needs) }}
           TITLE: ${{ github.event.head_commit.message || 'run by hand' }}
           BRANCH: ${{ github.ref_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$WEBHOOK" ]; then
-            echo "no SANDHOUSE_WEBHOOK_URL secret; not posting"
+            echo "no SANDHOUSE_ALERT_WEBHOOK secret; not posting"
             exit 0
           fi
           failed="$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$RESULTS")"
@@ -518,4 +518,4 @@ jobs:
           content="$status: [${GITHUB_SHA::7}]($RUN_URL) ${TITLE%%$'\n'*}"
           jq -n --arg content "$content" '{content: $content}' \
             | curl -fsS --max-time 20 -H 'Content-Type: application/json' --data @- "$WEBHOOK" \
-            || echo "::warning::posting to SANDHOUSE_WEBHOOK_URL failed"
+            || echo "::warning::posting to SANDHOUSE_ALERT_WEBHOOK failed"

@@ -58,7 +58,14 @@ still works; the sign-up just shows up under `(none)`.
 
 ## The numbers
 
-Run these against the production database. In dev, start them with
+Admins see them at **Admin → Sign-up sources** (`/admin/sources`): the
+first two below over the past 7, 30 or 90 days, the year or all time, and
+the third. Each source links to its sign-ups in **Users**, which can be
+filtered by source too, and each account's page shows its source
+(docs/guides/admin.md).
+
+To look further than the page goes, run these against the production
+database. In dev, start them with
 `docker exec ant_dev_db psql -U ant -d ant -c "..."`. They count the last
 30 days; change the interval for a different window.
 
@@ -73,8 +80,8 @@ GROUP BY 1
 ORDER BY 2 DESC;
 ```
 
-**How far each source's sign-ups got:** a match card ready (the same rule
-as Find people, `match_card_ready`), at least one friend (an accepted
+**How far each source's sign-ups got:** listed in Find people (the same
+rule as Find people, `match_card_listed`), at least one friend (an accepted
 request; the nearest thing to a mutual match until partner requests are
 their own thing), and on a team (a board with at least one other member).
 
@@ -89,7 +96,7 @@ SELECT p.source,
        count(*) AS signups,
        count(*) FILTER (WHERE EXISTS (
            SELECT 1 FROM user_match_profiles m
-           WHERE m.user_id = p.id AND match_card_ready(m))) AS match_ready,
+           WHERE m.user_id = p.id AND match_card_listed(m))) AS listed,
        count(*) FILTER (WHERE EXISTS (
            SELECT 1 FROM friendships f
            WHERE p.id IN (f.user_low, f.user_high) AND f.accepted_at IS NOT NULL)) AS has_a_friend,
@@ -122,5 +129,4 @@ ORDER BY 2 DESC;
 
 ## Not built yet
 
-- A page for these numbers (under Admin, say). For now they're queries.
 - Tags from the apps: an app sign-up has no row.

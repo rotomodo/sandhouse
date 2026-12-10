@@ -46,7 +46,7 @@ mod website;
 pub use about::About;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, MatchSettings, Preferences};
 #[cfg(not(feature = "native"))]
-pub use admin::Admin;
+pub use admin::{Admin, AdminLayout, AdminReports, AdminSources, AdminSuspended, AdminUserPage, AdminUsers};
 #[cfg(not(feature = "native"))]
 pub use blog::{Blog, BlogArticle};
 pub use board::{
@@ -84,6 +84,6 @@ pub use public_wiki::{PublicWiki, PublicWikiFrame, PublicWikiPage};
 pub use support::Support;
 pub use terms::Terms;
 #[cfg(feature = "native")]
-pub use website::{About, Admin, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
+pub use website::{About, Admin, AdminLayout, AdminReports, AdminSources, AdminSuspended, AdminUserPage, AdminUsers, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;

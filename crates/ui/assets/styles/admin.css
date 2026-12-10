@@ -1,10 +1,115 @@
-/* The admin page (/admin), web app only: never loaded in the apps
-   (`ui::STYLESHEETS`). */
+/* The admin pages (/admin/...), web app only: never loaded in the apps
+   (`ui::STYLESHEETS`). Laid out like Django's admin: a sidebar of sections
+   beside the page, a trail above each, lists with their filters down the
+   right. On narrow screens the sidebar becomes a row of tabs and the
+   filters go above the list. */
 
-.admin-page { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
-.admin-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.admin-head h1 { margin: 0; }
-.admin-report { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.admin {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 20px 20px 64px;
+}
+.admin:not(:has(.admin-nav)) { grid-template-columns: minmax(0, 1fr); }
+.admin-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* The sidebar. */
+.admin-nav {
+  position: sticky;
+  top: calc(var(--topbar-h) + 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.admin-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  color: var(--accent);
+}
+.admin-nav-heading {
+  margin: 0 0 4px 10px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--placeholder);
+}
+.admin-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.admin-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.admin-nav-item:hover { background: var(--layer-hover); color: var(--text); }
+.admin-nav-item-active, .admin-nav-item-active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+
+/* The trail and heading over each page. */
+.admin-head { display: flex; flex-direction: column; gap: 6px; }
+.admin-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--placeholder); }
+.admin-crumbs a { color: var(--text-2); }
+.admin-crumbs a:hover { color: var(--accent); }
+.admin-crumbs a:last-child { color: var(--text); }
+.admin-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.admin-head h1 { margin: 0; font-size: 1.5rem; }
+/* Links as a .segmented's choices (buttons.css styles its buttons). */
+.admin .segmented > a {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.admin .segmented > a:hover { color: var(--text); }
+.admin .segmented > a.segmented-on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
+
+/* Totals, and the overview's cards. */
+.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
+.admin-stat { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.admin-stat dt { font-size: var(--fs-xs); color: var(--text-2); }
+.admin-stat dd { margin: 4px 0 0; font-size: 1.5rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.admin-cards { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); gap: 10px; }
+.admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.admin-card h2 { margin: 0 0 4px; font-size: var(--fs-md); font-weight: 600; }
+.admin-card p { margin: 0; }
+.admin-card-link { margin-top: auto; padding-top: 8px; font-size: var(--fs-sm); }
+.admin-big { font-size: 2rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.admin-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.admin-bars li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 48px; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.admin-bar-track { display: block; height: 8px; border-radius: var(--radius-pill); background: var(--layer-hover); overflow: hidden; }
+.admin-bar-fill { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+
+/* Reports. */
+.admin-reports { display: flex; flex-direction: column; gap: 12px; }
+.admin-report { display: flex; flex-direction: column; gap: 8px; }
 .admin-report-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .admin-report-count { font-size: var(--fs-xs); font-weight: 600; color: var(--down); }
 .admin-excerpt {
@@ -18,27 +123,140 @@
   color: var(--text);
 }
 .admin-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
-.admin-suspended { margin-top: 16px; }
 
-/* Admin → Users */
-.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 0; }
-.admin-stat { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--layer); }
-.admin-stat dt { font-size: var(--fs-xs); color: var(--text-2); }
-.admin-stat dd { margin: 2px 0 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.admin-search { max-width: 360px; }
-/* Wide tables scroll inside themselves, never the page. */
-.admin-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+/* A list with its filters (Django's changelist). */
+.admin-changelist { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; align-items: start; }
+.admin-changelist-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.admin-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.admin-search { flex: 1 1 260px; max-width: 420px; }
+.admin-clear { font-size: var(--fs-sm); }
+.admin-count { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.admin-filters {
+  position: sticky;
+  top: calc(var(--topbar-h) + 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  max-height: calc(100vh - var(--topbar-h) - 40px);
+  overflow-y: auto;
+}
+.admin-filters h2 { margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: var(--fs-md); font-weight: 600; }
+.admin-filter h3 { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
+.admin-filter ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.admin-filter a {
+  display: block;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.admin-filter a:hover { background: var(--layer-hover); color: var(--text); }
+.admin-filter a.admin-filter-on { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+
+/* Tables. Wide ones scroll inside themselves, never the page. */
+.admin-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.admin-table-narrow { max-width: 360px; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.admin-table th { text-align: left; font-weight: 600; color: var(--text-2); background: var(--layer); white-space: nowrap; }
-.admin-table th, .admin-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-.admin-table tbody tr:last-child td { border-bottom: none; }
+.admin-table thead th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+  background: var(--layer);
+  white-space: nowrap;
+}
+.admin-table th, .admin-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.admin-table tbody th { text-align: left; font-weight: 500; }
+.admin-table tbody tr:last-child > * { border-bottom: none; }
+.admin-table tbody tr:nth-child(even) { background: color-mix(in oklch, var(--layer) 45%, transparent); }
+.admin-table tbody tr:hover { background: var(--layer-hover); }
 .admin-table td { color: var(--text); }
-.admin-num { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-table tfoot > tr > * { border-top: 1px solid var(--border-strong); border-bottom: none; font-weight: 600; background: var(--layer); text-align: left; }
+.admin-table .admin-num, .admin-table tfoot .admin-num { text-align: right; }
+.admin-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.admin-share { display: inline-block; min-width: 3.2em; font-size: var(--fs-xs); font-weight: 400; color: var(--placeholder); }
+.admin-cell-bar { display: inline-grid; grid-template-columns: 80px auto; align-items: center; gap: 8px; }
+.admin-more { align-self: center; }
+
+/* An account: avatar, name, email, badges. */
 .admin-who { display: flex; gap: 10px; align-items: flex-start; min-width: 220px; }
 .admin-who .avatar-img { border-radius: 50%; flex: none; }
 .admin-who-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.admin-who-name { font-weight: 500; }
 .admin-email { color: var(--text-2); overflow-wrap: anywhere; }
 .admin-badges { display: flex; gap: 4px; flex-wrap: wrap; }
 .admin-badges:empty { display: none; }
+.admin-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.admin-badge-bad { color: var(--down); background: color-mix(in oklch, var(--down) 14%, transparent); }
+.admin-badge-warn { color: var(--text-2); background: var(--layer-hover); }
+.admin-badge-ok { color: var(--ok); background: color-mix(in oklch, var(--ok) 14%, transparent); }
 .admin-bad { color: var(--down); }
-.admin-more { align-self: center; }
+
+/* A sign-up source's tag. */
+.admin-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  background: var(--layer-hover);
+  white-space: nowrap;
+}
+.admin-tag-none { font-family: inherit; color: var(--placeholder); background: none; padding-left: 0; }
+a.admin-tag:hover { color: var(--accent); background: var(--accent-soft); }
+
+/* An account's own page (Django's change form, read-only). */
+.admin-detail { display: flex; flex-direction: column; gap: 16px; }
+.admin-detail-who { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.admin-fieldset { display: flex; flex-direction: column; gap: 8px; }
+.admin-fieldset h2 {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.admin-fieldset > .form-hint { margin: 0; }
+.admin-fields { margin: 0; display: flex; flex-direction: column; }
+.admin-field { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; padding: 7px 12px; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
+.admin-field:last-child { border-bottom: none; }
+.admin-field dt { color: var(--text-2); font-weight: 500; }
+.admin-field dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.admin-pre { white-space: pre-wrap; }
+
+@media (max-width: 1080px) {
+  .admin-changelist { grid-template-columns: minmax(0, 1fr); }
+  .admin-changelist-main { order: 2; }
+  .admin-filters { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; gap: 12px 24px; }
+  .admin-filters h2 { flex-basis: 100%; }
+  .admin-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .admin { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px 12px 48px; }
+  .admin-nav { position: static; flex-direction: row; gap: 4px; padding: 0; border: none; border-bottom: 1px solid var(--border); border-radius: 0; background: none; overflow-x: auto; scrollbar-width: none; }
+  .admin-nav-brand, .admin-nav-heading { display: none; }
+  .admin-nav-group, .admin-nav ul { display: flex; flex-direction: row; gap: 4px; flex: none; }
+  .admin-nav-item { height: 36px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+  .admin-nav-item-active, .admin-nav-item-active:hover { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
+  .admin-field { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .admin-bars li { grid-template-columns: 90px minmax(0, 1fr) 40px; }
+}

@@ -1,8 +1,9 @@
 use chrono::{DateTime, Utc};
 use models::{
-    admin::{AdminUser, UserCounts},
+    admin::{AccountStatus, AdminBoard, AdminUser, AdminUserDetail, Since, SignInWay, SourceFilter, UserCounts, UserFilter},
     matching::Member,
     onboarding::Intent,
+    permission::Role,
     user::{Profile, PublicUser, User},
 };
 use sqlx::{Acquire, PgExecutor, PgPool, Postgres, types::Uuid};
@@ -298,16 +299,80 @@ pub async fn delete(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
     Ok(deleted)
 }
 
-/// Signed-up accounts for the admin page, newest first: those that joined
-/// before `before` (the last one of the page before), whose email or
-/// username contains `search`. Guests aren't listed.
+/// Signed-up accounts for the admin page's Users list, newest first: those
+/// that joined before `before` (the last one of the page before) and pass
+/// `filter`. Guests and app users aren't listed.
 pub async fn for_admin(
     db: &PgPool,
-    search: Option<&str>,
+    filter: &UserFilter,
     before: Option<DateTime<Utc>>,
     limit: i64,
 ) -> sqlx::Result<Vec<AdminUser>> {
-    let pattern = search.map(|text| format!("%{}%", super::like_escape(text)));
+    admin_rows(db, None, filter, before, limit).await
+}
+
+/// One account in full, for its admin page; `None` for no such signed-up
+/// account.
+pub async fn admin_detail(db: &PgPool, id: Uuid) -> sqlx::Result<Option<AdminUserDetail>> {
+    let Some(account) = admin_rows(db, Some(id), &UserFilter::default(), None, 1).await?.pop() else {
+        return Ok(None);
+    };
+    let more = sqlx::query!(
+        r#"SELECT u.bio,
+                  (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now()) AS "sessions!",
+                  (SELECT count(*) FROM friendships f
+                    WHERE u.id IN (f.user_low, f.user_high) AND f.accepted_at IS NOT NULL) AS "friends!",
+                  (SELECT count(*) FROM posts p WHERE p.author_id = u.id) AS "posts!",
+                  (SELECT count(*) FROM reports r WHERE r.subject_id = u.id) AS "reports_about!",
+                  (SELECT count(*) FROM reports r WHERE r.reporter_id = u.id) AS "reports_made!"
+           FROM users u
+           WHERE u.id = $1"#,
+        id,
+    )
+    .fetch_one(db)
+    .await?;
+    let boards = sqlx::query_as!(
+        AdminBoard,
+        r#"SELECT b.id, b.name, bm.role AS "role: Role",
+                  (SELECT count(*) FROM board_members o WHERE o.board_id = b.id AND o.joined_at IS NOT NULL)
+                      AS "members!",
+                  bm.joined_at, bm.last_visited_at
+           FROM board_members bm
+           JOIN boards b ON b.id = bm.board_id
+           WHERE bm.user_id = $1 AND bm.declined_at IS NULL
+           ORDER BY bm.last_visited_at DESC NULLS LAST, bm.requested_at DESC"#,
+        id,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(Some(AdminUserDetail {
+        account,
+        bio: more.bio.filter(|bio| !bio.is_empty()),
+        boards,
+        sessions: more.sessions,
+        friends: more.friends,
+        posts: more.posts,
+        reports_about: more.reports_about,
+        reports_made: more.reports_made,
+    }))
+}
+
+/// The admin rows behind `for_admin` and `admin_detail`; `only` narrows
+/// them to one account.
+async fn admin_rows(
+    db: &PgPool,
+    only: Option<Uuid>,
+    filter: &UserFilter,
+    before: Option<DateTime<Utc>>,
+    limit: i64,
+) -> sqlx::Result<Vec<AdminUser>> {
+    let pattern = filter.text.as_deref().map(|text| format!("%{}%", super::like_escape(text)));
+    let (untagged, tag) = match &filter.source {
+        None => (false, None),
+        Some(SourceFilter::Untagged) => (true, None),
+        Some(SourceFilter::Tag(tag)) => (false, Some(tag.as_str())),
+    };
+    let status = |which| filter.status == Some(which);
     let rows = sqlx::query!(
         r#"SELECT u.id, u.username, u.avatar_url, u.email, u.email_verified, u.is_superuser,
                   u.suspended_at IS NOT NULL AS "suspended!", u.created_at,
@@ -319,17 +384,40 @@ pub async fn for_admin(
                   m.school AS "school?",
                   (SELECT count(*) FROM board_members b WHERE b.user_id = u.id AND b.joined_at IS NOT NULL)
                       AS "boards!",
-                  (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_sign_in
+                  (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_sign_in,
+                  src.source AS "source?"
            FROM users u
            LEFT JOIN user_interests ui ON ui.user_id = u.id
            LEFT JOIN user_match_profiles m ON m.user_id = u.id
+           LEFT JOIN signup_sources src ON src.user_id = u.id
            WHERE NOT u.is_guest AND NOT u.is_app
-             AND ($1::timestamptz IS NULL OR u.created_at < $1)
-             AND ($2::text IS NULL OR u.email ILIKE $2 OR u.username ILIKE $2)
+             AND ($1::uuid IS NULL OR u.id = $1)
+             AND ($2::timestamptz IS NULL OR u.created_at < $2)
+             AND ($3::text IS NULL OR u.email ILIKE $3 OR u.username ILIKE $3)
+             AND (NOT $4 OR src.source IS NULL)
+             AND ($5::text IS NULL OR src.source = $5)
+             AND ($6::text IS NULL
+                  OR ($6 = 'password' AND EXISTS (SELECT 1 FROM user_passwords p WHERE p.user_id = u.id))
+                  OR EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.provider = $6))
+             AND (NOT $7 OR u.is_superuser)
+             AND (NOT $8 OR u.suspended_at IS NOT NULL)
+             AND (NOT $9 OR NOT u.email_verified)
+             -- AdminUser::verified_student
+             AND (NOT $10 OR (u.email_verified AND lower(u.email) LIKE '%.edu'))
+             AND ($11::int IS NULL OR u.created_at > now() - make_interval(days => $11))
            ORDER BY u.created_at DESC
-           LIMIT $3"#,
+           LIMIT $12"#,
+        only,
         before,
         pattern,
+        untagged,
+        tag,
+        filter.sign_in.map(SignInWay::slug),
+        status(AccountStatus::Admin),
+        status(AccountStatus::Suspended),
+        status(AccountStatus::Unverified),
+        status(AccountStatus::Student),
+        filter.joined.map(Since::days),
         limit,
     )
     .fetch_all(db)
@@ -351,6 +439,7 @@ pub async fn for_admin(
                 school: r.school.filter(|school| !school.is_empty()),
                 boards: r.boards,
                 last_sign_in: r.last_sign_in,
+                source: r.source,
             }
         })
         .collect())

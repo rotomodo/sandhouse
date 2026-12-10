@@ -1,5 +1,5 @@
-//! The admin page: reviewing reports, suspending accounts, and the list of
-//! accounts (the Users tab). Only for
+//! The admin pages: reviewing reports, suspending accounts, the list of
+//! accounts and each one's page, and where sign-ups came from. Only for
 //! accounts with `users.is_superuser`; everyone else gets a 404, as if the
 //! endpoints weren't there. Make someone an admin with SQL (see
 //! docs/guides/admin.md).
@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    admin::{AdminUser, UserCounts},
+    admin::{AdminUser, AdminUserDetail, SourceReport, UserCounts},
     safety::ReportView,
     user::PublicUser,
 };
@@ -25,7 +25,7 @@ use backend::{
 };
 #[cfg(feature = "server")]
 use models::{
-    admin::{USERS_PAGE, UserSearch},
+    admin::{Since, USERS_PAGE, UserFilter},
     safety::ReportStatus,
 };
 
@@ -95,18 +95,54 @@ pub async fn unsuspend_user(id: Uuid) -> Result<(), HttpError> {
 }
 
 /// Signed-up accounts, newest first, `USERS_PAGE` at a time: those that
-/// joined before `before` (the last of the page before), whose email or
-/// username contains `text`. `None` for non-admins.
-#[get("/api/admin/users?text&before", user: CurrentUser, state: Extension<AppState>)]
+/// joined before `before` (the last of the page before) and pass the
+/// filter, given as the Users page's address gives it (`UserFilter::parse`).
+/// `None` for non-admins.
+#[get("/api/admin/users?text&source&sign_in&status&joined&before", user: CurrentUser, state: Extension<AppState>)]
 pub async fn list_users(
-    text: Option<String>,
+    text: String,
+    source: String,
+    sign_in: String,
+    status: String,
+    joined: String,
     before: Option<DateTime<Utc>>,
 ) -> Result<Option<Vec<AdminUser>>, HttpError> {
     if !user.0.is_superuser {
         return Ok(None);
     }
-    let text = UserSearch::clean(text)?;
-    db::users::for_admin(&state.db, text.as_deref(), before, USERS_PAGE).await.or_internal().map(Some)
+    let filter = UserFilter::parse(&text, &source, &sign_in, &status, &joined)?;
+    db::users::for_admin(&state.db, &filter, before, USERS_PAGE).await.or_internal().map(Some)
+}
+
+/// One account in full; `None` for non-admins, 404 for no such account.
+#[get("/api/admin/users/{id}", user: CurrentUser, state: Extension<AppState>)]
+pub async fn user_detail(id: Uuid) -> Result<Option<AdminUserDetail>, HttpError> {
+    if !user.0.is_superuser {
+        return Ok(None);
+    }
+    db::users::admin_detail(&state.db, id).await.found_or("no such account").map(Some)
+}
+
+/// Every sign-up tag seen and how many signed up with it, most first; `None`
+/// for non-admins.
+#[get("/api/admin/sources/tags", user: CurrentUser, state: Extension<AppState>)]
+pub async fn source_tags() -> Result<Option<Vec<(String, i64)>>, HttpError> {
+    if !user.0.is_superuser {
+        return Ok(None);
+    }
+    db::signup_sources::tags(&state.db).await.or_internal().map(Some)
+}
+
+/// How far each source's sign-ups got, over `since` (a `Since` slug; empty
+/// or unknown is all time), and the teams still going by source. `None`
+/// for non-admins.
+#[get("/api/admin/sources?since", user: CurrentUser, state: Extension<AppState>)]
+pub async fn source_report(since: String) -> Result<Option<SourceReport>, HttpError> {
+    if !user.0.is_superuser {
+        return Ok(None);
+    }
+    let days = Since::from_slug(&since).map(Since::days);
+    db::signup_sources::report(&state.db, days).await.or_internal().map(Some)
 }
 
 /// Totals over every account; `None` for non-admins.

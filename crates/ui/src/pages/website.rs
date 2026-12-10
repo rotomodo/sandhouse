@@ -35,9 +35,44 @@ pub fn About() -> Element {
     rsx! { OnTheWebsite { route: Route::About {}, title: "About SandHouse" } }
 }
 
+/// Every admin page's stand-in, whichever one the address is: the pages
+/// under it are never shown.
+#[component]
+pub fn AdminLayout() -> Element {
+    rsx! { OnTheWebsite { route: use_route::<Route>(), title: "Admin" } }
+}
+
 #[component]
 pub fn Admin() -> Element {
-    rsx! { OnTheWebsite { route: Route::Admin {}, title: "Admin" } }
+    rsx! {}
+}
+
+#[component]
+pub fn AdminReports() -> Element {
+    rsx! {}
+}
+
+#[component]
+pub fn AdminSuspended() -> Element {
+    rsx! {}
+}
+
+#[component]
+pub fn AdminUsers(q: String, source: String, sign_in: String, status: String, joined: String) -> Element {
+    let _ = (q, source, sign_in, status, joined);
+    rsx! {}
+}
+
+#[component]
+pub fn AdminUserPage(user: uuid::Uuid) -> Element {
+    let _ = user;
+    rsx! {}
+}
+
+#[component]
+pub fn AdminSources(since: String) -> Element {
+    let _ = since;
+    rsx! {}
 }
 
 #[component]

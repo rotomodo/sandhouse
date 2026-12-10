@@ -2,6 +2,7 @@
 //! the UI. `api`'s server functions call into it; the app (src/main.rs)
 //! starts it with `state` and mounts `router`, and `worker` runs only its
 //! background jobs (`jobs`).
+pub mod alerts;
 pub mod actions;
 pub mod auth;
 pub mod blog;

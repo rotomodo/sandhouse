@@ -4,10 +4,11 @@ use backend::{
     actions::Actor,
     db::{self, link_sites},
 };
-use sqlx::PgPool;
+use sqlx::{PgPool, types::Uuid};
 
 use crate::{post, space_of, user, without_username};
 use models::{
+    admin::{SourceFilter, UserFilter},
     diagram::DiagramDoc,
     post::PostKind,
     slides::SlideDoc,
@@ -229,7 +230,8 @@ async fn admins_list_accounts_newest_first_without_guests(pool: PgPool) {
     db::boards::create(&pool, newer.id, "Study group").await.unwrap();
     db::guests::create(&pool).await.unwrap();
 
-    let listed = db::users::for_admin(&pool, None, None, 10).await.unwrap();
+    let all = UserFilter::default();
+    let listed = db::users::for_admin(&pool, &all, None, 10).await.unwrap();
     assert_eq!(listed.iter().take(2).map(|row| row.user.id).collect::<Vec<_>>(), [newer.id, older.id]);
     assert_eq!(listed.len() as i64, before.accounts + 2, "guests aren't listed");
     assert_eq!(listed[0].email, "newer@test.invalid");
@@ -238,19 +240,85 @@ async fn admins_list_accounts_newest_first_without_guests(pool: PgPool) {
     assert!(listed[0].last_sign_in.is_none(), "no session yet");
 
     // The next page goes on after the last one shown.
-    let next = db::users::for_admin(&pool, None, Some(listed[0].created_at), 10).await.unwrap();
+    let next = db::users::for_admin(&pool, &all, Some(listed[0].created_at), 10).await.unwrap();
     assert_eq!(next.first().map(|row| row.user.id), Some(older.id));
     assert_eq!(next.len(), listed.len() - 1);
 
     // By part of the email or username, in any case; LIKE's wildcards
     // only match themselves.
-    let found = db::users::for_admin(&pool, Some("OLD"), None, 10).await.unwrap();
+    let found = db::users::for_admin(&pool, &search("OLD"), None, 10).await.unwrap();
     assert_eq!(found.iter().map(|row| row.user.id).collect::<Vec<_>>(), [older.id]);
-    assert!(db::users::for_admin(&pool, Some("%"), None, 10).await.unwrap().is_empty());
+    assert!(db::users::for_admin(&pool, &search("%"), None, 10).await.unwrap().is_empty());
 
     let counts = db::users::counts(&pool).await.unwrap();
     assert_eq!(
         (counts.accounts, counts.verified, counts.new_this_week, counts.guests),
         (before.accounts + 2, before.verified, before.new_this_week + 2, before.guests + 1)
     );
+}
+
+fn search(text: &str) -> UserFilter {
+    UserFilter { text: Some(text.into()), ..UserFilter::default() }
+}
+
+/// The ids `filter` lets through, of `among`.
+async fn admin_ids(pool: &PgPool, filter: UserFilter, among: &[Uuid]) -> Vec<Uuid> {
+    let listed = db::users::for_admin(pool, &filter, None, 100).await.unwrap();
+    listed.into_iter().map(|row| row.user.id).filter(|id| among.contains(id)).collect()
+}
+
+#[sqlx::test]
+async fn admins_filter_accounts_by_source_sign_in_status_and_age(pool: PgPool) {
+    let tagged = db::users::find_or_create_from_identity(&pool, "google", "g-1", "tagged@test.invalid", None)
+        .await
+        .unwrap()
+        .user;
+    db::signup_sources::record(&pool, tagged.id, "tt").await.unwrap();
+    let student = user(&pool, "student").await;
+    sqlx::query("UPDATE users SET email = 'kim@uni.edu', email_verified = true WHERE id = $1")
+        .bind(student.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let old = user(&pool, "old").await;
+    sqlx::query("UPDATE users SET created_at = now() - interval '40 days', is_superuser = true WHERE id = $1")
+        .bind(old.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let among = [tagged.id, student.id, old.id];
+
+    let listed = db::users::for_admin(&pool, &UserFilter::default(), None, 100).await.unwrap();
+    let row = listed.iter().find(|row| row.user.id == tagged.id).unwrap();
+    assert_eq!(row.source.as_deref(), Some("tt"));
+
+    let by = |source, sign_in, status, joined| UserFilter::parse("", source, sign_in, status, joined).unwrap();
+    assert_eq!(admin_ids(&pool, by("tt", "", "", ""), &among).await, [tagged.id]);
+    assert_eq!(admin_ids(&pool, by(SourceFilter::UNTAGGED, "", "", ""), &among).await, [student.id, old.id]);
+    assert_eq!(admin_ids(&pool, by("", "google", "", ""), &among).await, [tagged.id]);
+    assert_eq!(admin_ids(&pool, by("", "password", "", ""), &among).await, [student.id, old.id]);
+    assert_eq!(admin_ids(&pool, by("", "", "student", ""), &among).await, [student.id]);
+    assert_eq!(admin_ids(&pool, by("", "", "admin", ""), &among).await, [old.id]);
+    assert_eq!(admin_ids(&pool, by("", "", "", "month"), &among).await, [tagged.id, student.id]);
+    // Together, every filter has to hold.
+    assert!(admin_ids(&pool, by("tt", "password", "", ""), &among).await.is_empty());
+}
+
+#[sqlx::test]
+async fn an_accounts_admin_page_has_its_boards_and_counts(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let ray = user(&pool, "ray").await;
+    let board = db::boards::create(&pool, maya.id, "Study group").await.unwrap();
+    post(&pool, maya.id, PostKind::Game, "Looking for a designer").await;
+    db::sessions::create(&pool, b"session", maya.id, 1).await.unwrap();
+
+    let detail = db::users::admin_detail(&pool, maya.id).await.unwrap().unwrap();
+    assert_eq!(detail.account.user.id, maya.id);
+    assert_eq!(detail.boards.iter().map(|b| (b.id, b.members)).collect::<Vec<_>>(), [(board, 1)]);
+    assert_eq!((detail.sessions, detail.posts, detail.friends), (1, 1, 0));
+    assert!(detail.account.last_sign_in.is_some());
+
+    assert!(db::users::admin_detail(&pool, ray.id).await.unwrap().unwrap().boards.is_empty());
+    let guest = db::guests::create(&pool).await.unwrap();
+    assert!(db::users::admin_detail(&pool, guest.id).await.unwrap().is_none(), "guests have no page");
 }

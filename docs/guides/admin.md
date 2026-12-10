@@ -8,7 +8,7 @@ Admins are accounts with `users.is_superuser`. There's no button for it, on
 purpose.
 
 **By email domain.** With `ADMIN_EMAIL_DOMAIN=rotomodo.com` in the server's
-environment (`.env.sandhouse` in production), every account whose email is at
+environment (`.env` in production), every account whose email is at
 exactly that domain becomes an admin on its next signed-in request, once the
 email is verified (by the emailed link, or by signing in with Google). Only
 someone who can open that inbox gets in; `ray@notrotomodo.com` and
@@ -27,13 +27,13 @@ docker exec ant_dev_db psql -U ant -d ant \
 
 In production, run the same `UPDATE` against the production database. They
 see **Admin** in the settings sidebar after their next page load, and the
-page is at `/admin`. Everyone else gets nothing there; the admin endpoints
+pages are under `/admin`. Everyone else gets nothing there; the admin endpoints
 answer non-admins with 404 or `None` (see `crates/api/src/admin.rs`).
 
-The page is only in the web app. The desktop and iOS apps are built
-without it (its page, styles, server functions and types; see
+The pages are only in the web app. The desktop and iOS apps are built
+without them (their pages, styles, server functions and types; see
 [the workspace](workspace.md#features)), and show "This is on the
-SandHouse website" at `/admin` instead, with a button to open it there.
+SandHouse website" at any `/admin` address instead, with a button to open it there.
 
 To take it away, set `is_superuser = false` the same way. An account whose
 verified email is still at `ADMIN_EMAIL_DOMAIN` would get it straight back on
@@ -45,9 +45,25 @@ UPDATE users SET is_superuser = false, email_verified = false
  WHERE lower(email) = lower('them@rotomodo.com');
 ```
 
-## What admins can do
+## The admin pages
 
-The page has two tabs, **Reports** and **Users**. On **Reports**:
+They're laid out like Django's admin: a sidebar of sections, a trail back
+up over each page, lists narrowed by filters down the right, and a page
+for each account. Filters and windows live in the address, so a filtered
+list can be linked to. The code is `crates/ui/src/pages/admin/`, one file
+per section, the routes are under `/admin` in `crates/ui/src/lib.rs`, the
+styles are `admin.css`.
+
+| Page | What's on it |
+|---|---|
+| **Overview** `/admin` | Totals (accounts, verified, new this week and month, guests), open reports, the past 30 days' sign-ups by source |
+| **Reports** `/admin/reports` | Open reports, oldest first, with what can be done about each (below) |
+| **Suspended** `/admin/suspended` | Suspended accounts, and lifting a suspension |
+| **Users** `/admin/users` | Every signed-up account (below) |
+| An account `/admin/users/<id>` | Everything the list has, plus its boards, sessions, friends, posts and reports |
+| **Sign-up sources** `/admin/sources` | Which `?src=` links brought people and how far they got ([sign-up sources](signup-sources.md)) |
+
+## Reports
 
 - **Dismiss** a report: nothing happens to the content. It closes every open
   report on the same thing.
@@ -56,7 +72,7 @@ The page has two tabs, **Reports** and **Users**. On **Reports**:
 - **Suspend** the account the report is about: its sessions end, it can't
   sign in (Google, password or reset), and its profile, posts, comments and
   people-suggestions disappear. Admin accounts can't be suspended.
-- **Lift a suspension** from the list at the bottom of the page.
+- **Lift a suspension** on the Suspended page, or the account's own page.
 
 Each report keeps the reported text as it was (`reports.excerpt`), so what
 was reported can still be judged after the author edits or deletes it.
@@ -64,23 +80,33 @@ A reported message is any chat's (a direct chat's, or a board channel's
 that the reporter sees); removing it empties it as its author deleting it
 would (`db::channels::remove`), so a thread under it stays.
 
-## The Users tab
+## Users
 
 Every signed-up account, newest first, 50 at a time (**Show more** goes on
-from the oldest shown), searchable by part of the email or username. Above
-it are totals: accounts, verified emails, new this week and month, and
-guests. Guests are counted but not listed. Each row has the account's
-email, badges (admin, suspended, unverified, verified student), when it
-joined, how it signs in (password and/or providers), its onboarding answer
-and Find people "I'm a…" and school, how many boards it's in, and when its
-newest session began (blank once every session is gone).
+from the oldest shown). Guests and app users aren't listed. Each row has
+the account's email, badges (admin, suspended, unverified, verified
+student), when it joined, its sign-up source, how it signs in, its
+onboarding answer and Find people "I'm a…" and school, how many boards
+it's in, and when its newest session began (blank once every session is
+gone).
 
-It's read-only. The queries are `db::users::for_admin` and `db::users::counts`,
-behind `api::admin::list_users` and `api::admin::user_counts`. To show
-another table, add a query to its `db` module, a server function in
-`crates/api/src/admin.rs` that answers non-admins with `None`, and a tab in
-`crates/ui/src/pages/admin.rs`. Anything that changes data goes through
-`backend::actions` like any other change, never a general table editor.
+Narrow it with the search (part of the email or username) and the filters:
+source (each tag seen, or no tag), sign-in (password, Google, Apple),
+status (admin, suspended, unverified, verified student) and when it
+joined. Every filter holds at once. They're `models::admin::UserFilter`,
+read from the address by the page and again by the server from the same
+strings.
+
+It's read-only. The queries are `db::users::for_admin`,
+`db::users::admin_detail` and `db::users::counts`; the sources' are in
+`db::signup_sources`. To show another table, add a query to its `db`
+module, a server function in `crates/api/src/admin.rs` that answers
+non-admins with `None`, and a page in `crates/ui/src/pages/admin/` with
+its route and an entry in `AdminNav` (and a stand-in in
+`pages/website.rs` for the apps). Anything that changes data goes through
+`backend::actions` like any other change, never a general table editor:
+that rule is why there's no Django-style admin crate here. The ones there
+are (`axum-admin`, `adminx`) edit tables directly through SeaORM.
 
 ## What blocking does
 
