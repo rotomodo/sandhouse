@@ -42,24 +42,74 @@ ignore = [
     # once a citationberg release moves to quick-xml 0.41 or later.
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
-    # The next four come in only through dioxus-desktop's webview (wry), on
-    # platforms we don't ship: the server, the wasm bundle and the iOS /
-    # macOS apps contain none of them (`cargo tree -i <crate> --target
-    # <triple>` with each build's features). wry 0.53 pins them
-    # (kuchikiki =0.8.8-speedreader, gtk 0.18), so no update within
-    # dioxus 0.7 drops them; re-check when moving to dioxus 0.8.
+    # The next two come in only through dioxus-desktop's webview (wry) on
+    # Linux: gtk 0.18, which wry pins, so no update within dioxus drops
+    # them. The server, the wasm bundle and the iOS / macOS / Windows apps
+    # contain neither (`cargo tree -i <crate> --target <triple>` with each
+    # build's features); the Linux app does.
     #
-    # fxhash unmaintained (a warning, not a bug): via kuchikiki -> selectors,
-    # Android builds only.
-    "RUSTSEC-2025-0057",
-    # rand 0.7.3 unsound with a custom logger: a build-time dependency of
-    # selectors (phf_codegen), so it runs in the compiler, never in the app,
-    # and only for Android builds.
-    "RUSTSEC-2026-0097",
-    # glib 0.18 `VariantStrIter` unsound: via gtk, the Linux desktop build's
-    # webview toolkit. We don't ship a Linux app.
+    # glib 0.18 `VariantStrIter` unsound: no crate in Cargo.lock but glib
+    # itself names `VariantStrIter` or the methods that make one, and our
+    # code doesn't either.
     "RUSTSEC-2024-0429",
     # proc-macro-error unmaintained: a compile-time macro crate for glib's
-    # macros, same Linux-only path as above.
+    # macros, so nothing of it runs in the app.
     "RUSTSEC-2024-0370",
+    # chrono unmaintained: a warning that no one looks after it, not a known
+    # bug. Our wire types, queries and UI use it (130-odd files), and
+    # sqlx, oauth2, openidconnect and dioxus-server depend on it too, so
+    # moving our code to jiff or time wouldn't take it out of Cargo.lock.
+    # Revisit once those have moved.
+    "RUSTSEC-2026-0543",
+    # zvariant, zbus_names and zvariant_derive unmaintained: merged into
+    # zbus 6. Linux app only (notifications and the keyring, over zbus 5).
+    # zbus-secret-service-keyring-store 1.0.1, the newest, is still on
+    # secret-service 5 and so zbus 5; moving notify-rust and our own zbus
+    # use to 6 first would only add a second zbus. Drop these once the
+    # keyring store is on zbus 6, and move all three together.
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+    # heapless 0.8 unsound (nine advisories, fixed only in 0.9.4): via
+    # loro-delta (the CRDT documents), which uses only `heapless::Vec` as a
+    # small array of Loro's own values. None of the maps, deques, queues,
+    # linked lists or pools the advisories are about; the one that could
+    # touch `Vec` needs an element whose `Drop` panics, and Loro's values'
+    # don't. Still there in loro 1.20, the newest; drop these once
+    # loro-delta is on heapless 0.9.4 or later.
+    #
+    # heapless 0.7 (the same nine) and atomic-polyfill unmaintained: via
+    # postcard 1.2 (the newest 1.x), which loro (serde_columnar) and Typst
+    # (icu_provider) use, so every build has them. postcard uses only
+    # heapless's `Vec` and `String`, for its fixed-size buffers, which
+    # neither calls (serde_columnar goes through postcard's own
+    # serializer and deserializer); atomic-polyfill is there only for
+    # heapless's `cas` pool, which postcard turns on by default and never
+    # uses.
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    "RUSTSEC-2023-0089",
+    # The rest come in only through Typst in the PDF service, which lays out
+    # our own pages' text with fonts bundled into it (docs/guides/pdf.md):
+    # no one else's files reach these. Each is unmaintained, not a known
+    # bug. Typst 0.15.1 is the newest; re-check when moving past it.
+    #
+    # bincode 1 and yaml-rust: syntect (code highlighting's bundled
+    # syntaxes) via two-face. bincode's authors call 1.3.3 complete.
+    "RUSTSEC-2025-0141",
+    "RUSTSEC-2024-0320",
+    # unsafe-libyaml: serde_yaml via hayagriva (bibliographies, which our
+    # PDFs never have).
+    "RUSTSEC-2024-0449",
+    # rustybuzz and ttf-parser: text shaping and font reading in Typst and
+    # krilla (typst-pdf), on the bundled fonts.
+    "RUSTSEC-2026-0206",
+    "RUSTSEC-2026-0192",
 ]

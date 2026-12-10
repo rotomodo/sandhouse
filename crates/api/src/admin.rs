@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    admin::{AdminUser, AdminUserDetail, SourceReport, UserCounts},
+    admin::{AdminUser, AdminUserDetail, SourceReport, UserCounts, UserQuery},
     safety::ReportView,
     user::PublicUser,
 };
@@ -25,7 +25,7 @@ use backend::{
 };
 #[cfg(feature = "server")]
 use models::{
-    admin::{Since, USERS_PAGE, UserFilter},
+    admin::{Since, USERS_PAGE},
     safety::ReportStatus,
 };
 
@@ -95,23 +95,15 @@ pub async fn unsuspend_user(id: Uuid) -> Result<(), HttpError> {
 }
 
 /// Signed-up accounts, newest first, `USERS_PAGE` at a time: those that
-/// joined before `before` (the last of the page before) and pass the
-/// filter, given as the Users page's address gives it (`UserFilter::parse`).
-/// `None` for non-admins.
-#[get("/api/admin/users?text&source&sign_in&status&joined&before", user: CurrentUser, state: Extension<AppState>)]
-pub async fn list_users(
-    text: String,
-    source: String,
-    sign_in: String,
-    status: String,
-    joined: String,
-    before: Option<DateTime<Utc>>,
-) -> Result<Option<Vec<AdminUser>>, HttpError> {
+/// joined before `query.before` (the last of the page before) and pass its
+/// filter. `None` for non-admins.
+#[get("/api/admin/users?:query", user: CurrentUser, state: Extension<AppState>)]
+pub async fn list_users(query: UserQuery) -> Result<Option<Vec<AdminUser>>, HttpError> {
     if !user.0.is_superuser {
         return Ok(None);
     }
-    let filter = UserFilter::parse(&text, &source, &sign_in, &status, &joined)?;
-    db::users::for_admin(&state.db, &filter, before, USERS_PAGE).await.or_internal().map(Some)
+    let filter = query.filter()?;
+    db::users::for_admin(&state.db, &filter, query.before, USERS_PAGE).await.or_internal().map(Some)
 }
 
 /// One account in full; `None` for non-admins, 404 for no such account.

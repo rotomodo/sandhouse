@@ -240,6 +240,39 @@ impl UserFilter {
     }
 }
 
+/// What the Users list asks the server for: the filter as slugs, as the
+/// page's address has them, and where the page starts. Its own type so it
+/// goes as one query string.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserQuery {
+    pub text: String,
+    pub source: String,
+    pub sign_in: String,
+    pub status: String,
+    pub joined: String,
+    /// Accounts that joined before this: the last of the page before.
+    pub before: Option<DateTime<Utc>>,
+}
+
+impl UserQuery {
+    pub fn new(filter: &UserFilter, before: Option<DateTime<Utc>>) -> Self {
+        Self {
+            text: filter.text.clone().unwrap_or_default(),
+            source: filter.source.as_ref().map(|source| source.slug().to_owned()).unwrap_or_default(),
+            sign_in: filter.sign_in.map(|way| way.slug().to_owned()).unwrap_or_default(),
+            status: filter.status.map(|status| status.slug().to_owned()).unwrap_or_default(),
+            joined: filter.joined.map(|since| since.slug().to_owned()).unwrap_or_default(),
+            before,
+        }
+    }
+
+    /// The filter it carries (`UserFilter::parse`).
+    pub fn filter(&self) -> Result<UserFilter, Invalid> {
+        UserFilter::parse(&self.text, &self.source, &self.sign_in, &self.status, &self.joined)
+    }
+}
+
 /// What admins type to find an account: part of an email or username.
 pub struct UserSearch;
 
@@ -287,6 +320,10 @@ mod tests {
 
         let untagged = UserFilter::parse("", SourceFilter::UNTAGGED, "", "", "").unwrap();
         assert_eq!(untagged.source, Some(SourceFilter::Untagged));
+
+        // And through the query the server gets.
+        assert_eq!(UserQuery::new(&filter, None).filter().unwrap(), filter);
+        assert_eq!(UserQuery::new(&untagged, None).filter().unwrap(), untagged);
     }
 
     #[test]

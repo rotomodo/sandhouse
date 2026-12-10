@@ -18,6 +18,7 @@ use crate::{
 };
 use models::admin::{
     AccountStatus, AdminBoard, AdminUser, AdminUserDetail, SignInWay, Since, SourceFilter, USERS_PAGE, UserFilter,
+    UserQuery,
 };
 
 /// The Users page's address: each filter as its slug, empty for none.
@@ -236,19 +237,11 @@ async fn list(
     list_call(filter, before).await.map_err(|err| error_text(&err))
 }
 
-/// `api::admin::list_users` with `filter` as the address has it.
 fn list_call(
     filter: UserFilter,
     before: Option<chrono::DateTime<chrono::Utc>>,
 ) -> impl Future<Output = Result<Option<Vec<AdminUser>>, HttpError>> {
-    api::admin::list_users(
-        filter.text.unwrap_or_default(),
-        filter.source.map(|source| source.slug().to_owned()).unwrap_or_default(),
-        filter.sign_in.map(|way| way.slug().to_owned()).unwrap_or_default(),
-        filter.status.map(|status| status.slug().to_owned()).unwrap_or_default(),
-        filter.joined.map(|since| since.slug().to_owned()).unwrap_or_default(),
-        before,
-    )
+    api::admin::list_users(UserQuery::new(&filter, before))
 }
 
 #[component]

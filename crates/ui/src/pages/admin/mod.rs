@@ -56,14 +56,17 @@ pub fn AdminLayout() -> Element {
 #[component]
 fn AdminNav() -> Element {
     let route = use_route::<Route>();
-    let groups: [(&str, Vec<(Route, &str, &'static [&'static str])>); 4] = [
-        ("", vec![(Route::Admin {}, "Overview", icon::HOME)]),
+    let groups = [
+        ("", vec![NavItem::new(Route::Admin {}, "Overview", icon::HOME)]),
         (
             "Moderation",
-            vec![(Route::AdminReports {}, "Reports", icon::FLAG), (Route::AdminSuspended {}, "Suspended", icon::LOCK)],
+            vec![
+                NavItem::new(Route::AdminReports {}, "Reports", icon::FLAG),
+                NavItem::new(Route::AdminSuspended {}, "Suspended", icon::LOCK),
+            ],
         ),
-        ("People", vec![(users_route(), "Users", icon::PEOPLE)]),
-        ("Growth", vec![(Route::AdminSources { since: String::new() }, "Sign-up sources", icon::LINK)]),
+        ("People", vec![NavItem::new(users_route(), "Users", icon::PEOPLE)]),
+        ("Growth", vec![NavItem::new(Route::AdminSources { since: String::new() }, "Sign-up sources", icon::LINK)]),
     ];
     // A user's own page belongs to Users.
     let current = match &route {
@@ -83,7 +86,7 @@ fn AdminNav() -> Element {
                         p { class: "admin-nav-heading", "{heading}" }
                     }
                     ul {
-                        for (to, label, paths) in items {
+                        for NavItem { to, label, icon: paths } in items {
                             li { key: "{label}",
                                 Link {
                                     // Filters are part of some routes, so match
@@ -99,6 +102,19 @@ fn AdminNav() -> Element {
                 }
             }
         }
+    }
+}
+
+/// One of the sidebar's sections.
+struct NavItem {
+    to: Route,
+    label: &'static str,
+    icon: &'static [&'static str],
+}
+
+impl NavItem {
+    fn new(to: Route, label: &'static str, icon: &'static [&'static str]) -> Self {
+        Self { to, label, icon }
     }
 }
 
