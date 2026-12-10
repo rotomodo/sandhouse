@@ -299,7 +299,8 @@ async fn admins_filter_accounts_by_source_sign_in_status_and_age(pool: PgPool) {
     assert_eq!(admin_ids(&pool, by("", "password", "", ""), &among).await, [student.id, old.id]);
     assert_eq!(admin_ids(&pool, by("", "", "student", ""), &among).await, [student.id]);
     assert_eq!(admin_ids(&pool, by("", "", "admin", ""), &among).await, [old.id]);
-    assert_eq!(admin_ids(&pool, by("", "", "", "month"), &among).await, [tagged.id, student.id]);
+    // Newest first: `student` was made after `tagged`.
+    assert_eq!(admin_ids(&pool, by("", "", "", "month"), &among).await, [student.id, tagged.id]);
     // Together, every filter has to hold.
     assert!(admin_ids(&pool, by("tt", "password", "", ""), &among).await.is_empty());
 }
