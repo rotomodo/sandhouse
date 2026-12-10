@@ -22,7 +22,7 @@ red mark; the others show as cancelled.
 ```
 lint ───────┐
 lint-web ───┤
-test ───────┼──▶ release ──▶ deploy
+test ───────┼──▶ release ──▶ deploy ──▶ notify
 audit ──────┤
 app ──┐     │
 binaries ┴▶ image
@@ -39,6 +39,7 @@ binaries ┴▶ image
 | `image` | Packages both with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it as `candidate-<commit>` | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF; the LaTeX service doesn't run, or the image can't fill its TeX volume |
 | `release` | Once all of the above pass: tags the candidate `latest` and `sha-<short commit>` (copying its manifest, so seconds) | |
 | `deploy` | Main only, once the repository has the `DEPLOY_HOST` variable: SSHes to the droplet and deploys that `sha-` tag ([below](#deploying-from-ci)) | The deploy stops on a copy that doesn't come up healthy (the other keeps serving the old image) |
+| `notify` | Always, last, once the repository has the `SANDHOUSE_WEBHOOK_URL` secret (a channel's webhook from board settings → Integrations, or Discord's): posts passed, passed and deployed, or failed with the failed jobs' names. A run that was only cancelled (by a newer push) posts nothing | Never: a post that fails is a warning |
 
 The `test` job runs the unit and database tests from one build,
 `cargo test --workspace --features db-tests` (the packages and features
@@ -295,6 +296,7 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `OPENAI_APPS_CHALLENGE` | No | The token ChatGPT's plugin directory gives to check the domain; served at `/.well-known/openai-apps-challenge`. See [MCP](mcp.md#assistants-and-the-plugin) |
 | `SIGNUP_ALERT_TO` | No | Comma-separated addresses emailed about each new account (password, Google or Apple; not guests), e.g. `alfred@rotomodo.com,ray@rotomodo.com`. Needs `SMTP_HOST`; see `auth::signup_alerts` |
+| `SIGNUP_ALERT_WEBHOOK` | No | A webhook address posted to about each new account, with how they signed up and their `?src=` tag: a channel's (board settings → Integrations) or Discord's. A secret; see `auth::signup_alerts` |
 | `ADMIN_EMAIL_DOMAIN` | No | Verified accounts at this domain become admins; see [admin.md](admin.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | For Sign in with Apple and pushes to the iOS app | The team, and the one `.p8` key with Sign in with Apple and APNs on it (one line, `\n` for its breaks, or only its base64). The worker needs them too: it runs the push job. See [notifications.md](notifications.md). Off without them |

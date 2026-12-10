@@ -27,7 +27,7 @@ use crate::{
     },
     db,
     error::ApiError,
-    oauth,
+    oauth, signup_source,
     state::AppState,
 };
 use models::{
@@ -220,7 +220,8 @@ async fn google_callback(
     let db::users::Identified { user, created } =
         db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
     if created {
-        signup_alerts::send(&state, &user, signup_alerts::Method::Google);
+        let source = signup_source::tag(&session_jar);
+        signup_alerts::send(&state, &user, signup_alerts::Method::Google, source.as_deref());
     }
     // A desktop app's: the browser stays signed out, and the app gets a code.
     if let Some(app) = &flow.app {
@@ -291,7 +292,7 @@ pub(super) async fn finish_sign_in(
     event: &str,
 ) -> Result<(CookieJar, Redirect), ApiError> {
     adopt_guest(state, &jar, user).await;
-    let jar = crate::signup_source::note(state, jar, user).await;
+    let jar = signup_source::note(state, jar, user).await;
     let (token, token_hash) = session::new_token();
     db::sessions::create(&state.db, &token_hash, user.id, session::SESSION_DAYS).await?;
     let jar = jar.add(session::session_cookie(token, state.secure_cookies));
@@ -443,7 +444,8 @@ async fn register(
     if let Err(err) = verification::send_link(&state, &user).await {
         tracing::error!(user_id = %user.id, "storing a verification link failed: {err}");
     }
-    signup_alerts::send(&state, &user, signup_alerts::Method::Password);
+    let source = signup_source::tag(&jar);
+    signup_alerts::send(&state, &user, signup_alerts::Method::Password, source.as_deref());
 
     // Signed up to connect an app: back to that, and onboarding next time.
     finish_sign_in(&state, jar, &user, "signed up with a password").await

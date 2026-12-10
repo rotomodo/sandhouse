@@ -54,12 +54,17 @@ pub async fn remember(State(secure): State<bool>, jar: CookieJar, request: Reque
     (jar.add(cookie), response).into_response()
 }
 
+/// The browser's tag, if it carries a good one.
+pub fn tag(jar: &CookieJar) -> Option<String> {
+    jar.get(SOURCE_COOKIE).and_then(|cookie| parse(cookie.value()))
+}
+
 /// On signing in: notes the browser's tag for `user` if the account was
 /// just made (`db::signup_sources::record`), and clears it either way,
 /// since a browser with an account has no more use for it. A failure is
 /// logged and sign-in goes on.
 pub async fn note(state: &AppState, jar: CookieJar, user: &User) -> CookieJar {
-    let Some(tag) = jar.get(SOURCE_COOKIE).and_then(|cookie| parse(cookie.value())) else {
+    let Some(tag) = tag(&jar) else {
         return jar;
     };
     if let Err(err) = db::signup_sources::record(&state.db, user.id, &tag).await {

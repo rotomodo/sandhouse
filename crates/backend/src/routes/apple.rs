@@ -35,6 +35,7 @@ use crate::{
     },
     db,
     error::ApiError,
+    signup_source,
     state::AppState,
 };
 use models::auth::AuthError;
@@ -74,7 +75,17 @@ pub(super) async fn native(
 ) -> Result<(CookieJar, Redirect), ApiError> {
     let apple = apple(&state)?;
     let client = apple.app_client();
-    let user = match sign_in(&state, apple, client, &form.identity_token, &form.nonce, &form.authorization_code).await?
+    let source = signup_source::tag(&jar);
+    let user = match sign_in(
+        &state,
+        apple,
+        client,
+        &form.identity_token,
+        &form.nonce,
+        &form.authorization_code,
+        source.as_deref(),
+    )
+    .await?
     {
         Ok(user) => user,
         Err(err) => return Ok((jar, back_to_signin(err))),
@@ -148,7 +159,8 @@ pub(super) async fn callback(
     let (Some(client), Some(token), Some(code)) = (apple.web_client(), &form.id_token, &form.code) else {
         return Ok(back(&[("error", AuthError::Apple.slug())]));
     };
-    match sign_in(&state, apple, client, token, &flow.nonce, code).await? {
+    // Apple's post brings no cookie of ours, so no tag either.
+    match sign_in(&state, apple, client, token, &flow.nonce, code, None).await? {
         Ok(user) => Ok(back(&[("code", &app_sign_in::seal(&state.cookie_key, user.id, &flow.app.challenge, now))])),
         Err(err) => Ok(back(&[("error", err.slug())])),
     }
@@ -166,7 +178,8 @@ pub(super) async fn app_finish(
 
 /// Who `token` (issued to `client`, with `nonce`) signs in, linked or made
 /// as Google's are, or why not; its `code` is traded for the refresh token
-/// on the way.
+/// on the way. `source` is the browser's `?src=` tag, for a new account's
+/// alert.
 async fn sign_in(
     state: &AppState,
     apple: &Apple,
@@ -174,6 +187,7 @@ async fn sign_in(
     token: &str,
     nonce: &str,
     code: &str,
+    source: Option<&str>,
 ) -> Result<Result<models::user::User, AuthError>, ApiError> {
     let identity = match apple.verify(token, nonce, client).await {
         Ok(identity) => identity,
@@ -191,7 +205,7 @@ async fn sign_in(
     let db::users::Identified { user, created } =
         db::users::find_or_create_from_identity(&state.db, PROVIDER, &identity.subject, &email, None).await?;
     if created {
-        signup_alerts::send(state, &user, signup_alerts::Method::Apple);
+        signup_alerts::send(state, &user, signup_alerts::Method::Apple, source);
     }
     if user.suspended_at.is_some() {
         return Ok(Err(AuthError::Suspended));

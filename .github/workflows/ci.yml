@@ -18,11 +18,11 @@ name: CI
 # passed (`release`), then deployed to the droplet (`deploy`). A check that
 # fails cancels the whole run, as nothing will be deployed: the app and image
 # builds would otherwise carry on for another ~15 minutes. See
-# docs/guides/ci-and-deploy.md.
+# docs/guides/ci-and-deploy.md. Last, `notify` posts how it went to a chat.
 #
 #   lint ───────┐
 #   lint-web ───┤
-#   test ───────┼──▶ release ──▶ deploy
+#   test ───────┼──▶ release ──▶ deploy ──▶ notify
 #   audit ──────┤
 #   app ──┐     │
 #   binaries ┴▶ image
@@ -476,3 +476,46 @@ jobs:
           ssh -i ~/.ssh/deploy -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
             "$TARGET" "sha-${GITHUB_SHA::7}"
+
+  # Posts how the run went to the webhook in the SANDHOUSE_WEBHOOK_URL
+  # secret: a SandHouse channel's (board settings → Integrations) or
+  # Discord's. Passed, passed and deployed, or failed with the jobs that
+  # failed. Runs whatever happened before it; says nothing without the
+  # secret, or when the run was only cancelled (a newer push replaced it).
+  # Never fails the run itself.
+  notify:
+    name: Post the result
+    needs: [lint, lint-web, test, audit, app, binaries, image, release, deploy]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      # Everything from the event goes through env, never pasted into the
+      # script: a commit message is anyone's text.
+      - name: Post to the webhook
+        env:
+          WEBHOOK: ${{ secrets.SANDHOUSE_WEBHOOK_URL }}
+          RESULTS: ${{ toJSON(needs) }}
+          TITLE: ${{ github.event.head_commit.message || 'run by hand' }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "no SANDHOUSE_WEBHOOK_URL secret; not posting"
+            exit 0
+          fi
+          failed="$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$RESULTS")"
+          if [ -n "$failed" ]; then
+            status="❌ CI failed on \`$BRANCH\` ($failed)"
+          elif jq -e 'any(.[]; .result == "cancelled")' <<<"$RESULTS" >/dev/null; then
+            echo "cancelled, not failed; not posting"
+            exit 0
+          elif [ "$(jq -r '.deploy.result' <<<"$RESULTS")" = success ]; then
+            status="✅ CI passed on \`$BRANCH\` and deployed"
+          else
+            status="✅ CI passed on \`$BRANCH\`"
+          fi
+          content="$status: [${GITHUB_SHA::7}]($RUN_URL) ${TITLE%%$'\n'*}"
+          jq -n --arg content "$content" '{content: $content}' \
+            | curl -fsS --max-time 20 -H 'Content-Type: application/json' --data @- "$WEBHOOK" \
+            || echo "::warning::posting to SANDHOUSE_WEBHOOK_URL failed"

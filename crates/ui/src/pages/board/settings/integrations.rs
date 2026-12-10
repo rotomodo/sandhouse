@@ -64,7 +64,7 @@ pub(super) fn Integrations() -> Element {
         section { class: "card settings-section",
             h2 { "Webhooks" }
             p { class: "settings-hint",
-                "Let other apps post in a channel: alerts, deploys, anything that can send to a Discord or Slack webhook."
+                "Let other apps post in a channel: alerts, deploys, etc."
             }
             {list}
         }
