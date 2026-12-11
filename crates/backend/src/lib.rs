@@ -20,6 +20,7 @@ pub mod files;
 pub mod gateway;
 pub mod history;
 pub mod images;
+pub mod inbox_emails;
 pub mod invites;
 pub mod jobs;
 pub mod latex;

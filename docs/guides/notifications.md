@@ -4,7 +4,8 @@ What the apps tell people who aren't looking: new direct messages, inbox
 notices (someone joined, asked to join or invited you; a new work item; a
 meeting scheduled or about to start), friend requests, and messages in
 boards' text channels and chats. iOS gets them as pushes, the desktop apps
-as system notifications. The website doesn't.
+as system notifications. The website doesn't. Inbox notices left unopened
+for a day are also emailed ([Email](#email-unopened-notices)).
 
 ## How much of a board's chat
 
@@ -160,3 +161,34 @@ Per platform:
 
 Closed, the desktop apps hear nothing; the Mac could get APNs pushes too
 (its Developer ID profile grants `aps-environment`), but doesn't yet.
+
+## The inbox's dot
+
+Opening the inbox marks its notices read and notes when
+(`inbox_reads`, `db::inbox::mark_read`). The dot (and the app icon's
+badge) counts unread notices, and busy channels and unread mentions only
+with something newer than that, so it goes when the inbox opens and comes
+back with the next message. The rows themselves stay highlighted until
+the channel or thread is opened.
+
+## Email: unopened notices
+
+`backend::inbox_emails`, one of the [background jobs](background-jobs.md),
+every 10 minutes: anyone with an inbox notice (`notifications`, not
+channel messages or mentions) unread for a day and not emailed about yet
+(`emailed_at`) gets one email listing them all, linked to their pages.
+
+- At most one a day each; nothing about notices over a week old; only
+  accounts with a confirmed email (`db::inbox_emails::due`).
+- Claiming marks the notices and the send in one transaction, so a job
+  handover can't send twice; one that fails to send isn't retried.
+- **Unsubscribing**: the email links to `/unsubscribe?token=…`
+  (`ui::pages::unsubscribe`), a page with a button (mail scanners open
+  links, so opening it does nothing), which posts to
+  `/api/email/unsubscribe` (`backend::routes::email`). The email's
+  `List-Unsubscribe` and `List-Unsubscribe-Post` headers point mail apps'
+  own button at the same address (RFC 8058, one click). The token is the
+  person's `inbox_emails.token`; no sign-in needed. Preferences → Email
+  turns them off and on again.
+- Needs `SMTP_*` and `PUBLIC_URL` wherever the jobs run (prod: the
+  worker); without email set up the job doesn't start.

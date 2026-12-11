@@ -7,7 +7,8 @@
 //! icons, and the MCP endpoint (`backend::mcp`) and OAuth for its clients (`backend::oauth`), the logo mail apps show next to our
 //! emails (`/bimi.svg`), pages exported to PDF (`pdf`), and LaTeX
 //! documents' compiled PDFs and files (`latex`), and webhooks' addresses,
-//! which other apps post chat messages to (`webhooks`).
+//! which other apps post chat messages to (`webhooks`), and unsubscribing
+//! from emails (`email`).
 //!
 //! `/`, `robots.txt` and the sitemap are the app's (src/site), since they
 //! need the UI's router to know its addresses.
@@ -23,6 +24,7 @@ use crate::{actions::ActionError, error::ApiError, files, state::AppState};
 pub mod account;
 pub mod apple;
 pub mod auth;
+pub mod email;
 pub mod health;
 pub mod invites;
 pub mod isalive;
@@ -39,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/bimi.svg", get(bimi_logo))
         .nest("/api/auth", auth::router())
         .merge(account::router())
+        .merge(email::router())
         .merge(invites::router())
         .merge(uploads::router())
         .merge(link_icons::router())

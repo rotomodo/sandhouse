@@ -66,8 +66,8 @@ impl Panels {
         });
     }
 
-    /// The inbox has been read: its dot goes, unless a channel's still
-    /// busy, which the fresh counts say.
+    /// The inbox has been opened: its dot goes, until something new
+    /// comes (the fresh counts say).
     pub fn inbox_read(self) {
         let mut counts = self.counts;
         if let Some(counts) = counts.write().as_mut() {

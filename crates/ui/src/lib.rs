@@ -28,7 +28,7 @@ use models::{
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, AdminLayout, AdminReports, AdminSources, AdminSuspended, AdminUserPage, AdminUsers, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
     DocsArticle, Download, FeaturePage, Features, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, InvitePage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiFrame, PublicWikiPage, Requests, SketchPage,
-    QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
+    QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, Unsubscribe, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -331,6 +331,9 @@ enum Route {
         ForgotPassword { sent: String },
         #[route("/reset?:token&:error")]
         ResetPassword { token: String, error: String },
+        // The link in the emails about unopened notices.
+        #[route("/unsubscribe?:token&:done&:error")]
+        Unsubscribe { token: String, done: String, error: String },
         // Where an app connecting over OAuth asks to work in your boards
         // (`backend::oauth`).
         #[route("/oauth/consent/:id")]
@@ -742,6 +745,9 @@ fn Session() -> Element {
         // The page fits above the keyboard (`native::keyboard`).
         #[cfg(target_os = "ios")]
         native::keyboard::use_fit_above_keyboard();
+        // A dead page ends the app, not a black screen (`native::page_process`).
+        #[cfg(target_os = "ios")]
+        native::page_process::use_exit_when_page_dies();
         let epoch = native::use_session_epoch_provider();
         let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
         rsx! {

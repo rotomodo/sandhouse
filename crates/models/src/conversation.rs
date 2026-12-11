@@ -79,8 +79,8 @@ pub struct InboxCounts {
     pub requests: i64,
     /// Friend requests waiting for an answer.
     pub friend_requests: i64,
-    /// For the inbox's dot: unread notices and busy channels
-    /// (`inbox::InboxFeed::waiting`).
+    /// For the inbox's dot: unread notices, and busy channels and
+    /// mentions with something new since the inbox was last opened.
     pub inbox: i64,
 }
 

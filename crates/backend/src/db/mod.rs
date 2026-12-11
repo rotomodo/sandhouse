@@ -28,6 +28,7 @@ pub mod guests;
 pub mod history;
 pub mod identities;
 pub mod inbox;
+pub mod inbox_emails;
 pub mod interests;
 pub mod item_comments;
 pub mod items;

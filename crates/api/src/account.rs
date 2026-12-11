@@ -57,6 +57,18 @@ pub async fn set_appearance(appearance: Appearance) -> Result<(), HttpError> {
     db::account::set_appearance(&state.db, user.0.id, appearance).await.or_internal()
 }
 
+/// Whether you get emails about inbox notifications left unopened for a
+/// day (`backend::inbox_emails`).
+#[get("/api/account/inbox-emails", user: CurrentUser, state: Extension<AppState>)]
+pub async fn inbox_emails() -> Result<bool, HttpError> {
+    db::inbox_emails::enabled(&state.db, user.0.id).await.or_internal()
+}
+
+#[post("/api/account/inbox-emails", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_inbox_emails(enabled: bool) -> Result<(), HttpError> {
+    db::inbox_emails::set_enabled(&state.db, user.0.id, enabled).await.or_internal()
+}
+
 /// How the user last laid out work items (list or kanban).
 #[get("/api/account/work-items-layout", user: CurrentUser, state: Extension<AppState>)]
 pub async fn work_items_layout() -> Result<WorkItemsLayout, HttpError> {

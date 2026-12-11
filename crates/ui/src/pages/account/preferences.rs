@@ -1,9 +1,16 @@
-//! The Preferences section: how the site looks for you, and in the apps
-//! which boards are kept on this device (`DeviceSection`).
+//! The Preferences section: how the site looks for you, the emails you
+//! get (`EmailSection`), and in the apps which boards are kept on this
+//! device (`DeviceSection`).
 
 use dioxus::prelude::*;
 
-use crate::{error_text, latest::use_latest, use_appearance};
+use crate::{
+    cache::loaded,
+    components::{ErrorLine, use_mutation},
+    error_text,
+    latest::use_latest,
+    use_appearance,
+};
 use models::theme::{Appearance, ColorScheme, TextSize, Theme};
 
 #[component]
@@ -14,6 +21,7 @@ pub fn Preferences() -> Element {
             p { "How SandHouse looks for you on every device." }
         }
         AppearanceSection {}
+        EmailSection {}
         DeviceSection {}
     }
 }
@@ -69,6 +77,38 @@ fn DeviceSection() -> Element {
 #[component]
 fn DeviceSection() -> Element {
     rsx! {}
+}
+
+/// Emails about inbox notifications left unopened for a day; the
+/// unsubscribe link in them turns this off too.
+#[component]
+fn EmailSection() -> Element {
+    let fetched = use_resource(|| async { api::account::inbox_emails().await.map_err(|err| error_text(&err)) });
+    let mut on = use_signal(|| None::<bool>);
+    let saving = use_mutation();
+    let fetched_on = match loaded(fetched, "load your email settings") {
+        Ok(enabled) => enabled,
+        Err(shown) => return shown,
+    };
+    let checked = on().unwrap_or(fetched_on);
+    rsx! {
+        section { class: "card", "aria-labelledby": "email-heading",
+            h2 { id: "email-heading", "Email" }
+            label { class: "match-check",
+                input {
+                    r#type: "checkbox",
+                    checked,
+                    disabled: saving.busy(),
+                    onchange: move |evt| {
+                        let next = evt.checked();
+                        saving.run_as("save that", api::account::set_inbox_emails(next), move |()| on.set(Some(next)));
+                    },
+                }
+                span { "Email me about notifications I haven't opened in a day" }
+            }
+            ErrorLine { error: saving.error() }
+        }
+    }
 }
 
 #[component]

@@ -6,7 +6,10 @@ use std::{env, sync::Arc};
 
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::{Mailbox, MultiPart},
+    message::{
+        Mailbox, MessageBuilder, MultiPart,
+        header::{HeaderName, HeaderValue},
+    },
     transport::smtp::authentication::Credentials,
 };
 use models::web::html_escape;
@@ -83,6 +86,34 @@ impl Mailer {
         self.send_message(self.message(to, Some(reply_to), subject, body));
     }
 
+    /// Sends an email people signed up to and can leave (the inbox
+    /// emails), waiting for the SMTP server to take it, so a job sending
+    /// many goes one at a time. `unsubscribe` is the address that turns
+    /// them off when posted to: in `List-Unsubscribe`, with
+    /// `List-Unsubscribe-Post` so mail apps' own button does it in one
+    /// click (RFC 8058, which Gmail and Yahoo want of bulk senders).
+    pub async fn send_unsubscribable(
+        &self,
+        to: &str,
+        subject: &str,
+        body: String,
+        unsubscribe: &str,
+    ) -> anyhow::Result<()> {
+        let message = self
+            .builder(to, None)?
+            .raw_header(HeaderValue::new(
+                HeaderName::new_from_ascii_str("List-Unsubscribe"),
+                format!("<{unsubscribe}>"),
+            ))
+            .raw_header(HeaderValue::new(
+                HeaderName::new_from_ascii_str("List-Unsubscribe-Post"),
+                "List-Unsubscribe=One-Click".to_owned(),
+            ));
+        let message = Self::finish(message, subject, body)?;
+        self.transport.send(message).await?;
+        Ok(())
+    }
+
     fn send_message(self: &Arc<Self>, message: anyhow::Result<Message>) {
         let message = match message {
             Ok(message) => message,
@@ -101,10 +132,19 @@ impl Mailer {
     }
 
     fn message(&self, to: &str, reply_to: Option<&str>, subject: &str, body: String) -> anyhow::Result<Message> {
+        Self::finish(self.builder(to, reply_to)?, subject, body)
+    }
+
+    fn builder(&self, to: &str, reply_to: Option<&str>) -> anyhow::Result<MessageBuilder> {
         let mut builder = Message::builder().from(self.from.clone()).to(to.parse()?);
         if let Some(reply_to) = reply_to {
             builder = builder.reply_to(reply_to.parse()?);
         }
+        Ok(builder)
+    }
+
+    /// The subject and both halves of the body, plain and HTML.
+    fn finish(builder: MessageBuilder, subject: &str, body: String) -> anyhow::Result<Message> {
         let html = html(&body);
         Ok(builder.subject(subject).multipart(MultiPart::alternative_plain_html(body, html))?)
     }

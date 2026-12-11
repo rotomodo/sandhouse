@@ -36,6 +36,7 @@ mod guests;
 mod history;
 mod identities;
 mod inbox;
+mod inbox_emails;
 mod interests;
 mod invite_links;
 mod items;

@@ -38,6 +38,7 @@ mod public_wiki;
 mod signin;
 mod support;
 mod terms;
+mod unsubscribe;
 mod welcome;
 #[cfg(feature = "native")]
 mod website;
@@ -83,6 +84,7 @@ pub use public_items::{PublicDeckPage, PublicDiagramPage, PublicSlidesPage};
 pub use public_wiki::{PublicWiki, PublicWikiFrame, PublicWikiPage};
 pub use support::Support;
 pub use terms::Terms;
+pub use unsubscribe::Unsubscribe;
 #[cfg(feature = "native")]
 pub use website::{About, Admin, AdminLayout, AdminReports, AdminSources, AdminSuspended, AdminUserPage, AdminUsers, Blog, BlogArticle, Docs, DocsArticle, Download, FeaturePage, Features};
 pub use signin::{SignIn, SignUp};

@@ -1,5 +1,6 @@
 //! `ant-worker`: runs the background jobs (`backend::jobs`: embeddings,
-//! meeting reminders, the new space menu's clusters, match emails,
+//! meeting reminders, the new space menu's clusters, emails about unopened
+//! notices,
 //! pruning) and nothing
 //! else. Several can run side by side: they all embed, from the queue, and
 //! one at a time runs the rest. `EMBED_SESSIONS` copies of the model each
@@ -14,8 +15,8 @@
 //! Needs `DATABASE_URL` (and `DATABASE_DIRECT_URL` when that's PgBouncer:
 //! the jobs' lock needs postgres itself; see `backend::Pools`), and
 //! `EMBED_MODEL_DIR` for the embeddings (without
-//! it, everything but those). The match emails need the app's email
-//! settings (`SMTP_*`) and `PUBLIC_URL` too; without them, they're skipped. It doesn't apply migrations: the app does,
+//! it, everything but those). The emails about unopened notices need the
+//! app's email settings (`SMTP_*`) and `PUBLIC_URL` too; without them, they're skipped. It doesn't apply migrations: the app does,
 //! and until it has, the jobs log errors and retry.
 //!
 //! `ant-worker migrate` instead applies the migrations, then the data moves

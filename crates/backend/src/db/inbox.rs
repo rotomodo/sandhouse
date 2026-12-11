@@ -193,19 +193,23 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
     .await
 }
 
-/// How many `busy_channels` `user` has, without listing them.
+/// How many `busy_channels` `user` has with a message since they last
+/// opened the inbox (`inbox_reads`), without listing them: for the dot,
+/// which opening the inbox clears.
 pub async fn busy_count(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!"
            FROM board_members m
            JOIN board_channels c ON c.board_id = m.board_id AND c.kind = 'text'
            LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = m.user_id
+           LEFT JOIN inbox_reads ir ON ir.user_id = m.user_id
            WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND channel_visible(c.id, c.members_only, m.user_id)
              AND chat_notify_level(m.user_id, c.id) = 'all'
              AND EXISTS (
                  SELECT 1 FROM channel_messages msg
                  WHERE msg.channel_id = c.id AND msg.thread_id IS NULL AND msg.author_id <> m.user_id
-                   AND msg.created_at > COALESCE(r.read_at, m.joined_at))"#,
+                   AND msg.created_at > COALESCE(r.read_at, m.joined_at)
+                   AND msg.created_at > COALESCE(ir.read_at, '-infinity'))"#,
         user,
     )
     .fetch_one(db)
@@ -321,7 +325,8 @@ pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<M
 
 /// Everything waiting for `user`, as the top bar's dots count it: unread
 /// direct chats, message and friend requests, and for the inbox, unread
-/// notices and busy channels. Its total is the app icon's badge
+/// notices, and busy channels and mentions with something new since the
+/// inbox was last opened (it's seen there, though not yet read). Its total is the app icon's badge
 /// (`push`).
 pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
     let (mut counts, friend_requests, notices, channels, mentions) = tokio::try_join!(
@@ -336,9 +341,9 @@ pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
     Ok(counts)
 }
 
-/// `user`'s unread mentions and replies in threads, but those that make a
-/// channel unread (a mention outside a thread, in a channel they hear all
-/// of), which are counted with it.
+/// `user`'s unread mentions and replies in threads since they last opened
+/// the inbox, but those that make a channel unread (a mention outside a
+/// thread, in a channel they hear all of), which are counted with it.
 async fn unread_mentions(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!"
@@ -352,7 +357,8 @@ async fn unread_mentions(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
              AND channel_visible(c.id, c.members_only, mm.user_id)
              AND (m.thread_id IS NOT NULL OR chat_notify_level(mm.user_id, c.id) = 'mentions')
              AND chat_notify_level(mm.user_id, c.id) <> 'nothing'
-             AND NOT COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)"#,
+             AND NOT COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)
+             AND m.created_at > COALESCE((SELECT read_at FROM inbox_reads WHERE user_id = $1), '-infinity')"#,
         user,
         MENTION_DAYS,
     )
@@ -370,10 +376,19 @@ pub async fn unread(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
     .await
 }
 
-/// Marks all `user`'s notices read: they've opened the inbox.
+/// `user` opened the inbox: marks all their notices read, and notes when,
+/// so the dot leaves out busy channels and mentions seen there
+/// (`busy_count`, `unread_mentions`). One statement, so both or neither.
 pub async fn mark_read(db: &PgPool, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL", user)
-        .execute(db)
-        .await?;
+    sqlx::query!(
+        "WITH seen AS (
+             INSERT INTO inbox_reads (user_id, read_at) VALUES ($1, now())
+             ON CONFLICT (user_id) DO UPDATE SET read_at = EXCLUDED.read_at
+         )
+         UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL",
+        user,
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }

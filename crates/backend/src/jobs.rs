@@ -1,7 +1,8 @@
 //! Background work: keeping embeddings up to date, pushes to phones
 //! (`push`), meeting reminders,
 //! folding pages' edits into their snapshots, the new space menu's
-//! clusters, the match emails (with email set up), clearing out uploaded
+//! clusters, emails about unopened notices (`inbox_emails`, with email set
+//! up), clearing out uploaded
 //! files (and moving them to R2), snapshots of boards' spaces (`history`),
 //! taking people out of voice calls they're no longer in (`voice_rooms`),
 //! and pruning what's past its time.
@@ -31,7 +32,9 @@ use crate::{
     Pools, db,
     embed::{self, Embedder},
     files::{FileStore, R2},
-    history, push, space_order,
+    history, inbox_emails,
+    mail::Mailer,
+    push, space_order,
     voice::{self, Livekit},
 };
 use models::history::SnapshotKind;
@@ -150,6 +153,10 @@ fn start(db: &PgPool, direct: &PgPool) -> Vec<JoinHandle<()>> {
         tokio::spawn(every_day(db.clone())),
         tokio::spawn(push::run(db.clone(), direct.clone())),
     ];
+    match Mailer::from_env() {
+        Some(mailer) => jobs.push(tokio::spawn(inbox_emails::run(db.clone(), mailer, crate::public_url()))),
+        None => tracing::warn!("not emailing about unopened notices: email isn't set up"),
+    }
     match FileStore::from_env(db.clone()) {
         Ok(files) => {
             let files = Arc::new(files);
