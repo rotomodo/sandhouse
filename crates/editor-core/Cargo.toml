@@ -2,7 +2,7 @@
 name = "ant-editor-core"
 version.workspace = true
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.100"
 publish = false
 
 # The Markdown editor's Rust, as wasm in the page beside it, which its JS

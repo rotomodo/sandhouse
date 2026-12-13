@@ -6,7 +6,7 @@
 # ---------------------------------------------------------------------------
 # trixie, not bookworm: the prebuilt dx below links against glibc 2.39, and
 # bookworm ships 2.36.
-FROM rust:1.93-trixie
+FROM rust:1.100-trixie
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         pkg-config \

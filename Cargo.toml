@@ -2,7 +2,7 @@
 name = "ant"
 version.workspace = true
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.100"
 
 # The app: what `dx` builds, from this directory. The code lives in the
 # workspace's crates (crates/*, see docs/guides/workspace.md); this package

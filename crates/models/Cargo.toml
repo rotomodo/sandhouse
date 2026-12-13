@@ -2,7 +2,7 @@
 name = "ant-models"
 version.workspace = true
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.100"
 publish = false
 
 # Types that cross the wire between the server and its clients. Compiles to

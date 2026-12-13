@@ -2,7 +2,7 @@
 name = "ant-backend"
 version.workspace = true
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.100"
 publish = false
 
 # Server-only code: axum routes, auth, sessions, the database, MCP, the
