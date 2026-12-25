@@ -75,7 +75,7 @@ pub struct Stroke {
 impl Stroke {
     /// Its points, as pairs.
     pub fn pairs(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        self.points.chunks_exact(2).map(|pair| (pair[0], pair[1]))
+        self.points.as_chunks().0.iter().map(|&[x, y]| (x, y))
     }
 
     /// The box around it, its width included: `(x, y, w, h)`. `None` with

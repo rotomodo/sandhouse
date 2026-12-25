@@ -32,14 +32,15 @@ use objc2_ui_kit::{
 
 use super::platform::{self, wry::WebViewExtIOS};
 
-/// The web view, and the observer keeping it fitted, for the app's life.
+/// The web view (the latest window's: `scenes`), and the observer keeping it
+/// fitted, for the app's life.
 type Fitted = (Retained<UIView>, Retained<ProtocolObject<dyn NSObjectProtocol>>);
 
 thread_local! {
     static FITTED: RefCell<Option<Fitted>> = const { RefCell::new(None) };
 }
 
-/// Starts fitting the web view above the keyboard, once. At the app's root.
+/// Starts fitting the window's web view above the keyboard. At the app's root.
 pub fn use_fit_above_keyboard() {
     use_hook(|| {
         if let Err(err) = start() {
@@ -50,12 +51,20 @@ pub fn use_fit_above_keyboard() {
 
 fn start() -> Result<(), &'static str> {
     MainThreadMarker::new().ok_or("not on the main thread")?;
-    if FITTED.with_borrow(Option::is_some) {
-        return Ok(());
-    }
     let webview = platform::window().webview.webview();
     let view: &UIView = &webview;
     let view = view.retain();
+    // A new window: the observer there is fits its web view from now on.
+    let observed = FITTED.with_borrow_mut(|fitted| match fitted {
+        Some((old, _)) => {
+            *old = view.clone();
+            true
+        }
+        None => false,
+    });
+    if observed {
+        return Ok(());
+    }
 
     // Captures nothing: the web view is read from `FITTED`, on the main
     // thread, where UIKit posts the keyboard's notifications.

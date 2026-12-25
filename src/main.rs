@@ -14,6 +14,8 @@
 //! Linux): the same UI in a native window, with server functions going to
 //! a remote server (see `ui::native`).
 
+// The iOS app launches `scenes::Windows`, which renders it.
+#[cfg(not(all(feature = "mobile", not(any(feature = "server", feature = "desktop")))))]
 use ui::App;
 
 #[cfg(feature = "server")]
@@ -61,27 +63,10 @@ fn main() {
     // The desktop window opens where it was left (ui::native::window).
     #[cfg(feature = "desktop")]
     dioxus::LaunchBuilder::new().with_cfg(ui::native::window::config()).launch(App);
-    #[cfg(feature = "mobile")]
-    dioxus::LaunchBuilder::new().with_cfg(ios_config()).launch(App);
+    // The iOS app opens its own window, and again when iOS drops it
+    // (ui::native::scenes).
+    #[cfg(all(feature = "mobile", not(feature = "desktop")))]
+    dioxus::LaunchBuilder::new().with_cfg(ui::native::scenes::config()).launch(ui::native::scenes::Windows);
     #[cfg(not(any(feature = "desktop", feature = "mobile")))]
     dioxus::launch(App);
-}
-
-/// The iOS app's launch config: it exits as soon as iOS terminates it.
-///
-/// When iOS terminates the app, tao (0.37) sends `LoopDestroyed` and then
-/// drops the event handler, which holds the VirtualDom and so the window.
-/// The window's `Drop` asks UIKit to destroy its scene, UIKit calls back
-/// into tao's already `Terminated` event loop, and tao panics inside an
-/// Objective-C callback, which aborts: a crash report for every
-/// termination (App Review rejected 0.5.7 for it). The process is ending
-/// anyway, so it leaves before that drop.
-#[cfg(feature = "mobile")]
-fn ios_config() -> dioxus::mobile::Config {
-    use dioxus::mobile::tao::event::Event;
-    dioxus::mobile::Config::new().with_custom_event_handler(|event, _| {
-        if matches!(event, Event::LoopDestroyed) {
-            std::process::exit(0);
-        }
-    })
 }

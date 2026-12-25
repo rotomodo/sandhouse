@@ -46,6 +46,9 @@ services:
     build:
       context: ../..
       dockerfile: build/dev/Dockerfile.app
+      # Build steps use the host's network: Docker's own has no internet
+      # while a VPN (a Tailscale exit node) has the host's traffic.
+      network: host
     image: ant/app:dev
     container_name: ant_dev_app
     restart: unless-stopped
@@ -127,6 +130,7 @@ services:
     build:
       context: ../..
       dockerfile: build/dev/Dockerfile.app
+      network: host
     image: ant/app:dev
     container_name: ant_dev_pdf
     restart: unless-stopped

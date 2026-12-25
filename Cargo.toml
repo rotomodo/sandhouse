@@ -203,6 +203,7 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "UIGeometry",
     "UIImpactFeedbackGenerator",
     "UINotificationFeedbackGenerator",
+    "UIScene",
     "UISelectionFeedbackGenerator",
     "UIPopoverPresentationController",
     "UIPresentationController",
@@ -210,6 +211,7 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "UIView",
     "UIViewController",
     "UIWindow",
+    "UIWindowScene",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",

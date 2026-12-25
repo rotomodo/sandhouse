@@ -671,13 +671,16 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   `--gutter-base` inside, or what's in it is inset twice. Rotating doesn't
   reload the page, so a script that places something from a measurement
   re-measures on `resize`, or closes it (the Markdown editor's menus).
-- **The page can't be reloaded** (iOS: `page_process`). Dioxus sends a
-  page its DOM once, at the first `initialize`, so a reloaded web view
-  stays empty. iOS kills WebKit's page process when it wants the memory,
-  mostly while the app is suspended, which left a black screen until a
-  force quit; now the app exits then, and the next open is a fresh
-  launch. Don't call the web view's `reload` (or load another URL into
-  it) expecting the app to come back.
+- **The window can go while the app stays** (iOS: `scenes`,
+  `page_process`). iOS takes back the memory of an app in the background
+  two ways without ending it: it disconnects the window's scene, or kills
+  WebKit's page process. Either left a blank screen until a force quit.
+  The app now opens a new window, at its first screen. So `App` can mount
+  more than once in a process, one window after another: keep nothing of a
+  window (its web view, say) in a static without replacing it when the
+  next one starts, as `keyboard` does. The page can't be reloaded instead:
+  Dioxus sends a page its DOM once, at the first `initialize`, so don't
+  call the web view's `reload` (or load another URL into it).
 - **`document::eval` can run before the page has what was just rendered.**
   The desktop and phone apps send the page's changes over a websocket,
   and scripts by another way, so a script started while rendering (a

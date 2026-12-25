@@ -55,8 +55,8 @@
 //!   Dioxus doesn't open there.
 //! - **The keyboard on iOS** (`keyboard`): the web view shrinks to the
 //!   space above it, so the page doesn't slide up under the status bar.
-//! - **The page's process dying on iOS** (`page_process`): the app exits,
-//!   so the next open is a fresh launch instead of a black screen.
+//! - **Its window on iOS** (`scenes`): opened again when iOS has thrown it
+//!   away in the background, or killed its page's process (`page_process`).
 //! - **Notifications** (`notify`): outside the window, with a count (or a
 //!   dot) on the app's icon, and on the desktop a bounce or flash for the
 //!   window's attention.
@@ -104,6 +104,8 @@ pub mod notify;
 pub mod page_files;
 #[cfg(target_os = "ios")]
 pub mod page_process;
+#[cfg(all(feature = "mobile", not(feature = "desktop")))]
+pub mod scenes;
 #[cfg(any(target_os = "ios", all(feature = "desktop", target_os = "macos")))]
 pub mod share;
 #[cfg(feature = "desktop")]

@@ -745,9 +745,9 @@ fn Session() -> Element {
         // The page fits above the keyboard (`native::keyboard`).
         #[cfg(target_os = "ios")]
         native::keyboard::use_fit_above_keyboard();
-        // A dead page ends the app, not a black screen (`native::page_process`).
+        // A dead page gets a new window (`native::page_process`).
         #[cfg(target_os = "ios")]
-        native::page_process::use_exit_when_page_dies();
+        native::page_process::use_reopen_when_page_dies();
         let epoch = native::use_session_epoch_provider();
         let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
         rsx! {
