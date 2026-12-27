@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.kind, n.user_id, n.created_at, a.username AS \"who?\", b.id AS board_id, b.name AS board_name,\n                  w.number AS \"work_item_number?\", w.title AS \"work_item_title?\", mt.title AS \"meeting_title?\"\n           FROM notifications n\n           JOIN boards b ON b.id = n.board_id\n           LEFT JOIN users a ON a.id = n.actor_id\n           LEFT JOIN work_items w ON w.id = n.work_item_id\n           LEFT JOIN board_meetings mt ON mt.id = n.meeting_id\n           WHERE n.id = ANY($2)\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $1 AND ub.blocked_id = n.actor_id)\n                    OR (ub.blocker_id = n.actor_id AND ub.blocked_id = $1))\n             AND NOT EXISTS (\n                 SELECT 1 FROM spaces ws\n                 WHERE ws.id = w.space_id AND NOT space_visible(ws.id, ws.private_to, ws.members_only, $1))\n           ORDER BY n.created_at DESC, n.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "who?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "board_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "work_item_number?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "work_item_title?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "meeting_title?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4744a245273489e5af11be4bbbc99ae8c5eb8513a97b1d2abed1a5ce0a5b22c0"
+}

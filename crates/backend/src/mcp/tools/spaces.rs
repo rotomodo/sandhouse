@@ -437,7 +437,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
             }),
         ));
     }
-    trash.sort_by(|a, b| b.0.cmp(&a.0));
+    trash.sort_by_key(|(trashed_at, _)| std::cmp::Reverse(*trashed_at));
     let trash: Vec<Value> = trash.into_iter().map(|(_, entry)| entry).collect();
     Ok(json!({ "trash": trash, "url": ctx.url(format!("/boards/{board}/trash")) }))
 }

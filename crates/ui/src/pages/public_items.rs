@@ -210,8 +210,8 @@ fn Slides(found: models::item::PublicPresentation, at: usize) -> Element {
                         tabindex: "0",
                         "aria-label": "Slides: use the arrow keys to move between them",
                         onkeydown: move |event: KeyboardEvent| match event.key() {
-                            Key::Named(NamedKey::ArrowRight) | Key::Named(NamedKey::PageDown) => if at < count { go(at + 1) },
-                            Key::Named(NamedKey::ArrowLeft) | Key::Named(NamedKey::PageUp) => if at > 1 { go(at - 1) },
+                            Key::Named(NamedKey::ArrowRight) | Key::Named(NamedKey::PageDown) if at < count => go(at + 1),
+                            Key::Named(NamedKey::ArrowLeft) | Key::Named(NamedKey::PageUp) if at > 1 => go(at - 1),
                             _ => {}
                         },
                         div { class: "pi-slide", SlideView { slide, theme: doc.theme } }

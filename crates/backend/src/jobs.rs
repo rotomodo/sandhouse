@@ -217,7 +217,7 @@ async fn sweep_voice_rooms(db: &PgPool, livekit: &Livekit) -> anyhow::Result<()>
 /// weeks and the packs nothing reads any more.
 async fn board_history(db: PgPool, files: Arc<FileStore>) {
     const BATCH: i64 = 50;
-    for pass in 0u64.. {
+    for pass in 0..=u64::MAX {
         match db::history::due(&db, BATCH).await {
             Ok(due) => {
                 let mut taken = 0;
@@ -300,7 +300,7 @@ async fn move_to_r2(db: &PgPool, r2: &R2) -> sqlx::Result<u64> {
 /// that no longer count, and expired invite links. Each reminder goes
 /// once however many run this (see `db::meetings::send_reminders`).
 async fn every_minute(db: PgPool) {
-    for minute in 0u64.. {
+    for minute in 0..=u64::MAX {
         report("sent meeting reminders", "sending meeting reminders", db::meetings::send_reminders(&db).await);
         // Space documents' edit logs, into their snapshots
         // (db::space_docs).

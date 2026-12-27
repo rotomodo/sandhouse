@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.token, u.email,\n                  (e.enabled AND (e.last_sent_at IS NULL OR e.last_sent_at < now() - make_interval(hours => $2)))\n                      AS \"due!\"\n           FROM inbox_emails e JOIN users u ON u.id = e.user_id\n           WHERE e.user_id = $1\n           FOR UPDATE OF e",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "due!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d81f83bda587a94809c2d62b73a539088ffff26c28970b80b64fcd86026128f4"
+}

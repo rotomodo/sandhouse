@@ -16,7 +16,7 @@
 //! work items are the server's. Another kind of document takes a line in
 //! `DOC_KINDS` and in `TrashEntry::doc`.
 
-use std::future::Future;
+use std::{cmp::Reverse, future::Future};
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -152,7 +152,7 @@ impl Trashed {
                 parent.is_none_or(|parent| parent.trashed_at.is_none())
             })
             .collect();
-        docs.sort_by(|a, b| b.trashed_at.cmp(&a.trashed_at));
+        docs.sort_by_key(|meta| Reverse(meta.trashed_at));
         let mut sections = vec![("Spaces", self.spaces.iter().map(|space| TrashEntry::space(space, ctx)).collect())];
         for (kind, heading) in doc_kinds() {
             let rows = docs.iter().filter(|meta| meta.kind == kind.name());

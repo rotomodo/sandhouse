@@ -70,7 +70,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
         let session = session.read();
         (session.total(), session.done())
     };
-    let percent = if total == 0 { 0 } else { done * 100 / total };
+    let percent = (done * 100).checked_div(total).unwrap_or(0);
     // More than the one showing still to go, to step between.
     let others = total.saturating_sub(done) > 1;
     let label = if all { "Study all" } else { "Study" };

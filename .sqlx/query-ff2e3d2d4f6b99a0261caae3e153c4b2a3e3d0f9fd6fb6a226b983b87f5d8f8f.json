@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT n.user_id AS \"user_id!\"\n           FROM notifications n\n           JOIN users u ON u.id = n.user_id\n           LEFT JOIN inbox_emails e ON e.user_id = n.user_id\n           WHERE n.read_at IS NULL AND n.emailed_at IS NULL\n             AND n.created_at < now() - make_interval(hours => $1)\n             AND n.created_at > now() - make_interval(days => $2)\n             AND u.email_verified AND NOT u.is_guest AND NOT u.is_app AND u.email <> ''\n             AND COALESCE(e.enabled, true)\n             AND (e.last_sent_at IS NULL OR e.last_sent_at < now() - make_interval(hours => $3))\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ff2e3d2d4f6b99a0261caae3e153c4b2a3e3d0f9fd6fb6a226b983b87f5d8f8f"
+}

@@ -174,7 +174,7 @@ impl Embedder {
             shape.len() == 2 && shape[0] as usize == batch && shape[1] as usize == DIMS,
             "unexpected embedding shape {shape:?}"
         );
-        Ok(data.chunks_exact(DIMS).map(normalized).collect())
+        Ok(data.as_chunks::<DIMS>().0.iter().map(|v| normalized(v)).collect())
     }
 }
 

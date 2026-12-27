@@ -157,7 +157,7 @@ pub(super) fn CycleBar() -> Element {
     };
     let today = today();
     let (all, closed) = counts(&ctx.items.read(), id);
-    let percent = if all == 0 { 0 } else { closed * 100 / all };
+    let percent = (closed * 100).checked_div(all).unwrap_or(0);
     let status = cycle.status(today);
     let when = match status {
         CycleStatus::Upcoming => match (cycle.starts_on - today).num_days() {

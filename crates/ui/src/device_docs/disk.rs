@@ -8,6 +8,7 @@
 //! pulled in the background in `marks.json`.
 
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
@@ -105,7 +106,7 @@ pub(crate) fn kept() -> Vec<Kept> {
             Some(Kept { board, bytes: size(&entry.path()) })
         })
         .collect();
-    kept.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    kept.sort_by_key(|kept| Reverse(kept.bytes));
     kept
 }
 

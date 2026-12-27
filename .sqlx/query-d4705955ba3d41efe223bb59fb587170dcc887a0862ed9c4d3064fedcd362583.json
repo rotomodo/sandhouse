@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications SET emailed_at = now()\n         WHERE user_id = $1 AND read_at IS NULL AND emailed_at IS NULL\n           AND created_at < now() - make_interval(hours => $2)\n           AND created_at > now() - make_interval(days => $3)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d4705955ba3d41efe223bb59fb587170dcc887a0862ed9c4d3064fedcd362583"
+}

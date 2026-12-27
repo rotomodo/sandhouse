@@ -51,7 +51,7 @@ They're laid out like Django's admin: a sidebar of sections, a trail back
 up over each page, lists narrowed by filters down the right, and a page
 for each account. Filters and windows live in the address, so a filtered
 list can be linked to. The code is `crates/ui/src/pages/admin/`, one file
-per section, the routes are under `/admin` in `crates/ui/src/lib.rs`, the
+per section, the routes are under `/admin` in `crates/ui/src/route.rs`, the
 styles are `admin.css`.
 
 | Page | What's on it |

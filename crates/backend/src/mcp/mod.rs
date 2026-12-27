@@ -85,7 +85,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
 
     let bearer = match authenticate(&state, &headers).await {
         Ok(bearer) => bearer,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     respond(&state, &bearer, &body).await
 }
@@ -118,7 +118,7 @@ async fn respond(state: &AppState, bearer: &Bearer, body: &[u8]) -> Response {
 /// The token's user, or the 401 that tells a client to sign in. The
 /// challenge points at our OAuth metadata (RFC 9728), which is how clients
 /// like Claude find where to send the user (`backend::oauth`).
-async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response> {
+async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Box<Response>> {
     let metadata = oauth::resource_metadata_url(state);
     let unauthorized = |message: &'static str, sent_one: bool| {
         // No `error` when no token came at all (RFC 6750, section 3.1).
@@ -127,7 +127,7 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, R
         let challenge =
             format!(r#"Bearer realm="SandHouse", resource_metadata="{metadata}", scope="mcp:read mcp:write"{error}"#);
         let challenge = HeaderValue::from_str(&challenge).unwrap_or(HeaderValue::from_static("Bearer"));
-        (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)], message).into_response()
+        Box::new((StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)], message).into_response())
     };
     let token = headers
         .get(header::AUTHORIZATION)
@@ -146,7 +146,7 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, R
         Ok(None) => Err(unauthorized("that token isn't valid: it may have been revoked or have expired", true)),
         Err(err) => {
             tracing::error!("checking an MCP token: {err}");
-            Err((StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response())
+            Err(Box::new((StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response()))
         }
     }
 }

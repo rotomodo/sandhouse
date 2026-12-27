@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO inbox_emails (user_id, enabled) VALUES ($1, $2)\n         ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37c90b624538887d16b116ca72e0b5d4b868b5ac1098103890eb46d99c2de8a3"
+}

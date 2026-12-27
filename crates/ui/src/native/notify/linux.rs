@@ -38,7 +38,7 @@ impl Waiting {
     /// A place, if one's free.
     fn take() -> Option<Self> {
         WAITING
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |taken| (taken < MAX_WAITING).then_some(taken + 1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |taken| (taken < MAX_WAITING).then_some(taken + 1))
             .ok()
             .map(|_| Waiting)
     }

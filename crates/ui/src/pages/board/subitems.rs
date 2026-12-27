@@ -368,7 +368,7 @@ fn ChecklistBlock(
 ) -> Element {
     let id = list.id;
     let (done, total) = list.progress();
-    let percent = if total == 0 { 0 } else { done * 100 / total };
+    let percent = (done * 100).checked_div(total).unwrap_or(0);
     let mut hide_done = use_signal(|| false);
     let mut renaming = use_signal(|| false);
     let mut asking = use_signal(|| false);
